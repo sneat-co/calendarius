@@ -25,6 +25,11 @@ func CreateHappening(
 	response dto4calendarius.CreateHappeningResponse, err error,
 ) {
 	request.Happening.Title = strings.TrimSpace(request.Happening.Title)
+	// Derive the end time of any one-time slot from its duration (default 60m)
+	// when the caller supplied only a start time — so callers that only know
+	// "when it starts" need not invent an end time. Runs before validation,
+	// which requires an end time for "once" slots.
+	fillOnceSlotEnds(request)
 	if err = request.Validate(); err != nil {
 		return
 	}
