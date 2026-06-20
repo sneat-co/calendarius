@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Frontend (schedulus) is not yet extracted into this repo; only the backend
+  # Go module lives here for now, so CI runs the shared Go CI workflow.
+  backend:
+    uses: sneat-co/cicd/.github/workflows/go-ci.yml@main
+    with:
+      working-directory: backend
