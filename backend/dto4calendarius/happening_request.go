@@ -3,8 +3,8 @@ package dto4calendarius
 import (
 	"strings"
 
-	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/strongo/validation"
 )
 

@@ -1,12 +1,12 @@
 package calendariusext
 
 import (
-	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
-	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/calendarius/backend/api4calendarius"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/delays4calendarius"
+	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-go-core/extension"
 )
 
