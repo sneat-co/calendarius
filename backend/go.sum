@@ -4,7 +4,6 @@ github.com/alexsergivan/transliterator v1.0.1 h1:vON2ilWCHjq+S5Y4obhLGhHK4Y1VIhs
 github.com/alexsergivan/transliterator v1.0.1/go.mod h1:0IrumukulURJ4PD0z6UcdJKP2job1DYDhnHAP5y+5pE=
 github.com/bits-and-blooms/bitset v1.24.4 h1:95H15Og1clikBrKr/DuzMXkQzECs1M6hhoGXLwLQOZE=
 github.com/bits-and-blooms/bitset v1.24.4/go.mod h1:7hO7Gc7Pp1vODcmWvKMRA9BNmbv6a/7QIWpPxHddWR8=
-github.com/creack/pty v1.1.9/go.mod h1:oKZEueFk5CKHvIhNR5MUki03XCEU+Q6VDXinZuGJ33E=
 github.com/crediterra/money v0.3.1 h1:7v3KOvGGWzBwZ/fV1QQedtbtP3KyfxNIDaqc9cdqVQg=
 github.com/crediterra/money v0.3.1/go.mod h1:0BT7dzPk4Wv+Wi8J6sxlFbCknYioLWVVQM4ciMJh6TI=
 github.com/dal-go/dalgo v0.62.2 h1:rA+k9QCgS0UnZV0oonvDtA+QoM3Wj1doVBWo1higBTw=
@@ -22,8 +21,6 @@ github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZb
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
 github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=
-github.com/sneat-co/sneat-core-modules v0.38.58 h1:oi+kQKOGzyvUt4YotGma5wH7e2L/9uC6TKo0CmGp4+g=
-github.com/sneat-co/sneat-core-modules v0.38.58/go.mod h1:oC1SRlG5TRnDBrtacq2eRPqVdLEZ0I6Pss+2gBdisuI=
 github.com/sneat-co/sneat-go-core v0.55.4 h1:PB/Azla0p0i2nauAbSHfpEueFJ2KwLWmPyQNzfpAKdI=
 github.com/sneat-co/sneat-go-core v0.55.4/go.mod h1:qFVjM5AkIwZawuGgCkFDzD2Sh4IEVkXx2Za+N7klUdU=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
