@@ -10,7 +10,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
-	dal4contactus2 "github.com/sneat-co/sneat-core-modules/contactus/dal4contactus"
+	dal4contactus2 "github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	dal4spaceus2 "github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
