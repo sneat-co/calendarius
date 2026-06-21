@@ -21,6 +21,10 @@ github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZb
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
 github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=
+github.com/sneat-co/contactus/backend v0.1.0 h1:ZFF/J6EKzR27FfZTTnhA2nEed0XG4+Wb9kQTkFzv6uI=
+github.com/sneat-co/contactus/backend v0.1.0/go.mod h1:kMZTA/MHiJxuvgDK3BzU/5AShFsF+bZb88lgDnh3LCU=
+github.com/sneat-co/sneat-core-modules v0.38.60 h1:k/EaoBIc07JvTHguTv8M05v5xwH7tNUW1wFbp7bkKqs=
+github.com/sneat-co/sneat-core-modules v0.38.60/go.mod h1:oC1SRlG5TRnDBrtacq2eRPqVdLEZ0I6Pss+2gBdisuI=
 github.com/sneat-co/sneat-go-core v0.55.4 h1:PB/Azla0p0i2nauAbSHfpEueFJ2KwLWmPyQNzfpAKdI=
 github.com/sneat-co/sneat-go-core v0.55.4/go.mod h1:qFVjM5AkIwZawuGgCkFDzD2Sh4IEVkXx2Za+N7klUdU=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
