@@ -25,6 +25,34 @@ const (
 	HappeningTypeSingle HappeningType = "single"
 )
 
+// HappeningKind is the semantic kind of a happening (orthogonal to
+// HappeningType, which is about timing: single vs recurring). It mirrors the
+// frontend `HappeningKind` union and lets a module mark a happening as one it
+// hosts — e.g. eventus marks its happenings HappeningKindEvent so they can be
+// queried (kind == "event") without a separate marker document.
+type HappeningKind = string
+
+const (
+	// HappeningKindAppointment is a calendar appointment.
+	HappeningKindAppointment HappeningKind = "appointment"
+	// HappeningKindActivity is a recurring activity.
+	HappeningKindActivity HappeningKind = "activity"
+	// HappeningKindTask is a task-like happening.
+	HappeningKindTask HappeningKind = "task"
+	// HappeningKindEvent is an eventus-hosted event (host + invitations + RSVPs).
+	HappeningKindEvent HappeningKind = "event"
+)
+
+// IsKnownHappeningKind reports whether kind is a recognised HappeningKind.
+// The empty kind is allowed (kind is optional) and is NOT reported here.
+func IsKnownHappeningKind(kind HappeningKind) bool {
+	switch kind {
+	case HappeningKindAppointment, HappeningKindActivity, HappeningKindTask, HappeningKindEvent:
+		return true
+	}
+	return false
+}
+
 const (
 	HappeningStatusActive   = "active"
 	HappeningStatusArchived = "archived"

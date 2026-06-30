@@ -1,22 +1,30 @@
 package dbo4calendarius
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/dal-go/dalgo/update"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/strongo/validation"
 )
 
 type HappeningBase struct {
 	Type         HappeningType             `json:"type" firestore:"type"`
+	Kind         HappeningKind             `json:"kind,omitempty" firestore:"kind,omitempty"`
 	Status       string                    `json:"status" firestore:"status"`
 	Cancellation *Cancellation             `json:"canceled,omitempty" firestore:"canceled,omitempty"`
 	Title        string                    `json:"title" firestore:"title"`
 	Summary      string                    `json:"summary,omitempty" firestore:"summary,omitempty"`
 	Levels       []string                  `json:"levels,omitempty" firestore:"levels,omitempty"`
 	Slots        map[string]*HappeningSlot `json:"slots,omitempty" firestore:"slots,omitempty"`
+	// Ext carries per-extension data embedded on the happening, keyed by
+	// extension id (e.g. "eventus"). It lets a hosting module store its own
+	// fields on the happening instead of in a separate overlay document, while
+	// calendarius stays agnostic to the blob shapes.
+	Ext map[coretypes.ExtID]json.RawMessage `json:"ext,omitempty" firestore:"ext,omitempty"`
 	WithHappeningPrices
 }
 
@@ -62,6 +70,9 @@ func (v *HappeningBase) Validate() error {
 		return validation.NewErrRecordIsMissingRequiredField("type")
 	default:
 		return validation.NewErrBadRecordFieldValue("type", "unknown value: "+v.Type)
+	}
+	if v.Kind != "" && !IsKnownHappeningKind(v.Kind) {
+		return validation.NewErrBadRecordFieldValue("kind", "unknown value: "+v.Kind)
 	}
 	if v.Title == "" {
 		return validation.NewErrRecordIsMissingRequiredField("title")
