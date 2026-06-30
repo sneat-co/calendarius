@@ -26,6 +26,24 @@ func validHappeningBase() *HappeningBase {
 	}
 }
 
+func TestHappeningBase_Validate_Kind(t *testing.T) {
+	t.Run("empty kind is allowed (kind is optional)", func(t *testing.T) {
+		v := validHappeningBase()
+		v.Kind = ""
+		assert.NoError(t, v.Validate())
+	})
+	t.Run("event kind is valid", func(t *testing.T) {
+		v := validHappeningBase()
+		v.Kind = HappeningKindEvent
+		assert.NoError(t, v.Validate())
+	})
+	t.Run("unknown kind is rejected", func(t *testing.T) {
+		v := validHappeningBase()
+		v.Kind = "bogus"
+		assert.Error(t, v.Validate())
+	})
+}
+
 func TestHappeningBase_MarkAsCanceled(t *testing.T) {
 	v := validHappeningBase()
 	updates := v.MarkAsCanceled(validCancellation())
