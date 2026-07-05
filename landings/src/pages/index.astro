@@ -1,0 +1,406 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import ServiceCard from "../components/ServiceCard.astro";
+
+// "What it is" — the core domain model, grounded in the Calendarius Idea.
+const model = [
+  {
+    icon: "📌",
+    title: "Happenings",
+    text: "Single or recurring. The thing that happens — with a title, status, participants and a set of slots. A meeting, a class, a school run, a due date.",
+  },
+  {
+    icon: "🧩",
+    title: "Slots",
+    text: "A time block inside a happening: start & end (separate date and time, plus duration), a location — online or one physical place — and its own participants.",
+  },
+  {
+    icon: "🔁",
+    title: "Recurrence",
+    text: "Repeat once, daily, weekly, monthly or yearly — by weekday (Mon–Sun) and by week-of-month (“1st & 3rd week”). One compact rule, not thousands of copies.",
+  },
+  {
+    icon: "🗓️",
+    title: "Calendar",
+    text: "See it as a day, a week, your one-off singles or your recurrings. Swipe between weeks; filter by the people involved.",
+  },
+];
+
+// Built capabilities — everything here is grounded in the Idea's
+// "Built and working" column. No invented features.
+const capabilities = [
+  {
+    icon: "🔁",
+    title: "Recurrence engine",
+    text: "Daily, weekly, monthly and yearly repeats, with weekday and week-of-month patterns — the real cases, without RRULE-grade complexity.",
+  },
+  {
+    icon: "🧩",
+    title: "Happenings & slots",
+    text: "Create single and recurring happenings; add, update and delete their slots, each with timing and a location.",
+  },
+  {
+    icon: "✂️",
+    title: "Adjustments & cancellations",
+    text: "Move or cancel a single occurrence of a recurring slot without touching the rest — deviations are stored per date, not materialised.",
+  },
+  {
+    icon: "🗓️",
+    title: "Day & week calendar",
+    text: "Day, week, singles and recurrings views, with week-swipe navigation — one surface for when things happen.",
+  },
+  {
+    icon: "👥",
+    title: "Participants from your space",
+    text: "Attach the people in your Sneat space to a happening or a slot, wired through the relationship graph, and filter the calendar by contact.",
+  },
+  {
+    icon: "🏷️",
+    title: "Pricing for commercial happenings",
+    text: "Term-based prices — hourly, daily, weekly, monthly or yearly — for commercial happenings such as classes.",
+  },
+];
+
+// The ecosystem substrate — the "everyone schedules through it" vision.
+// The Idea is explicit this is the direction, so it is framed as such.
+const substrate = [
+  { icon: "💳", module: "Debtus", text: "A repayment schedule is a recurring happening; each due date is an occurrence." },
+  { icon: "🎉", module: "Eventius", text: "An event is a single happening — its date, location and guests as participants." },
+  { icon: "📦", module: "Assetus", text: "A service interval — MOT, warranty, filter change — is a recurring happening against an asset." },
+  { icon: "✅", module: "Listus", text: "A task with a due date surfaces on the calendar as a task-kind happening." },
+];
+
+// Roadmap — the Idea's "Recommended Direction" + the stubbed/partial column.
+// Presented honestly as not-yet-built.
+const roadmap = [
+  { icon: "🔔", title: "Reminders & notifications", text: "One Calendarius-owned pipeline — “remind me before X” — that every consuming module can use." },
+  { icon: "🔗", title: "Modules write in", text: "A typed source back-reference so a module can own and re-find its happenings on the shared calendar." },
+  { icon: "✏️", title: "Edit existing happenings", text: "Close the largest current gap so any happening can be reshaped after it is created." },
+  { icon: "📆", title: "Month view", text: "Finish the calendar surface with a month overview alongside day and week." },
+];
+---
+
+<BaseLayout>
+  <!-- Hero -->
+  <section class="hero">
+    <div class="container">
+      <h1>The <span class="accent">when &amp; where</span> of everything you do.</h1>
+      <p class="lede">
+        Calendarius is the time-and-place backbone of Sneat — one recurrence
+        engine, one happening &amp; slot model, one calendar. Single or recurring,
+        with per-date adjustments, the people involved, and where it takes place.
+      </p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="/login">Open Calendarius</a>
+        <a class="btn btn-secondary" href="#what">See how it works</a>
+      </div>
+
+      <p class="microcopy">
+        🔁 Recurrence done right · 🗓️ Day &amp; week views · 👥 Space-scoped · 🔒 Privacy-first
+      </p>
+    </div>
+  </section>
+
+  <!-- What it is -->
+  <section id="what" class="section">
+    <div class="container">
+      <div class="text-center section-head">
+        <p class="eyebrow">What it is</p>
+        <h2>One model for time &amp; place</h2>
+        <p>
+          Everything on your calendar is a <strong>happening</strong> made of
+          <strong>slots</strong> — a shared answer to “when does this happen,
+          and where?” that every part of Sneat can rely on.
+        </p>
+      </div>
+      <div class="grid grid-4">
+        {model.map((m) => (
+          <div class="step">
+            <span class="step-icon" aria-hidden="true">{m.icon}</span>
+            <h3>{m.title}</h3>
+            <p>{m.text}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- Capabilities -->
+  <section id="capabilities" class="section soft">
+    <div class="container">
+      <div class="text-center section-head">
+        <p class="eyebrow">Capabilities</p>
+        <h2>Built for real schedules</h2>
+        <p>
+          The recurrence, slot and calendar machinery already exists — here is
+          what Calendarius does today.
+        </p>
+      </div>
+
+      <div class="grid grid-3">
+        {capabilities.map((c) => (
+          <div class="cap-tile">
+            <span class="cap-icon" aria-hidden="true">{c.icon}</span>
+            <h3>{c.title}</h3>
+            <p>{c.text}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- The when-where axis / substrate -->
+  <section id="substrate" class="section">
+    <div class="container">
+      <div class="text-center section-head">
+        <p class="eyebrow">The when-where axis</p>
+        <h2>Everyone schedules through it</h2>
+        <p>
+          A debt due date, an event date, a maintenance interval, a task
+          deadline — underneath, each is a happening on the calendar. The
+          direction for Calendarius is to be the one place the rest of Sneat
+          writes its time into, instead of each module re-inventing dates,
+          recurrence and reminders.
+        </p>
+      </div>
+
+      <div class="grid grid-4 substrate">
+        {substrate.map((s) => (
+          <div class="sub-tile">
+            <span class="sub-icon" aria-hidden="true">{s.icon}</span>
+            <h3>{s.module}</h3>
+            <p>{s.text}</p>
+          </div>
+        ))}
+      </div>
+
+      <p class="substrate-note text-center">
+        Consuming modules keep their own domain — Debtus owns the debt, Eventius
+        the RSVPs, Assetus the asset — and attach to Calendarius for the
+        <em>when</em> and <em>where</em>. This cross-module wiring is the work
+        ahead; the calendar engine underneath it is already here.
+      </p>
+    </div>
+  </section>
+
+  <!-- Roadmap -->
+  <section id="roadmap" class="section soft">
+    <div class="container">
+      <div class="text-center section-head">
+        <p class="eyebrow">Roadmap</p>
+        <h2>What comes next</h2>
+        <p>
+          Calendarius is roughly 70–80% feature-complete. These are the honest
+          next steps — not yet built.
+        </p>
+      </div>
+      <ul class="soon-grid" aria-label="On the roadmap">
+        {roadmap.map((r) => (
+          <li class="soon-tile">
+            <span aria-hidden="true">{r.icon}</span>
+            <span class="soon-body">
+              <span class="soon-title">{r.title}</span>
+              <span class="soon-text">{r.text}</span>
+            </span>
+            <span class="pill pill-soon">Soon</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <!-- Privacy / trust band -->
+  <section class="section privacy">
+    <div class="container">
+      <div class="text-center section-head">
+        <p class="eyebrow">Your schedule, your space</p>
+        <h2>Space-scoped by design</h2>
+      </div>
+      <div class="grid grid-3 trust">
+        <div class="trust-tile">
+          <h3>🔒 Scoped to your space</h3>
+          <p>Every happening lives inside your own Sneat space; access follows the space's membership boundary — no one outside it can see your calendar.</p>
+        </div>
+        <div class="trust-tile">
+          <h3>🧭 One source of truth</h3>
+          <p>Because time lives in one place, the rest of Sneat can build on it — dates, recurrence and (soon) reminders come from a single engine, not many divergent ones.</p>
+        </div>
+        <div class="trust-tile">
+          <h3>🏗️ API-first &amp; consistent</h3>
+          <p>Every change goes through the Calendarius facade, which keeps the calendar's brief cache and participant edges consistent — the calendar never drifts.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Final CTA -->
+  <section class="section cta-band">
+    <div class="container text-center">
+      <h2>Give everything a when &amp; where.</h2>
+      <p>Calendarius is the time-and-place backbone of the Sneat ecosystem — one calendar the whole family, team or business schedules through.</p>
+      <a class="btn btn-primary" href="/login">Open Calendarius</a>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .hero {
+    background: linear-gradient(
+      135deg,
+      var(--cl-hero-1) 0%,
+      var(--cl-hero-2) 100%
+    );
+    padding-block: var(--space-5);
+    text-align: center;
+  }
+  .hero h1 {
+    font-size: clamp(2.2rem, 6vw, 3.4rem);
+  }
+  .hero .accent {
+    color: var(--color-accent);
+  }
+  .lede {
+    font-size: 1.15rem;
+    max-width: 54ch;
+    margin-inline: auto;
+    color: var(--cl-ink);
+    opacity: 0.82;
+  }
+  .cta-row {
+    display: flex;
+    gap: var(--space-2);
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: var(--space-3);
+  }
+  .microcopy {
+    margin-top: var(--space-2);
+    margin-bottom: 0;
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+  }
+
+  .step {
+    text-align: center;
+    padding: var(--space-2);
+  }
+  .step-icon {
+    font-size: 2rem;
+    display: block;
+  }
+  .step h3 {
+    font-size: 1.1rem;
+    margin-top: 0.4rem;
+  }
+
+  .cap-tile {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--cl-radius);
+    padding: var(--space-3);
+    box-shadow: var(--shadow);
+  }
+  .cap-icon {
+    font-size: 1.9rem;
+  }
+  .cap-tile h3 {
+    font-size: 1.1rem;
+    margin: 0.5rem 0 0.3rem;
+  }
+  .cap-tile p {
+    font-size: 0.9rem;
+    margin: 0;
+  }
+
+  .substrate {
+    align-items: stretch;
+  }
+  .sub-tile {
+    background: var(--cl-hero-1);
+    border-radius: var(--cl-radius);
+    padding: var(--space-3);
+    text-align: center;
+  }
+  .sub-icon {
+    font-size: 1.8rem;
+  }
+  .sub-tile h3 {
+    font-size: 1.05rem;
+    margin: 0.4rem 0 0.3rem;
+    color: var(--color-accent-strong);
+  }
+  .sub-tile p {
+    font-size: 0.88rem;
+    margin: 0;
+  }
+  .substrate-note {
+    max-width: 640px;
+    margin-inline: auto;
+    margin-top: var(--space-4);
+    font-size: 0.95rem;
+  }
+
+  .soon-grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: 1fr;
+    max-width: 780px;
+    margin-inline: auto;
+  }
+  .soon-tile {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--cl-radius);
+    padding: 0.85rem 1.1rem;
+  }
+  .soon-tile > span[aria-hidden] {
+    font-size: 1.4rem;
+  }
+  .soon-body {
+    display: flex;
+    flex-direction: column;
+  }
+  .soon-title {
+    font-weight: 700;
+    color: var(--color-text);
+  }
+  .soon-text {
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+  }
+  .soon-tile .pill {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .trust-tile {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--cl-radius);
+    padding: var(--space-3);
+  }
+  .trust-tile h3 {
+    font-size: 1.05rem;
+  }
+
+  .cta-band {
+    background: var(--cl-soft);
+    text-align: center;
+  }
+  .cta-band .btn {
+    margin-top: var(--space-1);
+  }
+
+  @media (min-width: 720px) {
+    .soon-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+</style>

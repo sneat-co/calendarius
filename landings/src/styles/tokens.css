@@ -1,0 +1,36 @@
+/*
+ * Calendarius.app design tokens — "the when & where axis".
+ * A calm calendar blue primary (time, structure, dependability) with a warm
+ * "today / now" orange accent — deliberately distinct from Assetus's indigo,
+ * ReQuoter's teal-green, RSVP.express's coral and GameBoard's dark scoreboard.
+ */
+:root {
+  /* Brand — calendar blue, with a warm "today/now" orange accent */
+  --cl-blue: #2563eb;          /* primary — CTAs, accents */
+  --cl-blue-strong: #1d4ed8;   /* hover / shade */
+  --cl-sky: #93c5fd;           /* light accent */
+  --cl-now: #f97316;           /* "today / now" highlight, used sparingly */
+  --cl-ink: #10182b;           /* primary text + footer */
+  --cl-muted: #5b6478;         /* muted text */
+
+  /* Chrome */
+  --cl-bg: #f8fafc;            /* page background */
+  --cl-surface: #ffffff;        /* cards */
+  --cl-soft: #eef4ff;           /* alt section */
+  --cl-hero-1: #eaf1ff;         /* hero gradient top */
+  --cl-hero-2: #dbe7ff;         /* hero gradient bottom */
+  --cl-border: #dfe7f3;
+  --cl-danger: #d64545;
+
+  /* Status pills */
+  --cl-live-bg: #dbeafe;
+  --cl-live-ink: #1d4ed8;
+  --cl-soon-bg: #eef2f6;
+  --cl-soon-ink: #5b6478;
+
+  /* Type & shape */
+  --cl-font-sans: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --cl-radius: 16px;
+  --cl-radius-pill: 999px;
+  --cl-shadow: 0 10px 26px rgba(16, 24, 43, 0.12);
+}

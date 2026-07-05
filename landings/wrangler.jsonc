@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "calendarius",
+  "compatibility_date": "2026-06-23",
+  "workers_dev": true,
+  // Edge router: reserved public paths -> landing; everything else -> the
+  // root-mounted app shell (index.app.html). run_worker_first makes the Worker
+  // authoritative for the split (see worker.js).
+  "main": "worker.js",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+  // calendarius.app is attached to this worker as a Cloudflare **Custom Domain**
+  // (Cloudflare manages the proxied DNS record + TLS cert). Declaring it here
+  // keeps repo config matching reality. NOTE: attaching/creating a custom domain
+  // requires the deploy token to have Zone:DNS:Edit — a plain OAuth/`workers`-only
+  // token cannot create it (do it once in the dashboard, then CI with a scoped
+  // CLOUDFLARE_API_TOKEN keeps it in sync). www -> apex is handled by a zone
+  // Redirect Rule (added separately), matching the ecosystem pattern.
+  "routes": [
+    { "pattern": "calendarius.app", "custom_domain": true }
+  ]
+}
