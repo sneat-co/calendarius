@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Calendarius app</title>
+    <meta name="description" content="The Calendarius app — the when & where of everything you do." />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --blue: #2563eb;
+        --blue-strong: #1d4ed8;
+        --now: #f97316;
+        --ink: #10182b;
+        --muted: #5b6478;
+        --bg: #f8fafc;
+        --hero-1: #eaf1ff;
+        --hero-2: #dbe7ff;
+        --surface: #ffffff;
+        --border: #dfe7f3;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        font-family: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        color: var(--ink);
+        background: linear-gradient(135deg, var(--hero-1) 0%, var(--hero-2) 100%);
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        -webkit-font-smoothing: antialiased;
+      }
+      header {
+        padding: 1.1rem 1.25rem;
+      }
+      .brand {
+        font-weight: 800;
+        font-size: 1.2rem;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      .brand .tld { color: var(--blue); }
+      main {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1.5rem;
+      }
+      .card {
+        width: 100%;
+        max-width: 460px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        box-shadow: 0 18px 44px rgba(16, 24, 43, 0.14);
+        padding: 2.25rem 2rem;
+        text-align: center;
+      }
+      .mark {
+        width: 60px;
+        height: 60px;
+        margin: 0 auto 1.1rem;
+        display: block;
+      }
+      h1 {
+        font-size: 1.6rem;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        margin: 0 0 0.6rem;
+      }
+      .accent { color: var(--blue); }
+      p {
+        color: var(--muted);
+        margin: 0 0 1.4rem;
+        line-height: 1.55;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 0.8rem 1.5rem;
+        border-radius: 999px;
+        font-weight: 700;
+        font-size: 1rem;
+        text-decoration: none;
+        border: 2px solid transparent;
+        cursor: pointer;
+        transition: transform 0.12s ease, background 0.2s ease;
+      }
+      .btn:hover { transform: translateY(-2px); }
+      .btn-primary { background: var(--blue); color: #fff; }
+      .btn-primary:hover { background: var(--blue-strong); }
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--now);
+        margin-bottom: 1rem;
+      }
+      .status::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--now);
+      }
+      .foot {
+        font-size: 0.8rem;
+        color: var(--muted);
+        text-align: center;
+        padding: 1rem;
+      }
+      .foot a { color: var(--blue-strong); text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <!-- App shell marker: distinguishes the root-mounted app from the landing.
+         KEEP the id so the edge worker + smoke test can tell the two apart. -->
+    <div id="calendarius-app">
+      <header>
+        <a class="brand" href="/">Calendarius<span class="tld">.app</span></a>
+      </header>
+      <main>
+        <section class="card">
+          <svg class="mark" viewBox="0 0 64 64" role="img" aria-label="Calendarius">
+            <rect width="64" height="64" rx="14" fill="#2563eb" />
+            <rect x="14" y="18" width="36" height="32" rx="5" fill="none" stroke="#bfdbfe" stroke-width="3.2" />
+            <line x1="24" y1="13" x2="24" y2="22" stroke="#bfdbfe" stroke-width="3.2" stroke-linecap="round" />
+            <line x1="40" y1="13" x2="40" y2="22" stroke="#bfdbfe" stroke-width="3.2" stroke-linecap="round" />
+            <line x1="14" y1="28" x2="50" y2="28" stroke="#bfdbfe" stroke-width="3.2" />
+            <circle cx="32" cy="39.5" r="4.4" fill="#f97316" />
+          </svg>
+          <div class="status">App coming soon</div>
+          <h1>The Calendarius <span class="accent">app</span></h1>
+          <p>
+            The calendar — happenings, slots, recurrence and day &amp; week
+            views — is on its way here. In the meantime, learn what Calendarius
+            is and where it fits in the Sneat ecosystem.
+          </p>
+          <a class="btn btn-primary" href="/">Explore Calendarius →</a>
+        </section>
+      </main>
+      <div class="foot">
+        Part of the <a href="https://sneat.co" target="_blank" rel="noopener">Sneat</a> ecosystem
+      </div>
+    </div>
+  </body>
+</html>

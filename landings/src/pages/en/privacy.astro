@@ -1,0 +1,77 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="Privacy — Calendarius"
+  description="How Calendarius handles your information: space-scoped by design, membership-gated access, you choose who you share your calendar with."
+>
+  <section class="section">
+    <div class="container prose">
+      <p class="eyebrow">Privacy</p>
+      <h1>Your schedule, your space</h1>
+      <p>
+        Calendarius holds your calendar — when things happen, where, and who
+        is involved — so privacy is a product principle, not an afterthought.
+        Your happenings and the people on them belong to you and your space.
+      </p>
+
+      <h2>Scoped to your space</h2>
+      <p>
+        Every happening lives inside your own Sneat space, under that space's
+        calendar. Access follows the space's membership boundary: only members
+        of the space can see or change its calendar. Nothing is public by
+        default.
+      </p>
+
+      <h2>You choose who is involved</h2>
+      <p>
+        Participants on a happening or a slot are the people in your space,
+        attached through Sneat's relationship graph. You decide who is added,
+        and you can remove them at any time. Cross-space sharing is not enabled
+        by default.
+      </p>
+
+      <h2>You control your data</h2>
+      <p>
+        You can create, adjust, cancel and delete your happenings whenever you
+        like. Every change goes through the Calendarius facade, which keeps the
+        calendar consistent — we keep only what a happening actually needs.
+      </p>
+
+      <h2>One source of truth, on your terms</h2>
+      <p>
+        Calendarius is designed to be the one place the rest of Sneat writes its
+        time into — event dates, due dates, service intervals. Those connections
+        only ever use your data within your space, with your consent.
+      </p>
+
+      <h2>This is an early page</h2>
+      <p>
+        Calendarius is in active development. This page will grow into a full
+        privacy policy as the product launches. Questions in the meantime?
+        Reach us via the <a href="https://sneat.co" target="_blank" rel="noopener">Sneat platform</a>.
+      </p>
+
+      <p class="back"><a href="/">← Back to home</a></p>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .prose {
+    max-width: 720px;
+  }
+  .prose h1 {
+    font-size: clamp(1.9rem, 5vw, 2.6rem);
+    margin-bottom: var(--space-3);
+  }
+  .prose h2 {
+    font-size: 1.25rem;
+    margin-top: var(--space-4);
+  }
+  .back {
+    margin-top: var(--space-4);
+    font-weight: 600;
+  }
+</style>
