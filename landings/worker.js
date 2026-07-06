@@ -34,6 +34,15 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname;
 
+    // www -> apex (calendarius.app is the single canonical host). 301 preserves
+    // path + query. Attached via a `www.*` zone route (not a 2nd custom domain,
+    // so no duplicate content is served). The zone Redirect Rule alternative
+    // needs a Zone:DNS:Edit / Rulesets token this deploy token lacks.
+    if (url.hostname.startsWith('www.')) {
+      url.hostname = url.hostname.slice(4);
+      return Response.redirect(url.toString(), 301);
+    }
+
     // Legacy flat landing pages moved under /{locale}/* -> permanent redirect
     // (without this they'd fall through to the app shell).
     if (p === '/privacy' || p === '/privacy/') {

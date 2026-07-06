@@ -18,9 +18,14 @@
   // keeps repo config matching reality. NOTE: attaching/creating a custom domain
   // requires the deploy token to have Zone:DNS:Edit — a plain OAuth/`workers`-only
   // token cannot create it (do it once in the dashboard, then CI with a scoped
-  // CLOUDFLARE_API_TOKEN keeps it in sync). www -> apex is handled by a zone
-  // Redirect Rule (added separately), matching the ecosystem pattern.
+  // CLOUDFLARE_API_TOKEN keeps it in sync).
+  //
+  // www -> apex: served as a 301 by this Worker (see worker.js) via the
+  // `www.*` zone route below — NOT a 2nd custom domain (no duplicate content).
+  // This replaces the zone-Redirect-Rule approach because creating one needs a
+  // Rulesets/Zone:DNS:Edit token the deploy OAuth token does not have.
   "routes": [
-    { "pattern": "calendarius.app", "custom_domain": true }
+    { "pattern": "calendarius.app", "custom_domain": true },
+    { "pattern": "www.calendarius.app/*", "zone_name": "calendarius.app" }
   ]
 }
