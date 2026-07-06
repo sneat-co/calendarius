@@ -1,0 +1,18 @@
+name: Deploy landing (Cloudflare)
+
+# Landing deploys via the shared reusable cf-deploy workflow so every Sneat
+# landing deploys the same way. Manual (workflow_dispatch) until the org-level
+# CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID secrets exist; then switch to:
+#   on: { push: { branches: [main], paths: [landings/**] } }
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    uses: sneat-co/cicd/.github/workflows/cf-deploy.yml@main
+    with:
+      working-directory: landings
+      build-command: pnpm build
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
