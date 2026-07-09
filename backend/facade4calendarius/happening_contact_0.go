@@ -32,8 +32,12 @@ func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction
 			return contacts, fmt.Errorf("failed to get contactus team record: %w", err)
 		}
 	}
-	if !params.SpaceModuleEntry.Record.Exists() {
-		return contacts, fmt.Errorf("happening not found: %w", params.SpaceModuleEntry.Record.Error())
+	// The happening exists either as its own record (always for "single";
+	// also for materialized "recurring") or as a recurring brief on the
+	// calendarius space module document. A fresh space that only ever had
+	// single happenings has no module document at all - that must not fail.
+	if !params.Happening.Record.Exists() && !params.SpaceModuleEntry.Record.Exists() {
+		return contacts, fmt.Errorf("happening not found: %w", params.Happening.Record.Error())
 	}
 	for _, contact := range contacts {
 		if !contact.Record.Exists() {
