@@ -1,0 +1,42 @@
+{
+  "name": "ext-calendarius-ui",
+  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "libs/extensions/calendarius/ui/src",
+  "prefix": "sneat",
+  "targets": {
+    "build": {
+      "executor": "@nx/angular:package",
+      "outputs": [
+        "{workspaceRoot}/dist/libs/extensions/calendarius/ui"
+      ],
+      "options": {
+        "project": "libs/extensions/calendarius/ui/ng-package.json",
+        "tsConfig": "libs/extensions/calendarius/ui/tsconfig.lib.json"
+      },
+      "configurations": {
+        "production": {
+          "tsConfig": "libs/extensions/calendarius/ui/tsconfig.lib.prod.json"
+        },
+        "development": {}
+      },
+      "defaultConfiguration": "production"
+    },
+    "test": {
+      "executor": "@nx/vitest:test",
+      "outputs": [
+        "{workspaceRoot}/coverage/libs/extensions/calendarius/ui"
+      ],
+      "options": {
+        "tsConfig": "libs/extensions/calendarius/ui/tsconfig.spec.json"
+      }
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint"
+    }
+  },
+  "tags": [
+    "layer:ui",
+    "domain:calendarius"
+  ]
+}

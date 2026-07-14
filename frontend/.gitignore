@@ -1,0 +1,16 @@
+# Dependencies
+node_modules
+
+# Generated build and test output
+dist/
+coverage/
+
+# Nx state
+.nx/
+
+# Angular/Vite transient files
+.angular/
+*.timestamp-*
+
+# Local tooling
+.DS_Store

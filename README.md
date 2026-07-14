@@ -23,10 +23,28 @@ backend/                       # Go module: github.com/sneat-co/calendarius/back
   calendariusext/              # Extension() entrypoint registered by a host
   cmd/calendariusd/            # standalone scaffold service (health only)
   internal/health/             # health-check handler
+frontend/                      # Nx implementation workspace
+  libs/extensions/calendarius/runtime/ # @sneat/extension-calendarius
+  libs/extensions/calendarius/ui/      # @sneat/extension-calendarius-ui
 ```
 
-The frontend (`schedulus`) currently lives in `sneat-libs` and will be extracted
-here in a later step; only the backend Go module lives in this repo for now.
+The public contract is owned independently by
+[`ext-calendarius`](../ext-calendarius/frontend) as
+`@sneat/extension-calendarius-contract`. This repository owns the implementation:
+the host-facing runtime and the reusable UI package.
+
+## Frontend
+
+```sh
+cd frontend
+pnpm install
+pnpm nx run-many -t lint build
+```
+
+Host apps call `provideCalendarius()` and mount `calendariusRoutes` from
+`@sneat/extension-calendarius`. Extension libraries use the contract or the
+explicitly reusable `@sneat/extension-calendarius-ui` package; they do not import
+the runtime.
 
 ## Backend
 

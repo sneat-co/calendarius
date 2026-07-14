@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../../node_modules/ng-packagr/ng-package.schema.json",
+  "dest": "../../../../dist/libs/extensions/calendarius/runtime",
+  "lib": {
+    "entryFile": "src/index.ts"
+  }
+}
