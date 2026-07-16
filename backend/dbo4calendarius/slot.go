@@ -13,6 +13,7 @@ import (
 type HappeningSlot struct {
 	HappeningSlotTiming
 	dbo4linkage.WithRelated
+	WithSlotPricing
 	Locations []Location `json:"locations,omitempty" firestore:"locations,omitempty"`
 }
 
@@ -22,6 +23,9 @@ func (v *HappeningSlot) IsEmpty() bool {
 
 // Validate returns error if not valid
 func (v *HappeningSlot) Validate() error {
+	if err := v.WithSlotPricing.Validate(); err != nil {
+		return fmt.Errorf("failed validation of happening slot pricing: %w", err)
+	}
 	numberOfPhysicalLocations := 0
 	for i, l := range v.Locations {
 		if err := l.Validate(); err != nil {
