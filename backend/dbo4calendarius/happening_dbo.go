@@ -19,6 +19,7 @@ type HappeningDbo struct {
 	dbmodels.WithUserIDs
 	with.DatesFields
 	dbo4linkage.WithRelatedAndIDs
+	WithConfirmationMode
 
 	// TODO: Implement sharing!
 	SharedTo *dbo4sharing.To `json:"sharedTo,omitempty" firestore:"sharedTo,omitempty"`
@@ -45,6 +46,9 @@ func (v *HappeningDbo) Validate() error {
 		return err
 	}
 	if err := v.Adjustments.Validate(); err != nil {
+		return err
+	}
+	if err := v.WithConfirmationMode.Validate(); err != nil {
 		return err
 	}
 	if v.SharedTo != nil {
