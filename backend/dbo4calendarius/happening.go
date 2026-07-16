@@ -41,13 +41,22 @@ const (
 	HappeningKindTask HappeningKind = "task"
 	// HappeningKindEvent is an eventus-hosted event (host + invitations + RSVPs).
 	HappeningKindEvent HappeningKind = "event"
+	// HappeningKindAvailability is a recurring availability template attached to a
+	// bookable asset via the slot's Locations/WithRelated ref. Occurrences represent
+	// bookable session times. Registered additively for eventius/asset-bookings.
+	HappeningKindAvailability HappeningKind = "availability"
+	// HappeningKindBooking is a single non-repeating happening created from an
+	// availability occurrence when a customer books an asset. It carries one-way
+	// refs to the asset, the availability schedule, and the customer contact.
+	// Registered additively for eventius/asset-bookings.
+	HappeningKindBooking HappeningKind = "booking"
 )
 
 // IsKnownHappeningKind reports whether kind is a recognised HappeningKind.
 // The empty kind is allowed (kind is optional) and is NOT reported here.
 func IsKnownHappeningKind(kind HappeningKind) bool {
 	switch kind {
-	case HappeningKindAppointment, HappeningKindActivity, HappeningKindTask, HappeningKindEvent:
+	case HappeningKindAppointment, HappeningKindActivity, HappeningKindTask, HappeningKindEvent, HappeningKindAvailability, HappeningKindBooking:
 		return true
 	}
 	return false

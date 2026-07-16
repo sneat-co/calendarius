@@ -42,6 +42,8 @@ func TestIsKnownHappeningKind(t *testing.T) {
 		{HappeningKindAppointment, true},
 		{HappeningKindTask, true},
 		{HappeningKindEvent, true},
+		{HappeningKindAvailability, true},
+		{HappeningKindBooking, true},
 		// empty kind is optional (not validated here)
 		{"", false},
 		{"unknown", false},
@@ -67,4 +69,22 @@ func TestNewHappeningEntry(t *testing.T) {
 	assert.NotNil(t, entry.Key)
 	assert.NotNil(t, entry.Data)
 	assert.NotNil(t, entry.Record)
+}
+
+// TestAC_AvailabilityAndBookingKindsRegistered verifies
+// eventius/asset-bookings#ac:availability-template-attaches-to-asset and
+// eventius/asset-bookings#ac:booking-created-as-single-happening:
+// the "availability" and "booking" kinds are registered and accepted by
+// IsKnownHappeningKind (additive registration, no structural change).
+func TestAC_AvailabilityAndBookingKindsRegistered(t *testing.T) {
+	assert.True(t, IsKnownHappeningKind(HappeningKindAvailability),
+		"availability kind must be registered")
+	assert.True(t, IsKnownHappeningKind(HappeningKindBooking),
+		"booking kind must be registered")
+	// Validate method on HappeningBase accepts both kinds without error.
+	for _, kind := range []HappeningKind{HappeningKindAvailability, HappeningKindBooking} {
+		h := validHappeningBase()
+		h.Kind = kind
+		assert.NoError(t, h.Validate(), "kind %q should be valid", kind)
+	}
 }
