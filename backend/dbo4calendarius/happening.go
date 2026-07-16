@@ -7,13 +7,6 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 )
 
-// systemNamespaceExtCollection mirrors coremodels.ExtCollection ("ext").
-// The system-namespace root for spaceless happenings is /ext/calendarius/...
-// (sneat-specs Decision 0002). We declare this locally so the key builder
-// does not depend on a published sneat-core-modules that already has the
-// spaceless NewSpaceModuleKey branch (that guard was added after v0.38.60).
-const systemNamespaceExtCollection = "ext"
-
 //const SingleHappeningsCollection = "single_happenings"
 
 // NewHappeningKey creates a new happening key
@@ -83,46 +76,6 @@ func NewHappeningEntry(spaceID coretypes.SpaceID, happeningID string) (v Happeni
 func NewHappeningEntryWithDbo(spaceID coretypes.SpaceID, happeningID string, dto *HappeningDbo) (v HappeningEntry) {
 	v.ID = happeningID
 	v.Key = NewHappeningKey(spaceID, happeningID)
-	v.Data = dto
-	v.Record = dal.NewRecordWithData(v.Key, dto)
-	return
-}
-
-// NewSystemHappeningKey creates a happening key under the spaceless system
-// namespace /ext/calendarius/happenings/{happeningID} as specified by
-// sneat-specs Decision 0002 (spaceless system namespace).
-//
-// This is the storage location for host-less activities such as ToGethered
-// Regular Activities (HappeningKindActivity) that belong to no space.
-//
-// Implementation note: we build the key path directly rather than routing
-// through NewHappeningKey("", ...) because the published sneat-core-modules
-// dependency (≤ v0.38.60) does not yet have the spaceless guard in
-// NewSpaceModuleKey and panics on an empty spaceID. The guard was added in
-// the local sneat-core-modules source but has not been cut to a published
-// release. Once the dependency is bumped past that release the local constant
-// and direct key builder below can be removed and replaced with a call to
-// NewHappeningKey("", happeningID).
-//
-// Path: ext/calendarius/happenings/{happeningID}
-func NewSystemHappeningKey(happeningID string) *dal.Key {
-	// /ext/{ext-id} — the system-namespace module root for this extension.
-	extModuleKey := dal.NewKeyWithID(systemNamespaceExtCollection, string(const4calendarius.ExtensionID))
-	// /ext/{ext-id}/happenings/{happeningID}
-	return dal.NewKeyWithParentAndID(extModuleKey, const4calendarius.HappeningsCollection, happeningID)
-}
-
-// NewSystemHappeningEntry creates a HappeningEntry in the spaceless system
-// namespace. See NewSystemHappeningKey for path semantics.
-func NewSystemHappeningEntry(happeningID string) (v HappeningEntry) {
-	return NewSystemHappeningEntryWithDbo(happeningID, new(HappeningDbo))
-}
-
-// NewSystemHappeningEntryWithDbo creates a HappeningEntry in the spaceless
-// system namespace with a pre-populated DBO. See NewSystemHappeningKey.
-func NewSystemHappeningEntryWithDbo(happeningID string, dto *HappeningDbo) (v HappeningEntry) {
-	v.ID = happeningID
-	v.Key = NewSystemHappeningKey(happeningID)
 	v.Data = dto
 	v.Record = dal.NewRecordWithData(v.Key, dto)
 	return
