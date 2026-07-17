@@ -4,7 +4,7 @@ go 1.26
 
 require (
 	github.com/crediterra/money v0.3.1
-	github.com/dal-go/dalgo v0.62.12
+	github.com/dal-go/dalgo v0.62.13
 	github.com/sneat-co/contactus/backend v0.1.6
 	github.com/sneat-co/sneat-core-modules v0.46.2
 	github.com/sneat-co/sneat-go-core v0.60.0
@@ -20,7 +20,7 @@ require (
 )
 
 require (
-	github.com/RoaringBitmap/roaring/v2 v2.19.0 // indirect
+	github.com/RoaringBitmap/roaring/v2 v2.21.0 // indirect
 	github.com/alexsergivan/transliterator v1.0.1 // indirect
 	github.com/bits-and-blooms/bitset v1.24.4 // indirect
 	github.com/bots-go-framework/bots-fw-store v0.10.5 // indirect
