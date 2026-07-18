@@ -13,9 +13,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Frontend (schedulus) is not yet extracted into this repo; only the backend
-  # Go module lives here for now, so CI runs the shared Go CI workflow.
+  # Backend runs strongo's Standard Go CI (lint · test · build) AND auto-tags the
+  # next backend/vX.Y.Z on push to main (conventional-commit version bump).
   backend:
-    uses: sneat-co/cicd/.github/workflows/go-ci.yml@main
+    uses: strongo/cicd/.github/workflows/workflow.yml@main
+    permissions:
+      contents: write
+    secrets:
+      GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
     with:
-      working-directory: backend
+      working_directory: backend
+      GOPRIVATE: github.com/sneat-co
+      goprivate_git_host: github.com/sneat-co
+      tag_prefix: backend/v
