@@ -6,7 +6,8 @@ require (
 	github.com/crediterra/money v0.3.1
 	github.com/dal-go/dalgo v0.63.0
 	github.com/sneat-co/contactus/backend v0.1.6
-	github.com/sneat-co/ext-calendarius/backend v0.0.2
+	github.com/sneat-co/ext-calendarius/backend v0.0.3
+	github.com/sneat-co/ext-contactus/backend v0.1.4
 	github.com/sneat-co/sneat-core-modules v0.53.3
 	github.com/sneat-co/sneat-go-core v0.60.3
 	github.com/stretchr/testify v1.11.1
@@ -27,7 +28,7 @@ require (
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
-	github.com/sneat-co/ext-contactus/backend v0.1.2 // indirect
+	github.com/sneat-co/sneat-translations v0.9.0 // indirect
 	github.com/strongo/analytics v0.2.5 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
