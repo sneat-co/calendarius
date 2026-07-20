@@ -13,9 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  architecture:
+    name: implementation capability boundary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject bot and host implementation imports
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git grep -nE '"github\.com/sneat-co/(sneat-go|sneat-bots)/|"github\.com/bots-go-framework' -- ':(glob)backend/**/*.go'; then
+            echo 'Calendarius backend must not import bot delivery or the executable host.' >&2
+            exit 1
+          fi
+          imports="$(git grep -nE '"github\.com/sneat-co/[^" ]+/backend' -- ':(glob)backend/**/*.go' || true)"
+          unexpected="$(printf '%s\n' "$imports" | grep -vE '"github\.com/sneat-co/(calendarius|ext-calendarius|ext-contactus)/backend' || true)"
+          if [ -n "$unexpected" ]; then
+            printf '%s\n' "$unexpected" >&2
+            echo 'Calendarius may depend only on its implementation and explicit extension contracts.' >&2
+            exit 1
+          fi
+
   # Backend runs strongo's Standard Go CI (lint · test · build) AND auto-tags the
   # next backend/vX.Y.Z on push to main (conventional-commit version bump).
   backend:
+    needs: architecture
     uses: strongo/cicd/.github/workflows/workflow.yml@main
     permissions:
       contents: write
@@ -26,3 +48,5 @@ jobs:
       GOPRIVATE: github.com/sneat-co
       goprivate_git_host: github.com/sneat-co
       tag_prefix: backend/v
+      # Measured repository baseline; keep this explicit floor non-decreasing.
+      min_test_coverage_percent: 10
