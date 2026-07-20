@@ -1,0 +1,75 @@
+package facade4calendarius
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/dal-go/dalgo/adapters/dalgo2memory"
+	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-go-core/coretypes"
+)
+
+func TestRecurringFacadeProjectsUpdatesAndExpands(t *testing.T) {
+	ctx := context.Background()
+	db := dalgo2memory.NewDB()
+	facade := NewRecurringFacade(db)
+	dbo := &dbo4calendarius.HappeningDbo{}
+	dbo.Type = dbo4calendarius.HappeningTypeRecurring
+	dbo.Kind = dbo4calendarius.HappeningKindActivity
+	dbo.Status = dbo4calendarius.HappeningStatusActive
+	dbo.Ext = map[coretypes.ExtID]json.RawMessage{"consumer": json.RawMessage(`{"v":1}`)}
+	dbo.Slots = map[string]*dbo4calendarius.HappeningSlot{
+		"weekly": {HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+			Timing: dbo4calendarius.Timing{
+				Start: dbo4calendarius.DateTime{Time: "18:00"},
+				End:   dbo4calendarius.DateTime{Time: "19:00"},
+			},
+			Repeats:  dbo4calendarius.RepeatPeriodWeekly,
+			Weekdays: []dbo4calendarius.WeekdayCode{dbo4calendarius.Thursday2},
+		}},
+	}
+	record := dal.NewRecordWithData(recurringHappeningKey("spot~one", "h1"), dbo)
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, record)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := facade.GetRecurring(ctx, "spot~one", "h1")
+	if err != nil || !got.Active || string(got.Extensions["consumer"]) != `{"v":1}` {
+		t.Fatalf("GetRecurring = (%+v, %v)", got, err)
+	}
+	if err = facade.SetExtensionData(ctx, "spot~one", "h1", "consumer", json.RawMessage(`{"v":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = facade.GetRecurring(ctx, "spot~one", "h1")
+	if err != nil || string(got.Extensions["consumer"]) != `{"v":2}` {
+		t.Fatalf("updated GetRecurring = (%+v, %v)", got, err)
+	}
+
+	from := time.Date(2026, time.July, 20, 0, 0, 0, 0, time.UTC)
+	occurrences, err := facade.ExpandOccurrences(ctx, "spot~one", "h1", "Europe/Dublin", from, from.AddDate(0, 0, 7))
+	if err != nil || len(occurrences) != 1 {
+		t.Fatalf("ExpandOccurrences = (%+v, %v)", occurrences, err)
+	}
+	if occurrences[0].Start.In(mustLocation(t, "Europe/Dublin")).Hour() != 18 {
+		t.Fatalf("start = %v, want 18:00 Europe/Dublin", occurrences[0].Start)
+	}
+
+	listed, err := facade.ListActiveRecurring(ctx, string(dbo4calendarius.HappeningKindActivity))
+	if err != nil || len(listed) != 1 || listed[0].ID != "h1" {
+		t.Fatalf("ListActiveRecurring = (%+v, %v)", listed, err)
+	}
+}
+
+func mustLocation(t *testing.T, name string) *time.Location {
+	t.Helper()
+	location, err := time.LoadLocation(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return location
+}
