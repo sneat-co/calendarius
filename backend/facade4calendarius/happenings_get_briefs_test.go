@@ -24,14 +24,12 @@ func TestGetRecurringHappeningBriefs_ValidRequest_DBError(t *testing.T) {
 	// Override facade.GetSneatDB to return an error instead of panicking,
 	// so we can verify the function passes validation and propagates DB errors correctly.
 	dbErr := errors.New("test: no DB configured")
-	origGetSneatDB := facade.GetSneatDB
-	defer func() { facade.GetSneatDB = origGetSneatDB }()
-	facade.GetSneatDB = func(_ context.Context) (dal.DB, error) {
+	ctx := facade.WithSneatDBProvider(context.Background(), func(_ context.Context) (dal.DB, error) {
 		return nil, dbErr
-	}
+	})
 
-	ctx := facade.NewContextWithUserID(context.Background(), "user1")
-	_, err := GetRecurringHappeningBriefs(ctx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID("space1")})
+	userCtx := facade.NewContextWithUserID(ctx, "user1")
+	_, err := GetRecurringHappeningBriefs(userCtx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID("space1")})
 	if err == nil {
 		t.Error("expected an error when DB is unavailable")
 	}
