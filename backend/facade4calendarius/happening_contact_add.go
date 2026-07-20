@@ -10,7 +10,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
-	"github.com/sneat-co/contactus/backend/dbo4contactus"
+	"github.com/sneat-co/ext-contactus/backend/facade4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -60,9 +60,9 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 		}
 		var contactRef dbo4linkage.ItemRef
 		if contactShortRef.SpaceID == "" {
-			contactRef = dbo4contactus.NewContactRefSameSpace(contactShortRef.ID)
+			contactRef = facade4contactus.NewContactRefSameSpace(contactShortRef.ID)
 		} else {
-			contactRef = dbo4contactus.NewContactFullRef(contactShortRef.SpaceID, contactShortRef.ID)
+			contactRef = facade4contactus.NewContactFullRef(contactShortRef.SpaceID, contactShortRef.ID)
 		}
 		if updates, err = dbo4linkage.AddRelationshipAndID(
 			params.Started,
@@ -116,9 +116,9 @@ func addContactsToHappeningBriefInSpaceDbo(
 		}
 		var contactRef dbo4linkage.ItemRef
 		if contactShortRef.SpaceID == "" {
-			contactRef = dbo4contactus.NewContactRefSameSpace(contactShortRef.ID)
+			contactRef = facade4contactus.NewContactRefSameSpace(contactShortRef.ID)
 		} else {
-			contactRef = dbo4contactus.NewContactFullRef(contactShortRef.SpaceID, contactShortRef.ID)
+			contactRef = facade4contactus.NewContactFullRef(contactShortRef.SpaceID, contactShortRef.ID)
 		}
 
 		updates, err = happeningBriefPointer.ProcessRelatedCommand(

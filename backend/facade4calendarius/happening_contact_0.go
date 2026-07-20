@@ -8,10 +8,10 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
-	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/ext-contactus/backend/dal4contactus"
 )
 
-func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction, request *dto4calendarius.HappeningContactsRequest, params *dal4calendarius.HappeningWorkerParams) (contacts []dal4contactus.ContactEntry, err error) {
+func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction, request *dto4calendarius.HappeningContactsRequest, params *dal4calendarius.HappeningWorkerParams) (contacts []dal.Record, err error) {
 	records := make([]dal.Record, 0, len(request.Contacts)+2)
 	records = append(records, params.Happening.Record)
 	records = append(records, params.SpaceModuleEntry.Record)
@@ -20,9 +20,9 @@ func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction
 		if contactRef.SpaceID == "" {
 			contactRef.SpaceID = request.SpaceID
 		}
-		contact := dal4contactus.NewContactEntry(contactRef.SpaceID, contactRef.ID)
+		contact := dal4contactus.NewContactRecord(contactRef.SpaceID, contactRef.ID)
 		contacts = append(contacts, contact)
-		records = append(records, contact.Record)
+		records = append(records, contact)
 	}
 	if err = tx.GetMulti(ctx, records); err != nil {
 		return contacts, fmt.Errorf("failed to get records: %w", err)
@@ -40,8 +40,8 @@ func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction
 		return contacts, fmt.Errorf("happening not found: %w", params.Happening.Record.Error())
 	}
 	for _, contact := range contacts {
-		if !contact.Record.Exists() {
-			return contacts, fmt.Errorf("contact not found: %w", contact.Record.Error())
+		if !contact.Exists() {
+			return contacts, fmt.Errorf("contact not found: %w", contact.Error())
 		}
 	}
 	return

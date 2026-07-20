@@ -10,7 +10,6 @@ import (
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
-	dal4contactus2 "github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	dal4spaceus2 "github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -74,11 +73,6 @@ func createHappeningTx(
 	response dto4calendarius.CreateHappeningResponse, err error,
 ) {
 	happeningDbo.CreatedAt = params.Started
-	contactusSpace := dal4contactus2.NewContactusSpaceEntry(params.Space.ID)
-	if err = params.GetRecords(ctx, tx, contactusSpace.Record); err != nil {
-		return response, err
-	}
-
 	happeningDbo.UserIDs = params.Space.Data.UserIDs
 	happeningDbo.Status = "active"
 	if happeningDbo.Type == dbo4calendarius.HappeningTypeSingle {
@@ -89,44 +83,6 @@ func createHappeningTx(
 			}
 			// TODO(help-wanted): populate dates between start & end dates
 		}
-	}
-
-	contactsBySpaceID := make(map[string][]dal4contactus2.ContactEntry)
-
-	//for participantID := range happeningDbo.Participants {
-	//	participantKey := dbmodels.SpaceItemID(participantID)
-	//	spaceID := participantKey.Space()
-	//	if spaceID == params.Space.ContactID {
-	//		contactBrief := contactusSpace.Data.Contacts[participantKey.ItemID()]
-	//		if contactBrief == nil {
-	//			spaceContacts := contactsBySpaceID[spaceID]
-	//			if spaceContacts == nil {
-	//				spaceContacts = make([]dal4contactus.DebtusSpaceContactEntry, 0, 1)
-	//			}
-	//			contactsBySpaceID[spaceID] = append(teamContacts, dal4contactus.NewContactEntry(spaceID, participantKey.ItemID()))
-	//		} else {
-	//			happeningDbo.AddContact(spaceID, participantKey.ItemID(), contactBrief)
-	//		}
-	//	} else {
-	//		return response, errors.New("not implemented yet: adding participants from other teams at happening creation")
-	//	}
-	//}
-
-	if len(contactsBySpaceID) > 0 {
-		contactRecords := make([]dal.Record, 0)
-		for _, teamContacts := range contactsBySpaceID {
-			for _, contact := range teamContacts {
-				contactRecords = append(contactRecords, contact.Record)
-			}
-		}
-		if err = tx.GetMulti(ctx, contactRecords); err != nil {
-			return response, err
-		}
-		//for spaceID, spaceContacts := range contactsBySpaceID {
-		//	for _, contact := range teamContacts {
-		//		happeningDbo.AddContact(spaceID, contact.ContactID, &contact.Data.ContactBrief)
-		//	}
-		//}
 	}
 
 	var happeningID string
