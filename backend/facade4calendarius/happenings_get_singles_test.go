@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -14,6 +13,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 const (
@@ -24,12 +24,9 @@ const (
 
 // newTestSinglesDB creates an in-memory DB with a valid space record seeded.
 // Optionally seeds a single active happening when seedHappening is true.
-func newTestSinglesDB(t *testing.T, userIDs []string, seedHappening bool) dal.DB {
+func newTestSinglesDB(t *testing.T, userIDs []string, seedHappening bool) context.Context {
 	t.Helper()
 	db := sneatcoretesting.NewMemoryDB()
-	origGetSneatDB := facade.GetSneatDB
-	t.Cleanup(func() { facade.GetSneatDB = origGetSneatDB })
-	facade.GetSneatDB = func(context.Context) (dal.DB, error) { return db, nil }
 
 	now := time.Now()
 	space := dbo4spaceus.NewSpaceEntry(testSinglesSpaceID)
@@ -74,7 +71,7 @@ func newTestSinglesDB(t *testing.T, userIDs []string, seedHappening bool) dal.DB
 	}); err != nil {
 		t.Fatalf("failed to seed DB: %v", err)
 	}
-	return db
+	return facade.WithSneatDB(context.Background(), db)
 }
 
 // TestGetActiveSingleHappenings_InvalidRequest checks that an empty SpaceID is
@@ -90,9 +87,9 @@ func TestGetActiveSingleHappenings_InvalidRequest(t *testing.T) {
 // TestGetActiveSingleHappenings_NonMember verifies that a user who is not a
 // member of the space receives an unauthorized error.
 func TestGetActiveSingleHappenings_NonMember(t *testing.T) {
-	newTestSinglesDB(t, []string{"otherUser"}, false)
-	ctx := facade.NewContextWithUserID(context.Background(), testSinglesUserID)
-	_, err := GetActiveSingleHappenings(ctx, dto4spaceus.SpaceRequest{SpaceID: testSinglesSpaceID})
+	ctx := newTestSinglesDB(t, []string{"otherUser"}, false)
+	userCtx := facade.NewContextWithUserID(ctx, testSinglesUserID)
+	_, err := GetActiveSingleHappenings(userCtx, dto4spaceus.SpaceRequest{SpaceID: testSinglesSpaceID})
 	if err == nil {
 		t.Fatal("expected unauthorized error, got nil")
 	}
@@ -104,14 +101,12 @@ func TestGetActiveSingleHappenings_NonMember(t *testing.T) {
 // TestGetActiveSingleHappenings_DBError verifies that DB failures propagate.
 func TestGetActiveSingleHappenings_DBError(t *testing.T) {
 	dbErr := errors.New("test: no DB configured")
-	origGetSneatDB := facade.GetSneatDB
-	defer func() { facade.GetSneatDB = origGetSneatDB }()
-	facade.GetSneatDB = func(context.Context) (dal.DB, error) {
+	ctx := facade.WithSneatDBProvider(context.Background(), func(context.Context) (dal.DB, error) {
 		return nil, dbErr
-	}
+	})
 
-	ctx := facade.NewContextWithUserID(context.Background(), testSinglesUserID)
-	_, err := GetActiveSingleHappenings(ctx, dto4spaceus.SpaceRequest{SpaceID: testSinglesSpaceID})
+	userCtx := facade.NewContextWithUserID(ctx, testSinglesUserID)
+	_, err := GetActiveSingleHappenings(userCtx, dto4spaceus.SpaceRequest{SpaceID: testSinglesSpaceID})
 	if err == nil {
 		t.Fatal("expected error when DB is unavailable, got nil")
 	}
@@ -123,9 +118,9 @@ func TestGetActiveSingleHappenings_DBError(t *testing.T) {
 // TestGetActiveSingleHappenings_EmptySpace verifies that an empty space returns
 // no happenings (no error).
 func TestGetActiveSingleHappenings_EmptySpace(t *testing.T) {
-	newTestSinglesDB(t, []string{testSinglesUserID}, false)
-	ctx := facade.NewContextWithUserID(context.Background(), testSinglesUserID)
-	happenings, err := GetActiveSingleHappenings(ctx, dto4spaceus.SpaceRequest{SpaceID: testSinglesSpaceID})
+	ctx := newTestSinglesDB(t, []string{testSinglesUserID}, false)
+	userCtx := facade.NewContextWithUserID(ctx, testSinglesUserID)
+	happenings, err := GetActiveSingleHappenings(userCtx, dto4spaceus.SpaceRequest{SpaceID: testSinglesSpaceID})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -142,9 +137,9 @@ func TestGetActiveSingleHappenings_EmptySpace(t *testing.T) {
 // status == active" filter IS executed in-memory. If a future dalgo2memory
 // version drops that support the test would need to be adjusted.
 func TestGetActiveSingleHappenings_ReturnsSeeded(t *testing.T) {
-	newTestSinglesDB(t, []string{testSinglesUserID}, true)
-	ctx := facade.NewContextWithUserID(context.Background(), testSinglesUserID)
-	happenings, err := GetActiveSingleHappenings(ctx, dto4spaceus.SpaceRequest{SpaceID: testSinglesSpaceID})
+	ctx := newTestSinglesDB(t, []string{testSinglesUserID}, true)
+	userCtx := facade.NewContextWithUserID(ctx, testSinglesUserID)
+	happenings, err := GetActiveSingleHappenings(userCtx, dto4spaceus.SpaceRequest{SpaceID: testSinglesSpaceID})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
