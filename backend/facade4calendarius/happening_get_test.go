@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo/mocks/mock_dal"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
@@ -18,7 +18,7 @@ import (
 // struct stayed empty.
 func TestGetByID_PopulatesDto(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.NewDB()
+	db := sneatcoretesting.NewMemoryDB()
 	const spaceID = coretypes.SpaceID("space1")
 	const hapID = "hap1"
 

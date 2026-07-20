@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -26,7 +26,7 @@ const (
 // Optionally seeds a single active happening when seedHappening is true.
 func newTestSinglesDB(t *testing.T, userIDs []string, seedHappening bool) dal.DB {
 	t.Helper()
-	db := dalgo2memory.NewDB()
+	db := sneatcoretesting.NewMemoryDB()
 	origGetSneatDB := facade.GetSneatDB
 	t.Cleanup(func() { facade.GetSneatDB = origGetSneatDB })
 	facade.GetSneatDB = func(context.Context) (dal.DB, error) { return db, nil }
