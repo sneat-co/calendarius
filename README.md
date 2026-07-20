@@ -29,9 +29,10 @@ frontend/                      # Nx implementation workspace
 ```
 
 The public contract is owned independently by
-[`ext-calendarius`](../ext-calendarius/frontend) as
-`@sneat/extension-calendarius-contract`. This repository owns the implementation:
-the host-facing runtime and the reusable UI package.
+[`ext-calendarius`](../ext-calendarius) for both backend and frontend consumers.
+`facade4calendarius.NewRecurringFacade` implements its recurring-happenings
+backend contract without exposing Calendarius DBOs. This repository owns the
+implementation: the host-facing runtime and the reusable UI package.
 
 ## Frontend
 
