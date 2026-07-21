@@ -4,11 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo/mocks/mock_dal"
+	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"go.uber.org/mock/gomock"
 )
 
@@ -25,7 +26,7 @@ func TestGetByID_PopulatesDto(t *testing.T) {
 	seed := &dbo4calendarius.HappeningDbo{}
 	seed.Kind = dbo4calendarius.HappeningKindActivity
 	seed.Status = dbo4calendarius.HappeningStatusActive
-	seedRec := dal.NewRecordWithData(dbo4calendarius.NewHappeningKey(spaceID, hapID), seed)
+	seedRec := dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(spaceID, hapID), seed)
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return tx.Set(ctx, seedRec)
 	}); err != nil {
@@ -43,7 +44,7 @@ func TestGetByID_PopulatesDto(t *testing.T) {
 		t.Errorf("Status not populated: got %q", got.Status)
 	}
 
-	if _, err := GetByID(ctx, db, spaceID, "missing", new(dbo4calendarius.HappeningDbo)); !dal.IsNotFound(err) {
+	if _, err := GetByID(ctx, db, spaceID, "missing", new(dbo4calendarius.HappeningDbo)); !dalrecord.IsNotFound(err) {
 		t.Errorf("expected not-found for missing happening, got %v", err)
 	}
 }
@@ -58,7 +59,7 @@ func TestGetForUpdate(t *testing.T) {
 	tx := mock_dal.NewMockReadwriteTransaction(ctrl)
 
 	called := false
-	tx.EXPECT().Get(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, record dal.Record) error {
+	tx.EXPECT().Get(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, record dalrecord.Record) error {
 		called = true
 		if record.Key().ID != happeningID {
 			t.Errorf("expected happeningID %s, got %v", happeningID, record.Key().ID)

@@ -4,7 +4,8 @@ import (
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
@@ -40,7 +41,7 @@ func RunHappeningSpaceWorker(
 			Happening:                    dbo4calendarius.NewHappeningEntry(request.SpaceID, request.HappeningID),
 		}
 		if err = tx.Get(ctx, params.Happening.Record); err != nil {
-			if dal.IsNotFound(err) {
+			if record.IsNotFound(err) {
 				params.Happening.Data.Type = request.HappeningType
 			} else {
 				return fmt.Errorf("failed to get happening: %w", err)

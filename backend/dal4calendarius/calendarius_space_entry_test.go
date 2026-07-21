@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo/mocks/mock_dal"
+	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"go.uber.org/mock/gomock"
 )
@@ -17,8 +17,8 @@ func TestGetCalendariusSpace(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	tx := mock_dal.NewMockReadwriteTransaction(ctrl)
 
-	var gotRecord dal.Record
-	tx.EXPECT().Get(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, record dal.Record) error {
+	var gotRecord dalrecord.Record
+	tx.EXPECT().Get(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, record dalrecord.Record) error {
 		gotRecord = record
 		return nil
 	})

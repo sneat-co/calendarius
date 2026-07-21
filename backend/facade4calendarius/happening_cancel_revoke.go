@@ -5,7 +5,8 @@ import (
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
@@ -25,7 +26,7 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 
 			var calendarDay dbo4calendarius.CalendarDayEntry
 			{ // Load records that might need to be updated
-				var recordsToGet []dal.Record
+				var recordsToGet []record.Record
 
 				if request.Date != "" {
 					calendarDay = dbo4calendarius.NewCalendarDayEntry(request.SpaceID, request.Date)

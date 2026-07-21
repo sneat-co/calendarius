@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -18,7 +19,7 @@ import (
 //	spaces/{spaceID}/ext/calendarius/happenings
 func happeningsCollectionRef(spaceID coretypes.SpaceID) dal.CollectionRef {
 	spaceKey := dbo4spaceus.NewSpaceKey(spaceID)
-	moduleKey := dal.NewKeyWithParentAndID(spaceKey, dbo4spaceus.SpaceModulesCollection, string(moduleID))
+	moduleKey := record.NewKeyWithParentAndID(spaceKey, dbo4spaceus.SpaceModulesCollection, string(moduleID))
 	return dal.NewCollectionRef(happeningsCollection, "", moduleKey)
 }
 
@@ -37,10 +38,10 @@ func GetActiveSingleHappenings(ctx facade.ContextWithUser, request dto4spaceus.S
 				WhereField("type", dal.Equal, dbo4calendarius.HappeningTypeSingle).
 				WhereField("status", dal.Equal, dbo4calendarius.HappeningStatusActive).
 				Limit(100).
-				SelectIntoRecord(func() dal.Record {
-					return dal.NewRecordWithIncompleteKey(happeningsCollection, reflect.String, new(dbo4calendarius.HappeningDbo))
+				SelectIntoRecord(func() record.Record {
+					return record.NewRecordWithIncompleteKey(happeningsCollection, reflect.String, new(dbo4calendarius.HappeningDbo))
 				})
-			var records []dal.Record
+			var records []record.Record
 			if records, err = dal.ExecuteQueryAndReadAllToRecords(ctx, q, tx); err != nil {
 				return fmt.Errorf("failed to query single happenings: %w", err)
 			}

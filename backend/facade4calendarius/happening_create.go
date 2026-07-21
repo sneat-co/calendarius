@@ -6,7 +6,8 @@ import (
 	"strings"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	dalrecord "github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
@@ -86,13 +87,13 @@ func createHappeningTx(
 	}
 
 	var happeningID string
-	var happeningKey *dal.Key
+	var happeningKey *dalrecord.Key
 	if happeningID, happeningKey, err = dal4spaceus2.GenerateNewSpaceModuleItemKey(
 		ctx, tx, params.Space.ID, moduleID, happeningsCollection, 5, 10); err != nil {
 		return response, err
 	}
 	response.ID = happeningID
-	record := dal.NewRecordWithData(happeningKey, happeningDbo)
+	record := dalrecord.NewRecordWithData(happeningKey, happeningDbo)
 
 	_ = dbo4linkage.UpdateRelatedIDs(params.Space.ID, &happeningDbo.WithRelated, &happeningDbo.WithRelatedIDs)
 

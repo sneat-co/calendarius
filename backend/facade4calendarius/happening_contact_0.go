@@ -6,13 +6,14 @@ import (
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/ext-contactus/backend/dal4contactus"
 )
 
-func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction, request *dto4calendarius.HappeningContactsRequest, params *dal4calendarius.HappeningWorkerParams) (contacts []dal.Record, err error) {
-	records := make([]dal.Record, 0, len(request.Contacts)+2)
+func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction, request *dto4calendarius.HappeningContactsRequest, params *dal4calendarius.HappeningWorkerParams) (contacts []record.Record, err error) {
+	records := make([]record.Record, 0, len(request.Contacts)+2)
 	records = append(records, params.Happening.Record)
 	records = append(records, params.SpaceModuleEntry.Record)
 
@@ -28,7 +29,7 @@ func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction
 		return contacts, fmt.Errorf("failed to get records: %w", err)
 	}
 	if err = params.SpaceModuleEntry.Record.Error(); err != nil {
-		if !dal.IsNotFound(err) && !errors.Is(err, dal.ErrNoError) {
+		if !record.IsNotFound(err) && !errors.Is(err, record.ErrNoError) {
 			return contacts, fmt.Errorf("failed to get contactus team record: %w", err)
 		}
 	}

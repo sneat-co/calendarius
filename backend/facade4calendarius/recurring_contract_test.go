@@ -8,6 +8,7 @@ import (
 
 	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
+	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 )
@@ -31,7 +32,7 @@ func TestRecurringFacadeProjectsUpdatesAndExpands(t *testing.T) {
 			Weekdays: []dbo4calendarius.WeekdayCode{dbo4calendarius.Thursday2},
 		}},
 	}
-	record := dal.NewRecordWithData(recurringHappeningKey("spot~one", "h1"), dbo)
+	record := dalrecord.NewRecordWithData(recurringHappeningKey("spot~one", "h1"), dbo)
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return tx.Set(ctx, record)
 	}); err != nil {

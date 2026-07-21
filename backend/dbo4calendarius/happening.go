@@ -1,7 +1,7 @@
 package dbo4calendarius
 
 import (
-	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -10,7 +10,7 @@ import (
 //const SingleHappeningsCollection = "single_happenings"
 
 // NewHappeningKey creates a new happening key
-func NewHappeningKey(spaceID coretypes.SpaceID, happeningID string) *dal.Key {
+func NewHappeningKey(spaceID coretypes.SpaceID, happeningID string) *record.Key {
 	return dbo4spaceus.NewSpaceModuleItemKey(spaceID, const4calendarius.ExtensionID, const4calendarius.HappeningsCollection, happeningID)
 }
 
@@ -86,6 +86,6 @@ func NewHappeningEntryWithDbo(spaceID coretypes.SpaceID, happeningID string, dto
 	v.ID = happeningID
 	v.Key = NewHappeningKey(spaceID, happeningID)
 	v.Data = dto
-	v.Record = dal.NewRecordWithData(v.Key, dto)
+	v.Record = record.NewRecordWithData(v.Key, dto)
 	return
 }
