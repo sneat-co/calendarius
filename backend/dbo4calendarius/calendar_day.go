@@ -3,9 +3,7 @@ package dbo4calendarius
 import (
 	"errors"
 	"fmt"
-
-	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/record"
+	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -60,10 +58,10 @@ func (v CalendarDayDbo) Validate() error {
 }
 
 // CalendarDayEntry is a helper type to work with CalendarDayDbo and it's key
-type CalendarDayEntry = record.DataWithID[string, *CalendarDayDbo]
+type CalendarDayEntry = dalrecord.DataWithID[string, *CalendarDayDbo]
 
 // NewCalendarDayKey returns key for a record in spaces/{spaceID}/calendarius/days collection with ContactID=YYYY-MM-DD
-func NewCalendarDayKey(spaceID coretypes.SpaceID, date string) *dal.Key {
+func NewCalendarDayKey(spaceID coretypes.SpaceID, date string) *dalrecord.Key {
 	return dbo4spaceus.NewSpaceModuleItemKey(spaceID, const4calendarius.ExtensionID, DaysCollection, date)
 }
 
@@ -88,6 +86,6 @@ func NewCalendarDayEntryWithDbo(spaceID coretypes.SpaceID, date string, dbo *Cal
 	calendarDay.ID = date
 	calendarDay.Key = key
 	calendarDay.Data = dbo
-	calendarDay.Record = dal.NewRecordWithData(key, dbo)
+	calendarDay.Record = dalrecord.NewRecordWithData(key, dbo)
 	return
 }

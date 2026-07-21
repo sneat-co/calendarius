@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/ext-calendarius/backend/calendariusmodels"
@@ -26,10 +27,10 @@ func NewRecurringFacade(db dal.DB) *RecurringFacade {
 	return &RecurringFacade{db: db}
 }
 
-func recurringHappeningKey(spaceID, happeningID string) *dal.Key {
-	spaceKey := dal.NewKeyWithID(dbo4spaceus.SpacesCollection, spaceID)
-	extKey := dal.NewKeyWithParentAndID(spaceKey, "ext", const4calendarius.ExtensionID)
-	return dal.NewKeyWithParentAndID(extKey, const4calendarius.HappeningsCollection, happeningID)
+func recurringHappeningKey(spaceID, happeningID string) *dalrecord.Key {
+	spaceKey := dalrecord.NewKeyWithID(dbo4spaceus.SpacesCollection, spaceID)
+	extKey := dalrecord.NewKeyWithParentAndID(spaceKey, "ext", const4calendarius.ExtensionID)
+	return dalrecord.NewKeyWithParentAndID(extKey, const4calendarius.HappeningsCollection, happeningID)
 }
 
 func recurringProjection(id string, dbo *dbo4calendarius.HappeningDbo) calendariusmodels.RecurringHappening {
@@ -48,9 +49,9 @@ func recurringProjection(id string, dbo *dbo4calendarius.HappeningDbo) calendari
 func (f *RecurringFacade) ListActiveRecurring(ctx context.Context, kind string) ([]calendariusmodels.RecurringHappening, error) {
 	query := dal.From(dal.NewRootCollectionRef(const4calendarius.HappeningsCollection, "")).
 		NewQuery().
-		SelectIntoRecord(func() dal.Record {
-			return dal.NewRecordWithData(
-				dal.NewIncompleteKey(const4calendarius.HappeningsCollection, reflect.String, nil),
+		SelectIntoRecord(func() dalrecord.Record {
+			return dalrecord.NewRecordWithData(
+				dalrecord.NewIncompleteKey(const4calendarius.HappeningsCollection, reflect.String, nil),
 				new(dbo4calendarius.HappeningDbo),
 			).SetError(nil)
 		})
@@ -75,7 +76,7 @@ func (f *RecurringFacade) ListActiveRecurring(ctx context.Context, kind string) 
 // GetRecurring returns one recurring happening projection.
 func (f *RecurringFacade) GetRecurring(ctx context.Context, spaceID, happeningID string) (calendariusmodels.RecurringHappening, error) {
 	dbo := new(dbo4calendarius.HappeningDbo)
-	record := dal.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
+	record := dalrecord.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
 	if err := f.db.Get(ctx, record); err != nil {
 		return calendariusmodels.RecurringHappening{}, err
 	}
@@ -89,7 +90,7 @@ func (f *RecurringFacade) GetRecurring(ctx context.Context, spaceID, happeningID
 func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeningID, extensionID string, data json.RawMessage) error {
 	return f.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		dbo := new(dbo4calendarius.HappeningDbo)
-		record := dal.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
+		record := dalrecord.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
 		if err := tx.Get(ctx, record); err != nil {
 			return err
 		}
@@ -104,9 +105,9 @@ func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeni
 // ExpandOccurrences delegates recurring-slot math to Calendarius.
 func (f *RecurringFacade) ExpandOccurrences(ctx context.Context, spaceID, happeningID, timezone string, from, to time.Time) ([]calendariusmodels.Occurrence, error) {
 	dbo := new(dbo4calendarius.HappeningDbo)
-	record := dal.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
+	record := dalrecord.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
 	if err := f.db.Get(ctx, record); err != nil {
-		if dal.IsNotFound(err) {
+		if dalrecord.IsNotFound(err) {
 			return nil, nil
 		}
 		return nil, err

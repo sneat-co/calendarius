@@ -6,7 +6,8 @@ import (
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
@@ -45,7 +46,7 @@ func cancelAdjustment(
 ) (err error) {
 	calendarDay := dbo4calendarius.NewCalendarDayEntry(request.SpaceID, request.Date)
 	if err = tx.Get(ctx, calendarDay.Record); err != nil {
-		if dal.IsNotFound(err) {
+		if record.IsNotFound(err) {
 			return nil // nothing to cancel
 		}
 		return fmt.Errorf("failed to get calendar day record: %w", err)
@@ -111,7 +112,7 @@ func adjustSlotInCalendarDay(
 ) error {
 	calendarDay := dbo4calendarius.NewCalendarDayEntry(request.SpaceID, request.Date)
 	if err := tx.Get(ctx, calendarDay.Record); err != nil {
-		if !dal.IsNotFound(err) {
+		if !record.IsNotFound(err) {
 			return fmt.Errorf("failed to get calendar day record: %w", err)
 		}
 	}
