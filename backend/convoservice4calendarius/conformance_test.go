@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sneat-co/ext-calendarius/backend/convo4calendarius"
+	"github.com/sneat-co/ext-calendarius/backend/convo4calendariustest"
 	"github.com/sneat-co/ext-contactus/backend/contract4contactus"
 )
 
@@ -44,7 +45,7 @@ func (s contextBoundService) DeleteEvent(_ context.Context, spaceID, happeningID
 // identical suite here and against the fake in sneat-bots is what would have
 // caught that drift immediately instead of reactively (sneat-bots#53, #55).
 func TestServiceConformsToContract(t *testing.T) {
-	convo4calendarius.RunServiceConformance(t, func(t *testing.T, contacts []convo4calendarius.Contact) convo4calendarius.Service {
+	convo4calendariustest.RunServiceConformance(t, func(t *testing.T, contacts []convo4calendarius.Contact) convo4calendarius.Service {
 		t.Helper()
 		contactusContacts := make([]contract4contactus.Contact, len(contacts))
 		for i, c := range contacts {

@@ -5,8 +5,7 @@ go 1.26
 require (
 	github.com/crediterra/money v0.3.1
 	github.com/dal-go/dalgo v0.63.1
-	github.com/sneat-co/contactus/backend v0.1.9
-	github.com/sneat-co/ext-calendarius/backend v0.0.3
+	github.com/sneat-co/ext-calendarius/backend v0.0.4
 	github.com/sneat-co/ext-contactus/backend v0.1.6
 	github.com/sneat-co/sneat-core-modules v0.53.5
 	github.com/sneat-co/sneat-go-core v0.60.4
@@ -20,6 +19,8 @@ require (
 	github.com/strongo/validation v0.0.10
 	go.uber.org/mock v0.6.0
 )
+
+require github.com/kr/text v0.2.0 // indirect
 
 require (
 	github.com/RoaringBitmap/roaring/v2 v2.21.0 // indirect
