@@ -16,8 +16,8 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/calendarius/backend/facade4calendarius"
-	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/ext-calendarius/backend/convo4calendarius"
+	"github.com/sneat-co/ext-contactus/backend/contract4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -32,10 +32,25 @@ const defaultDurationMinutes = 60
 
 // Service implements the Calendarius conversational client contract using the
 // existing membership-gated application facades.
-type Service struct{}
+//
+// Contacts are reached through an INJECTED contract, never by reading Contactus
+// storage: Calendarius may depend on extension contracts but not on another
+// extension's implementation, which its own CI boundary check enforces. The
+// host binds the Contactus-backed implementation, exactly as it already does
+// for the conversational catalog itself.
+type Service struct {
+	contacts contract4contactus.ConvoService
+}
 
-// New returns the default Calendarius conversational service implementation.
-func New() convo4calendarius.Service { return Service{} }
+// New returns the Calendarius conversational service.
+//
+// contacts may be nil: participant resolution then resolves nothing, which the
+// runtime turns into a clarification. That is deliberate — a host that has not
+// wired contacts should ask the user rather than silently create events with
+// no participants.
+func New(contacts contract4contactus.ConvoService) convo4calendarius.Service {
+	return Service{contacts: contacts}
+}
 
 // contextWithUser mirrors botservice4contactus: the facades are
 // membership-gated, so a request without a user context is refused here rather
@@ -54,31 +69,25 @@ func contextWithUser(ctx context.Context) (facade.ContextWithUser, error) {
 // omitted, which the runtime turns into a clarification. Guessing one of them
 // would silently invite the wrong person to a meeting — a mistake nobody would
 // notice until the event.
-func (Service) ResolveContacts(ctx context.Context, spaceID string, names []string) ([]convo4calendarius.Contact, error) {
-	userCtx, err := contextWithUser(ctx)
-	if err != nil {
+func (s Service) ResolveContacts(ctx context.Context, spaceID string, names []string) ([]convo4calendarius.Contact, error) {
+	if _, err := contextWithUser(ctx); err != nil {
 		return nil, err
 	}
-	db, err := facade.GetSneatDB(userCtx)
-	if err != nil {
-		return nil, err
+	if s.contacts == nil {
+		return nil, nil
 	}
-	entry := dal4contactus.NewContactusSpaceEntry(coretypes.SpaceID(spaceID))
-	if err = db.Get(userCtx, entry.Record); err != nil {
-		return nil, fmt.Errorf("failed to get contactus space %s: %w", spaceID, err)
+	all, err := s.contacts.ListContacts(ctx, spaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list contacts of space %s: %w", spaceID, err)
 	}
 	resolved := make([]convo4calendarius.Contact, 0, len(names))
 	for _, name := range names {
 		var matches []convo4calendarius.Contact
-		for contactID, brief := range entry.Data.Contacts {
-			if brief == nil {
+		for _, contact := range all {
+			if contact.Name == "" || !strings.Contains(strings.ToLower(contact.Name), strings.ToLower(name)) {
 				continue
 			}
-			title := brief.GetTitle()
-			if title == "" || !strings.Contains(strings.ToLower(title), strings.ToLower(name)) {
-				continue
-			}
-			matches = append(matches, convo4calendarius.Contact{ID: contactID, DisplayName: title})
+			matches = append(matches, convo4calendarius.Contact{ID: contact.ID, DisplayName: contact.Name})
 		}
 		if len(matches) == 1 {
 			resolved = append(resolved, matches[0])
@@ -88,7 +97,7 @@ func (Service) ResolveContacts(ctx context.Context, spaceID string, names []stri
 }
 
 // CreateEvent creates a one-time happening through the application facade.
-func (Service) CreateEvent(ctx context.Context, request convo4calendarius.CreateEventRequest) (convo4calendarius.Event, error) {
+func (s Service) CreateEvent(ctx context.Context, request convo4calendarius.CreateEventRequest) (convo4calendarius.Event, error) {
 	userCtx, err := contextWithUser(ctx)
 	if err != nil {
 		return convo4calendarius.Event{}, err
@@ -145,7 +154,7 @@ func (Service) CreateEvent(ctx context.Context, request convo4calendarius.Create
 }
 
 // ListEvents returns active one-time happenings plus recurring briefs.
-func (Service) ListEvents(ctx context.Context, spaceID string) ([]convo4calendarius.Event, error) {
+func (s Service) ListEvents(ctx context.Context, spaceID string) ([]convo4calendarius.Event, error) {
 	userCtx, err := contextWithUser(ctx)
 	if err != nil {
 		return nil, err
@@ -189,7 +198,7 @@ func (Service) ListEvents(ctx context.Context, spaceID string) ([]convo4calendar
 }
 
 // DeleteEvent deletes a happening through the application facade.
-func (Service) DeleteEvent(ctx context.Context, spaceID, happeningID, _ string) error {
+func (s Service) DeleteEvent(ctx context.Context, spaceID, happeningID, _ string) error {
 	userCtx, err := contextWithUser(ctx)
 	if err != nil {
 		return err

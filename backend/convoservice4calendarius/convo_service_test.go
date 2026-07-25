@@ -2,15 +2,15 @@ package convoservice4calendarius
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
-	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/ext-calendarius/backend/convo4calendarius"
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contract4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -23,8 +23,34 @@ const (
 	testSpaceID coretypes.SpaceID = "space1"
 )
 
-// newTestContext seeds an in-memory DB with a valid space and two contacts, and
-// returns a user-scoped context — the same shape a bot turn arrives with.
+// fakeContacts is the injected Contactus contract. Using a fake rather than
+// seeding Contactus storage is the point of the injection: Calendarius must not
+// know how contacts are persisted.
+type fakeContacts struct {
+	contacts []contract4contactus.Contact
+	err      error
+}
+
+func (f fakeContacts) ListContacts(context.Context, string) ([]contract4contactus.Contact, error) {
+	return f.contacts, f.err
+}
+
+func (fakeContacts) CreateContact(context.Context, contract4contactus.CreateContactRequest) (contract4contactus.Contact, error) {
+	return contract4contactus.Contact{}, nil
+}
+
+func (fakeContacts) DeleteContact(context.Context, string, string) error { return nil }
+
+func testContacts() fakeContacts {
+	return fakeContacts{contacts: []contract4contactus.Contact{
+		{ID: "c1", Name: "Sarah Connor"},
+		{ID: "c2", Name: "Sarah Miles"},
+		{ID: "c3", Name: "John Smith"},
+	}}
+}
+
+// newTestContext seeds an in-memory DB with a valid space and returns a
+// user-scoped context — the same shape a bot turn arrives with.
 func newTestContext(t *testing.T) context.Context {
 	t.Helper()
 	db := sneatcoretesting.NewMemoryDB()
@@ -42,18 +68,8 @@ func newTestContext(t *testing.T) context.Context {
 		t.Fatalf("seed space invalid: %v", err)
 	}
 
-	contactus := dal4contactus.NewContactusSpaceEntry(testSpaceID)
-	contactus.Data.Contacts = map[string]*briefs4contactus.ContactBrief{
-		"c1": {Type: briefs4contactus.ContactTypePerson, Title: "Sarah Connor"},
-		"c2": {Type: briefs4contactus.ContactTypePerson, Title: "Sarah Miles"},
-		"c3": {Type: briefs4contactus.ContactTypePerson, Title: "John Smith"},
-	}
-
 	if err := db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := tx.Insert(ctx, space.Record); err != nil {
-			return err
-		}
-		return tx.Insert(ctx, contactus.Record)
+		return tx.Insert(ctx, space.Record)
 	}); err != nil {
 		t.Fatalf("failed to seed DB: %v", err)
 	}
@@ -63,7 +79,7 @@ func newTestContext(t *testing.T) context.Context {
 // The facades are membership-gated, so a request without a user context must be
 // refused here rather than reaching persistence.
 func TestServiceRequiresUserContext(t *testing.T) {
-	service := New()
+	service := New(testContacts())
 	ctx := context.Background()
 
 	if _, err := service.ResolveContacts(ctx, string(testSpaceID), []string{"Sarah"}); err == nil || !strings.Contains(err.Error(), "user context") {
@@ -85,7 +101,7 @@ func TestServiceRequiresUserContext(t *testing.T) {
 // nobody notices until the event.
 func TestResolveContactsOmitsAmbiguousNames(t *testing.T) {
 	ctx := newTestContext(t)
-	service := New()
+	service := New(testContacts())
 
 	unique, err := service.ResolveContacts(ctx, string(testSpaceID), []string{"John"})
 	if err != nil {
@@ -125,7 +141,7 @@ func TestResolveContactsOmitsAmbiguousNames(t *testing.T) {
 
 func TestCreateEventThenListAndDelete(t *testing.T) {
 	ctx := newTestContext(t)
-	service := New()
+	service := New(testContacts())
 
 	event, err := service.CreateEvent(ctx, convo4calendarius.CreateEventRequest{
 		SpaceID: string(testSpaceID), Title: "Planning", Date: "2026-07-20", Time: "10:00", DurationMinutes: 30,
@@ -183,7 +199,7 @@ func TestCreateEventThenListAndDelete(t *testing.T) {
 // zero-length event.
 func TestCreateEventDefaultsDuration(t *testing.T) {
 	ctx := newTestContext(t)
-	event, err := New().CreateEvent(ctx, convo4calendarius.CreateEventRequest{
+	event, err := New(testContacts()).CreateEvent(ctx, convo4calendarius.CreateEventRequest{
 		SpaceID: string(testSpaceID), Title: "Coffee", Date: "2026-07-21", Time: "15:00",
 	})
 	if err != nil {
@@ -218,3 +234,28 @@ func TestContactRefsCarrySpaceID(t *testing.T) {
 		}
 	}
 }
+
+// A host that has not wired contacts must resolve nothing — which the runtime
+// turns into a clarification — rather than silently creating events with no
+// participants.
+func TestResolveContactsWithoutAContactsServiceResolvesNothing(t *testing.T) {
+	ctx := newTestContext(t)
+	resolved, err := New(nil).ResolveContacts(ctx, string(testSpaceID), []string{"Sarah Connor"})
+	if err != nil {
+		t.Fatalf("ResolveContacts: %v", err)
+	}
+	if len(resolved) != 0 {
+		t.Errorf("resolved = %+v, want none when no contacts service is bound", resolved)
+	}
+}
+
+// A failure reading contacts must surface, not be mistaken for "no matches".
+func TestResolveContactsPropagatesAContactsFailure(t *testing.T) {
+	ctx := newTestContext(t)
+	service := New(fakeContacts{err: errContactsUnavailable})
+	if _, err := service.ResolveContacts(ctx, string(testSpaceID), []string{"Sarah"}); err == nil {
+		t.Fatal("a contacts failure must surface rather than look like no matches")
+	}
+}
+
+var errContactsUnavailable = errors.New("contacts unavailable")
