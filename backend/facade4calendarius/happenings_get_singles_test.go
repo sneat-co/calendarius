@@ -8,6 +8,7 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -65,7 +66,12 @@ func newTestSinglesDB(t *testing.T, userIDs []string, seedHappening bool) contex
 					},
 				},
 			},
+			WithUserIDs: dbmodels.WithUserIDs{UserIDs: userIDs},
 		}
+		happeningDbo.Dates = []string{"2026-07-09"}
+		// A record with no related items yet must carry the canonical
+		// placeholder relatedIDs=['-'] rather than an empty/nil slice.
+		happeningDbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}
 		happeningEntry := dbo4calendarius.NewHappeningEntryWithDbo(testSinglesSpaceID, testSinglesHappeningID, happeningDbo)
 		return tx.Insert(ctx, happeningEntry.Record)
 	}); err != nil {
