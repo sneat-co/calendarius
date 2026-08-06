@@ -10,6 +10,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 )
 
@@ -21,6 +22,11 @@ func TestRecurringFacadeProjectsUpdatesAndExpands(t *testing.T) {
 	dbo.Type = dbo4calendarius.HappeningTypeRecurring
 	dbo.Kind = dbo4calendarius.HappeningKindActivity
 	dbo.Status = dbo4calendarius.HappeningStatusActive
+	dbo.Title = "Weekly practice"
+	dbo.UserIDs = []string{"user1"}
+	// A record with no related items yet must carry the canonical
+	// placeholder relatedIDs=['-'] rather than an empty/nil slice.
+	dbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}
 	dbo.Ext = map[coretypes.ExtID]json.RawMessage{"consumer": json.RawMessage(`{"v":1}`)}
 	dbo.Slots = map[string]*dbo4calendarius.HappeningSlot{
 		"weekly": {HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{

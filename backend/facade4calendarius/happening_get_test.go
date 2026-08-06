@@ -8,6 +8,7 @@ import (
 	"github.com/dal-go/dalgo/mocks/mock_dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"go.uber.org/mock/gomock"
@@ -24,8 +25,24 @@ func TestGetByID_PopulatesDto(t *testing.T) {
 	const hapID = "hap1"
 
 	seed := &dbo4calendarius.HappeningDbo{}
+	seed.Type = dbo4calendarius.HappeningTypeRecurring
 	seed.Kind = dbo4calendarius.HappeningKindActivity
 	seed.Status = dbo4calendarius.HappeningStatusActive
+	seed.Title = "Test happening"
+	seed.UserIDs = []string{"user1"}
+	// A record with no related items yet must carry the canonical
+	// placeholder relatedIDs=['-'] rather than an empty/nil slice.
+	seed.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	seed.Slots = map[string]*dbo4calendarius.HappeningSlot{
+		"weekly": {HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+			Timing: dbo4calendarius.Timing{
+				Start: dbo4calendarius.DateTime{Time: "18:00"},
+				End:   dbo4calendarius.DateTime{Time: "19:00"},
+			},
+			Repeats:  dbo4calendarius.RepeatPeriodWeekly,
+			Weekdays: []dbo4calendarius.WeekdayCode{dbo4calendarius.Thursday2},
+		}},
+	}
 	seedRec := dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(spaceID, hapID), seed)
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return tx.Set(ctx, seedRec)
