@@ -4,7 +4,7 @@ go 1.26
 
 require (
 	github.com/crediterra/money v0.3.5
-	github.com/dal-go/dalgo v0.64.5
+	github.com/dal-go/dalgo v0.64.6
 	github.com/sneat-co/ext-calendarius/backend v0.0.4
 	github.com/sneat-co/ext-contactus/backend v0.1.7
 	github.com/sneat-co/sneat-core-modules v0.59.5
