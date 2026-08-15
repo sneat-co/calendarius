@@ -99,16 +99,22 @@ func (v *HappeningBase) Validate() error {
 	if err := dbmodels.ValidateTitle(v.Title); err != nil {
 		return err
 	}
-	if len(v.Slots) == 0 {
+	if len(v.Slots) == 0 && v.Kind != HappeningKindEvent {
 		return validation.NewErrRecordIsMissingRequiredField(SlotsField)
 	}
 
-	for slotID, slot := range v.Slots {
-		if strings.TrimSpace(slotID) == "" {
-			return validation.NewErrBadRecordFieldValue(SlotsField, "has empty string key")
+	if v.Kind == HappeningKindEvent {
+		if err := v.validateEventHappeningBase(); err != nil {
+			return validation.NewErrBadRecordFieldValue(SlotsField, err.Error())
 		}
-		if err := slot.Validate(); err != nil {
-			return validation.NewErrBadRecordFieldValue(fmt.Sprintf("slots[%v]", slotID), err.Error())
+	} else {
+		for slotID, slot := range v.Slots {
+			if strings.TrimSpace(slotID) == "" {
+				return validation.NewErrBadRecordFieldValue(SlotsField, "has empty string key")
+			}
+			if err := slot.Validate(); err != nil {
+				return validation.NewErrBadRecordFieldValue(fmt.Sprintf("slots[%v]", slotID), err.Error())
+			}
 		}
 	}
 	if err := v.WithHappeningPrices.Validate(); err != nil {

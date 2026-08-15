@@ -73,6 +73,16 @@ func TestFillOnceSlotEnds(t *testing.T) {
 		}
 	})
 
+	t.Run("canonical Event retains duration instead of synthesizing an end", func(t *testing.T) {
+		s := onceSlot("10:00", "", 90)
+		request := requestWith(s)
+		request.Happening.Kind = dbo4calendarius.HappeningKindEvent
+		fillOnceSlotEnds(request)
+		if s.End.Time != "" || s.DurationInMinutes != 90 {
+			t.Fatalf("want Event duration retained without end, got end=%q duration=%d", s.End.Time, s.DurationInMinutes)
+		}
+	})
+
 	t.Run("clamps past midnight to 23:59", func(t *testing.T) {
 		s := onceSlot("23:30", "", 60)
 		fillOnceSlotEnds(requestWith(s))

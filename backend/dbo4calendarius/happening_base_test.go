@@ -35,6 +35,11 @@ func TestHappeningBase_Validate_Kind(t *testing.T) {
 	t.Run("event kind is valid", func(t *testing.T) {
 		v := validHappeningBase()
 		v.Kind = HappeningKindEvent
+		v.Slots[EventHappeningSingleSlotID] = v.Slots["s1"]
+		delete(v.Slots, "s1")
+		v.Slots[EventHappeningSingleSlotID].TimeZone = "Europe/Dublin"
+		v.Slots[EventHappeningSingleSlotID].UTCOffset = "+00:00"
+		v.Slots[EventHappeningSingleSlotID].EndUTCOffset = "+00:00"
 		assert.NoError(t, v.Validate())
 	})
 	t.Run("unknown kind is rejected", func(t *testing.T) {

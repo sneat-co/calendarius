@@ -8,6 +8,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/ext-calendarius/backend/calendariusmodels"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/validation"
@@ -50,6 +51,18 @@ func RunHappeningSpaceWorker(
 
 		if err = happeningWorker(ctx, tx, params); err != nil {
 			return err
+		}
+		eventMutation := params.Happening.Data.Kind == dbo4calendarius.HappeningKindEvent &&
+			(len(params.HappeningUpdates) > 0 || params.Happening.Record.HasChanged())
+		if eventMutation {
+			if params.Happening.Data.Version >= calendariusmodels.EventHappeningMaxSafeInteger {
+				return fmt.Errorf("event Happening version cannot be incremented beyond %d", calendariusmodels.EventHappeningMaxSafeInteger)
+			}
+			params.Happening.Data.Version++
+			params.HappeningUpdates = append(params.HappeningUpdates, update.ByFieldName("version", params.Happening.Data.Version))
+			if err = params.Happening.Data.Validate(); err != nil {
+				return fmt.Errorf("event Happening is invalid after mutation: %w", err)
+			}
 		}
 		if len(params.HappeningUpdates) > 0 {
 			if err = tx.Update(ctx, params.Happening.Key, params.HappeningUpdates); err != nil {

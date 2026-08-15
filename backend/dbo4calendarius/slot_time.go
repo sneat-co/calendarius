@@ -116,6 +116,13 @@ type Timing struct {
 	Start             DateTime `json:"start" firestore:"start"` // is required field
 	End               DateTime `json:"end,omitempty" firestore:"end,omitempty"`
 	DurationInMinutes int      `json:"durationInMinutes,omitempty" firestore:"durationInMinutes,omitempty"`
+	// TimeZone is an explicit IANA TZDB name for event-planning slots. UTCOffset
+	// and EndUTCOffset select an unambiguous instant across DST folds. Legacy
+	// non-event slots may omit all three fields and keep their existing timing
+	// validation semantics.
+	TimeZone     string `json:"timeZone,omitempty" firestore:"timeZone,omitempty"`
+	UTCOffset    string `json:"utcOffset,omitempty" firestore:"utcOffset,omitempty"`
+	EndUTCOffset string `json:"endUTCOffset,omitempty" firestore:"endUTCOffset,omitempty"`
 }
 
 // Validate returns error if not valid

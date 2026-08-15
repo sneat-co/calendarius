@@ -2,8 +2,8 @@ package facade4calendarius
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record/update"
@@ -44,16 +44,42 @@ func updateHappeningSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransactio
 		return validation.NewErrBadRequestFieldValue("slot.id", "slot not found by SlotID="+request.Slot.ID)
 	}
 
+	if params.Happening.Data.Slots == nil {
+		params.Happening.Data.Slots = make(map[string]*dbo4calendarius.HappeningSlot, 1)
+	}
 	params.Happening.Data.Slots[request.Slot.ID] = slot
 	params.Happening.Record.MarkAsChanged()
 	params.HappeningUpdates = []update.Update{
 		update.ByFieldPath([]string{dbo4calendarius.SlotsField, request.Slot.ID}, slot),
 	}
 	if params.Happening.Data.Type == dbo4calendarius.HappeningTypeSingle {
-		//TODO: For single happening we need to update the dates fields
-		return errors.New("needs implementation for updating dates fields for 'single' type happening")
-		//params.HappeningUpdates = append(params.HappeningUpdates,
-		//	params.Happening.Data.UpdatesWhenDatesChanged()...)
+		dateSet := make(map[string]struct{}, len(params.Happening.Data.Slots)*2)
+		for _, happeningSlot := range params.Happening.Data.Slots {
+			if happeningSlot.Start.Date != "" {
+				dateSet[happeningSlot.Start.Date] = struct{}{}
+			}
+			if happeningSlot.End.Date != "" {
+				dateSet[happeningSlot.End.Date] = struct{}{}
+			}
+		}
+		params.Happening.Data.Dates = params.Happening.Data.Dates[:0]
+		for date := range dateSet {
+			params.Happening.Data.Dates = append(params.Happening.Data.Dates, date)
+		}
+		sort.Strings(params.Happening.Data.Dates)
+		params.Happening.Data.DateMin = ""
+		params.Happening.Data.DateMax = ""
+		for _, date := range params.Happening.Data.Dates {
+			if params.Happening.Data.DateMin == "" || date < params.Happening.Data.DateMin {
+				params.Happening.Data.DateMin = date
+			}
+			if date > params.Happening.Data.DateMax {
+				params.Happening.Data.DateMax = date
+			}
+		}
+		params.HappeningUpdates = append(params.HappeningUpdates,
+			params.Happening.Data.UpdatesWhenDatesChanged()...)
+		return nil
 	}
 
 	if params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {

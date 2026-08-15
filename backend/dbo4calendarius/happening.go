@@ -39,7 +39,8 @@ const (
 	HappeningKindActivity HappeningKind = "activity"
 	// HappeningKindTask is a task-like happening.
 	HappeningKindTask HappeningKind = "task"
-	// HappeningKindEvent is an eventus-hosted event (host + invitations + RSVPs).
+	// HappeningKindEvent is a canonical event node. Eventius, Competios, and
+	// other products may add profiles without creating a parallel Event row.
 	HappeningKindEvent HappeningKind = "event"
 	// HappeningKindAvailability is a recurring availability template attached to a
 	// bookable asset via the slot's Locations/WithRelated ref. Occurrences represent

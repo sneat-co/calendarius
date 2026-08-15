@@ -2,8 +2,11 @@ package dbo4calendarius
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/sneat-co/ext-calendarius/backend/calendariusmodels"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sharing/dbo4sharing"
@@ -14,6 +17,9 @@ import (
 // HappeningDbo DTO
 type HappeningDbo struct {
 	HappeningBase
+	// Version is the canonical optimistic-concurrency revision for kind=event
+	// Happenings. Legacy non-event Happenings remain versionless.
+	Version int64 `json:"version,omitempty" firestore:"version,omitempty"`
 	with.CreatedFields
 	with.TagsField
 	dbmodels.WithUserIDs
@@ -81,7 +87,7 @@ func (v *HappeningDbo) Validate() error {
 		if count := len(v.Slots); count > 1 {
 			return validation.NewErrBadRecordFieldValue(SlotsField, fmt.Sprintf("single time happening should have only single 'once' slot, got: %v", count))
 		}
-		if len(v.Dates) == 0 {
+		if len(v.Dates) == 0 && v.Kind != HappeningKindEvent {
 			return validation.NewErrRecordIsMissingRequiredField("dates")
 		}
 		//if len(v.TeamDates) == 0 {
@@ -93,6 +99,39 @@ func (v *HappeningDbo) Validate() error {
 		}
 	default:
 		return validation.NewErrBadRecordFieldValue("type", "unknown value: "+v.Type)
+	}
+	if v.Kind == HappeningKindEvent {
+		if v.Version < 1 || v.Version > calendariusmodels.EventHappeningMaxSafeInteger {
+			return validation.NewErrBadRecordFieldValue("version", fmt.Sprintf("must be between 1 and %d", calendariusmodels.EventHappeningMaxSafeInteger))
+		}
+		if err := (calendariusmodels.EventHappeningAccessScope{
+			PrincipalID: v.CreatedBy,
+			SpaceID:     "dbo-validation",
+		}).Validate(); err != nil {
+			return validation.NewErrBadRecordFieldValue("createdBy", err.Error())
+		}
+		if v.CreatedAt.IsZero() {
+			return validation.NewErrRecordIsMissingRequiredField("createdAt")
+		}
+		if v.CreatedAt.Location() != time.UTC {
+			return validation.NewErrBadRecordFieldValue("createdAt", "must use UTC")
+		}
+		spec, _, err := v.eventHappeningSpecAndRecurrence()
+		if err != nil {
+			return validation.NewErrBadRecordFieldValue("event", err.Error())
+		}
+		if err = spec.Validate(); err != nil {
+			return validation.NewErrBadRecordFieldValue("event", err.Error())
+		}
+		if err = v.eventHappeningPricesProjection().ValidateProjection(); err != nil {
+			return validation.NewErrBadRecordFieldValue("prices", err.Error())
+		}
+		wantDates := eventHappeningDates(spec)
+		gotDates := append([]string(nil), v.Dates...)
+		slices.Sort(gotDates)
+		if !slices.Equal(gotDates, wantDates) {
+			return validation.NewErrBadRecordFieldValue("dates", fmt.Sprintf("must equal event schedule dates %v", wantDates))
+		}
 	}
 
 	if err := v.WithRelatedIDs.Validate(); err != nil {

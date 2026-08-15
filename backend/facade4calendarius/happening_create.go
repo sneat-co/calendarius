@@ -44,12 +44,20 @@ func CreateHappening(
 			},
 		},
 	}
+	if happeningDto.Kind == dbo4calendarius.HappeningKindEvent {
+		happeningDto.Version = 1
+	}
 
 	if happeningDto.Type == dbo4calendarius.HappeningTypeSingle {
 		for _, slot := range happeningDto.Slots {
-			date := slot.Start.Date
-			if slice.Index(happeningDto.Dates, date) < 0 {
-				happeningDto.Dates = append(happeningDto.Dates, date)
+			dates := []string{slot.Start.Date}
+			if happeningDto.Kind == dbo4calendarius.HappeningKindEvent {
+				dates = append(dates, slot.End.Date)
+			}
+			for _, date := range dates {
+				if date != "" && slice.Index(happeningDto.Dates, date) < 0 {
+					happeningDto.Dates = append(happeningDto.Dates, date)
+				}
 			}
 		}
 	}
@@ -73,7 +81,7 @@ func createHappeningTx(
 ) (
 	response dto4calendarius.CreateHappeningResponse, err error,
 ) {
-	happeningDbo.CreatedAt = params.Started
+	happeningDbo.CreatedAt = params.Started.UTC()
 	happeningDbo.UserIDs = params.Space.Data.UserIDs
 	happeningDbo.Status = "active"
 	if happeningDbo.Type == dbo4calendarius.HappeningTypeSingle {
@@ -81,6 +89,9 @@ func createHappeningTx(
 		for _, slot := range happeningDbo.Slots {
 			if slot.Start.Date != "" {
 				_ = happeningDbo.AddDate(slot.Start.Date)
+			}
+			if happeningDbo.Kind == dbo4calendarius.HappeningKindEvent && slot.End.Date != "" {
+				_ = happeningDbo.AddDate(slot.End.Date)
 			}
 			// TODO(help-wanted): populate dates between start & end dates
 		}

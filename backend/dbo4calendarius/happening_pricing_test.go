@@ -53,6 +53,7 @@ func TestTerm_Validate(t *testing.T) {
 	}{
 		{"valid_single", Term{Unit: TermUnitSingle, Length: 1}, false},
 		{"valid_hour", Term{Unit: TermUnitHour, Length: 2}, false},
+		{"valid_quarter", Term{Unit: TermUnitQuarter, Length: 1}, false},
 		{"empty_unit", Term{Unit: "", Length: 1}, true},
 		{"unknown_unit", Term{Unit: "decade", Length: 1}, true},
 		{"zero_length", Term{Unit: TermUnitHour, Length: 0}, true},
@@ -138,11 +139,18 @@ func TestWithHappeningPrices_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			// Validate flags a price whose ID equals another price's Term.ID().
-			name: "id_collides_with_term_id",
+			name: "multiple_prices_can_share_a_term_when_ids_are_distinct",
 			v: WithHappeningPrices{Prices: []*HappeningPrice{
 				{ID: validTerm.ID(), Term: Term{Unit: TermUnitDay, Length: 1}, Amount: validAmount()},
 				{ID: "p2", Term: validTerm, Amount: validAmount()},
+			}},
+			wantErr: false,
+		},
+		{
+			name: "duplicate_price_id",
+			v: WithHappeningPrices{Prices: []*HappeningPrice{
+				{ID: "p1", Term: Term{Unit: TermUnitDay, Length: 1}, Amount: validAmount()},
+				{ID: "p1", Term: validTerm, Amount: validAmount()},
 			}},
 			wantErr: true,
 		},

@@ -25,6 +25,7 @@ func (v WithHappeningPrices) GetPriceByID(priceID string) *HappeningPrice {
 
 // Validate returns error if not valid
 func (v WithHappeningPrices) Validate() error {
+	seenIDs := make(map[string]struct{}, len(v.Prices))
 	for i, price := range v.Prices {
 		if price == nil {
 			return validation.NewErrBadRecordFieldValue(fmt.Sprintf("prices[%d]", i), "nil value")
@@ -32,12 +33,11 @@ func (v WithHappeningPrices) Validate() error {
 		if err := price.Validate(); err != nil {
 			return validation.NewErrBadRecordFieldValue("prices["+strconv.Itoa(i)+"]", err.Error())
 		}
-		id := price.Term.ID()
-		for j, p := range v.Prices {
-			if i != j && p.ID == id {
-				return validation.NewErrBadRecordFieldValue("prices",
-					fmt.Sprintf("duplicate price ContactID at indexes %d & %d: %s", i, j, id))
+		if price.ID != "" {
+			if _, exists := seenIDs[price.ID]; exists {
+				return validation.NewErrBadRecordFieldValue("prices", fmt.Sprintf("duplicate price ID at index %d: %s", i, price.ID))
 			}
+			seenIDs[price.ID] = struct{}{}
 		}
 	}
 	return nil
@@ -79,14 +79,15 @@ func (v HappeningPrice) Validate() error {
 type TermUnit string
 
 const (
-	TermUnitSingle TermUnit = "single"
-	TermUnitSecond TermUnit = "second"
-	TermUnitMinute TermUnit = "minute"
-	TermUnitHour   TermUnit = "hour"
-	TermUnitDay    TermUnit = "day"
-	TermUnitWeek   TermUnit = "week"
-	TermUnitMonth  TermUnit = "month"
-	TermUnitYear   TermUnit = "year"
+	TermUnitSingle  TermUnit = "single"
+	TermUnitSecond  TermUnit = "second"
+	TermUnitMinute  TermUnit = "minute"
+	TermUnitHour    TermUnit = "hour"
+	TermUnitDay     TermUnit = "day"
+	TermUnitWeek    TermUnit = "week"
+	TermUnitMonth   TermUnit = "month"
+	TermUnitQuarter TermUnit = "quarter"
+	TermUnitYear    TermUnit = "year"
 )
 
 // Term describes duration of the price
@@ -122,6 +123,7 @@ func (v Term) Validate() error {
 		TermUnitDay,
 		TermUnitWeek,
 		TermUnitMonth,
+		TermUnitQuarter,
 		TermUnitYear:
 		break
 	case "":

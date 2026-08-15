@@ -27,6 +27,13 @@ func fillOnceSlotEnds(request dto4calendarius.CreateHappeningRequest) {
 	if request.Happening == nil {
 		return
 	}
+	// Canonical Event Happenings retain an explicit duration, or a zero value
+	// that selects the documented 60-minute Event default. Synthesizing an end
+	// here would create a forbidden end+duration pair and cannot safely choose a
+	// DST offset; the Event validator governs that contract instead.
+	if request.Happening.Kind == dbo4calendarius.HappeningKindEvent {
+		return
+	}
 	for _, slot := range request.Happening.Slots {
 		if slot == nil {
 			continue
