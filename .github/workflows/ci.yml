@@ -50,3 +50,18 @@ jobs:
       tag_prefix: backend/v
       # Measured repository baseline; keep this explicit floor non-decreasing.
       min_test_coverage_percent: 10
+
+  frontend:
+    needs: architecture
+    uses: sneat-co/cicd/.github/workflows/nx-ci.yml@main
+    with:
+      working-directory: frontend
+      targets: "lint build"
+      coverage-command: >-
+        pnpm exec nx run-many -t test
+        --projects=ext-calendarius-runtime,ext-calendarius-ui
+      coverage-path: coverage
+      # The measured aggregate line baseline is 26.95%; preserve a positive,
+      # reviewable floor without claiming coverage the current suites do not have.
+      minimum-coverage: 25
+      coverage-artifact-name: calendarius-frontend-coverage
