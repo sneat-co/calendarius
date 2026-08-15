@@ -58,7 +58,7 @@ jobs:
       working-directory: frontend
       targets: "lint build"
       coverage-command: >-
-        pnpm exec nx run-many -t test
+        NX_SKIP_NX_CACHE=true pnpm exec nx run-many -t test
         --projects=ext-calendarius-runtime,ext-calendarius-ui
       coverage-path: coverage
       # The measured aggregate line baseline is 26.95%; preserve a positive,
