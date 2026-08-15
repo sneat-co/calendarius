@@ -73,7 +73,9 @@ export function createBaseViteConfig(
       name,
       watch: false,
       globals: true,
-      pool: 'vmThreads',
+      // Vitest 4 runs vmThreads without per-file isolation. Angular TestBed
+      // and per-file `vi.mock()` state require the standard isolated pool.
+      pool: 'threads',
       environment: 'happy-dom',
       include: ['src/**/*.spec.ts'],
       setupFiles: [join(dirname, 'src/test-setup.ts')],
