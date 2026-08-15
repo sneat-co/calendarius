@@ -89,27 +89,27 @@ func eventHappeningSpecAndRecurrence(
 		return spec, nil, nil
 	}
 	if len(v.Slots) != 1 {
-		return spec, nil, fmt.Errorf("Event Happening requires at most one canonical slot, got %d", len(v.Slots))
+		return spec, nil, fmt.Errorf("event Happening requires at most one canonical slot, got %d", len(v.Slots))
 	}
 	var slotID string
 	var slot *HappeningSlot
 	for slotID, slot = range v.Slots {
 	}
 	if strings.TrimSpace(slotID) == "" || slot == nil {
-		return spec, nil, fmt.Errorf("Event Happening slot ID and value are required")
+		return spec, nil, fmt.Errorf("event Happening slot ID and value are required")
 	}
 	if len(slot.Related) != 0 {
-		return spec, nil, fmt.Errorf("Event Happening slot-level related items cannot be projected")
+		return spec, nil, fmt.Errorf("event Happening slot-level related items cannot be projected")
 	}
 	if slot.Pricing != nil {
-		return spec, nil, fmt.Errorf("Event Happening slot-level pricing cannot be projected; use canonical Happening prices")
+		return spec, nil, fmt.Errorf("event Happening slot-level pricing cannot be projected; use canonical Happening prices")
 	}
 	if len(slot.Weekdays) != 0 || len(slot.Weeks) != 0 {
-		return spec, nil, fmt.Errorf("Event Happening slot cannot use weekday or monthly-week expansion")
+		return spec, nil, fmt.Errorf("event Happening slot cannot use weekday or monthly-week expansion")
 	}
 	for i, location := range slot.Locations {
 		if location.Type != "physical" || spec.Location != "" {
-			return spec, nil, fmt.Errorf("Event Happening locations[%d] must be the sole physical location", i)
+			return spec, nil, fmt.Errorf("event Happening locations[%d] must be the sole physical location", i)
 		}
 		spec.Location = location.Title
 	}
