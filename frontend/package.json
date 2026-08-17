@@ -91,7 +91,7 @@
     "jsdom": "~22.1.0",
     "jsonc-eslint-parser": "^2.1.0",
     "ng-packagr": "~21.2.0",
-    "nx": "22.7.5",
+    "nx": "22.7.7",
     "postcss": "^8.4.5",
     "prettier": "^3.8.1",
     "supertest": "^7.1.4",
