@@ -1,3 +1,17 @@
+overrides:
+  # Transitive-dependency CVE pins, salvaged from the parked
+  # calendarius-dependency-update worktree. They lived under package.json's
+  # "pnpm" field there, which pnpm 11 no longer reads — it warns
+  # "The pnpm field in package.json is no longer read by pnpm" and ignores it
+  # silently, so as written they protected nothing.
+  'undici@>=7.0.0,<7.28.0': '>=7.28.0'
+  'http-proxy-middleware@>=3.0.4,<3.0.7': '>=3.0.7'
+  'piscina@>=5.0.0-alpha.0,<=5.1.4': '>=5.2.0'
+  'webpack-dev-server@<5.2.5': '>=5.2.5'
+  'js-yaml@>=4.0.0,<=4.1.1': '>=4.2.0'
+  'form-data@>=4.0.4,<4.0.6': '>=4.0.6'
+  'tmp@>=0.2.6,<0.2.7': '>=0.2.7'
+
 allowBuilds:
   '@firebase/util': true
   '@parcel/watcher': true
