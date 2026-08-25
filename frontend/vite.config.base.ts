@@ -111,20 +111,14 @@ export function createBaseViteConfig(
         deps: {
           inline: [
             '@ionic/angular',
-            '@ionic/angular/standalone',
             '@angular/fire',
             /@angular\//,
             /@stencil\//,
             /tslib/,
-            // The published Angular package currently has an extensionless
-            // secondary ESM import. Inline it so Vite resolves it while
-            // linking the extension packages' test graph.
-            /@sneat\/auth-ui/,
-            // Inline the precompiled @sneat/extension-(?:contactus|calendarius)-* packages
-            // consumed from npm so Vite (via nxViteTsPaths) resolves their
-            // `@sneat/*` workspace imports; otherwise Node's resolver fails on
-            // the externalized .mjs ("Cannot find package '@sneat/core'").
-            /@sneat\/extension-(?:contactus|calendarius)-/,
+            // Published @sneat Angular packages use extensionless secondary
+            // ESM imports. Keep the complete package graph inside Vite so its
+            // resolver adds the .js extension instead of delegating to Node.
+            /@sneat\//,
           ],
         },
       },
