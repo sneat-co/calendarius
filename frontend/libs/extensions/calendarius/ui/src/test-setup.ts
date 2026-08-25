@@ -4,7 +4,11 @@
 // `@sneat/core/testing` harness. That subpath is not part of the published
 // `@sneat/core` package, so on extraction we inline the parts the specs need:
 //  1. initialise the Angular testing environment (TestBed) via Analog's
-//     setup-testbed (zone-based, matching the libs' zone.js runtime), and
+//     setup-testbed, wired for zoneless change detection
+//     (`provideZonelessChangeDetection()`) to match the app runtime this
+//     library now targets. `setup-zone` stays imported (zone.js remains a
+//     devDependency) purely so specs that still use fakeAsync/tick() keep
+//     working; it does not put Angular's own change detection back on zone.js.
 //  2. install the jsdom shims that stop Ionic/Stencil from throwing on asset
 //     loading (`URL`, `matchMedia`, `CSSStyleSheet`, `document.baseURI`).
 // The specs supply their own service mocks via `TestBed.configureTestingModule`,
@@ -13,9 +17,32 @@
 import '@analogjs/vitest-angular/setup-zone';
 import { setupTestBed } from '@analogjs/vitest-angular/setup-testbed';
 
-setupTestBed({ zoneless: false });
+setupTestBed({ zoneless: true });
+
+class MutationObserverStub implements MutationObserver {
+  disconnect(): void {
+    // no-op: jsdom/happy-dom stub, nothing to disconnect
+  }
+  observe(): void {
+    // no-op: jsdom/happy-dom stub, nothing to observe
+  }
+  takeRecords(): MutationRecord[] {
+    return [];
+  }
+}
+
+Object.defineProperty(globalThis, 'MutationObserver', {
+  configurable: true,
+  writable: true,
+  value: MutationObserverStub,
+});
 
 if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'MutationObserver', {
+    configurable: true,
+    writable: true,
+    value: MutationObserverStub,
+  });
   const OriginalURL = (window as any).URL;
   (window as any).URL = class extends OriginalURL {
     constructor(url: string, base?: string | URL) {

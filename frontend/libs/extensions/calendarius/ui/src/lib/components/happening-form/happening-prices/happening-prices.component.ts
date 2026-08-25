@@ -3,10 +3,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   EventEmitter,
-  Input,
   Output,
   signal,
   inject,
+  input
 } from '@angular/core';
 import {
   IonButton,
@@ -19,7 +19,7 @@ import {
   IonLabel,
   IonSpinner,
   ModalController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { Decimal64p2Pipe } from '@sneat/components';
 import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import { IHappeningBrief, IHappeningContext, IHappeningPrice } from '@sneat/extension-calendarius-contract';
@@ -52,7 +52,9 @@ export class HappeningPricesComponent {
   private readonly modalCtrl = inject(ModalController);
   private readonly happeningService = inject(HappeningService);
 
-  @Input({ required: true }) happening?: IHappeningContext;
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
+  readonly happening = input.required<IHappeningContext | undefined>();
   @Output() readonly happeningChange = new EventEmitter<IHappeningContext>();
 
   protected openNewPriceForm(): void {
@@ -60,7 +62,7 @@ export class HappeningPricesComponent {
       .create({
         component: HappeningPriceModalComponent,
         componentProps: {
-          happening: this.happening,
+          happening: this.happening(),
           happeningChange: new EventEmitter<IHappeningContext>(),
         },
       })
@@ -95,15 +97,16 @@ export class HappeningPricesComponent {
       return;
     }
 
-    const happeningID = this.happening?.id,
-      spaceID = this.happening?.space?.id;
+    const happeningValue = this.happening();
+    const happeningID = happeningValue?.id,
+      spaceID = happeningValue?.space?.id;
 
     if (!happeningID) {
       const removePrice = <T extends IHappeningBrief>(h: T) => ({
         ...h,
         prices: h.prices?.filter((p) => p.id !== price.id),
       });
-      let happening = this.happening;
+      let happening = happeningValue;
       if (happening?.brief) {
         happening = { ...happening, brief: removePrice(happening.brief) };
       }
@@ -144,14 +147,15 @@ export class HappeningPricesComponent {
     event.stopPropagation();
     event.preventDefault();
 
-    if (!this.happening) {
+    const happening = this.happening();
+    if (!happening) {
       return;
     }
 
     const isChecked = !!(event as CustomEvent).detail.checked;
     const expenseQuantity = isChecked ? 1 : 0;
 
-    if (!this.happening?.id) {
+    if (!happening?.id) {
       const setPrices = <T extends IHappeningBrief>(h: T): T => ({
         ...h,
         prices: h.prices?.map((p) =>
@@ -159,27 +163,28 @@ export class HappeningPricesComponent {
         ),
       });
 
-      if (this.happening?.brief) {
-        this.happening = {
-          ...this.happening,
-          brief: setPrices(this.happening.brief),
+      let updatedHappening = happening;
+      if (updatedHappening?.brief) {
+        updatedHappening = {
+          ...happening,
+          brief: setPrices(updatedHappening.brief),
         };
       }
-      if (this.happening?.dbo) {
-        this.happening = {
-          ...this.happening,
-          dbo: setPrices(this.happening.dbo),
+      if (updatedHappening?.dbo) {
+        updatedHappening = {
+          ...updatedHappening,
+          dbo: setPrices(updatedHappening.dbo),
         };
       }
-      this.happeningChange.emit(this.happening);
+      this.happeningChange.emit(updatedHappening);
       return;
     }
 
     this.updatingPriceIDs.set([...this.updatingPriceIDs(), price.id]);
 
     const request: IHappeningPricesRequest = {
-      spaceID: this.happening?.space?.id || '',
-      happeningID: this.happening?.id || '',
+      spaceID: happening?.space?.id || '',
+      happeningID: happening?.id || '',
       prices: [{ ...price, expenseQuantity }],
     };
     this.happeningService.setHappeningPrices(request).subscribe({

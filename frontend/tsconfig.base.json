@@ -4,7 +4,7 @@
     "rootDir": ".",
     "sourceMap": true,
     "declaration": false,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
     "importHelpers": true,
@@ -16,13 +16,12 @@
     ],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
-    "baseUrl": ".",
     "paths": {
       "@sneat/extension-calendarius-ui": [
         "./libs/extensions/calendarius/ui/src/index.ts"
       ],
       "@sneat/extension-calendarius": [
-        "libs/extensions/calendarius/runtime/src/index.ts"
+        "./libs/extensions/calendarius/runtime/src/index.ts"
       ]
     }
   },

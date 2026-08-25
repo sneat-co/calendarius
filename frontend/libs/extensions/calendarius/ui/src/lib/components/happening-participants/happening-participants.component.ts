@@ -18,7 +18,7 @@ import {
   IonItemDivider,
   IonItemGroup,
   IonLabel,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { SneatUserService } from '@sneat/auth-core';
 import {
   ContactsChecklistComponent,

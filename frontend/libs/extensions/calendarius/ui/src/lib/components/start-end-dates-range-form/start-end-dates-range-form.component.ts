@@ -1,12 +1,11 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  EventEmitter,
-  Input,
+  model,
   OnChanges,
-  Output,
   signal,
   SimpleChanges,
+  input
 } from '@angular/core';
 import {
   IonCheckbox,
@@ -15,7 +14,7 @@ import {
   IonInput,
   IonItem,
   IonRow,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IDateTime, ITiming } from '@sneat/extension-calendarius-contract';
 
 @Component({
@@ -25,8 +24,9 @@ import { IDateTime, ITiming } from '@sneat/extension-calendarius-contract';
   imports: [IonGrid, IonRow, IonCol, IonItem, IonCheckbox, IonInput],
 })
 export class StartEndDatesRangeFormComponent implements OnChanges {
-  @Input({ required: true }) timing?: ITiming;
-  @Output() timingChange = new EventEmitter<ITiming>();
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
+  readonly timing = model.required<ITiming | undefined>();
 
   protected startEnabled = signal(false);
   protected endEnabled = signal(false);
@@ -35,12 +35,12 @@ export class StartEndDatesRangeFormComponent implements OnChanges {
     const ce = event as CustomEvent;
     const checked = ce.detail.checked;
     this.startEnabled.set(checked);
-    let start = this.timing?.start;
+    const timingValue = this.timing();
+    let start = timingValue?.start;
     if (!start?.date) {
       start = { ...start, date: new Date().toISOString().substring(0, 10) };
-      const timing = { ...this.timing, start };
-      this.timing = timing;
-      this.timingChange.emit(timing);
+      const timing = { ...timingValue, start };
+      this.timing.set(timing);
     }
   }
 
@@ -53,30 +53,33 @@ export class StartEndDatesRangeFormComponent implements OnChanges {
   protected onStartChanged(event: Event): void {
     const ce = event as CustomEvent;
     const date = ce.detail.value;
-    const start: IDateTime | undefined = this.timing?.start;
-    const timing = { ...this.timing, start: { ...start, date } };
-    this.timingChange.emit(timing);
+    const timingValue = this.timing();
+    const start: IDateTime | undefined = timingValue?.start;
+    const timing = { ...timingValue, start: { ...start, date } };
+    this.timing.set(timing);
   }
 
   protected onEndChanged(event: Event): void {
     const ce = event as CustomEvent;
     const date = ce.detail.value;
-    const end: IDateTime | undefined = this.timing?.end;
+    const timingValue = this.timing();
+    const end: IDateTime | undefined = timingValue?.end;
     const timing: ITiming = {
-      ...this.timing,
+      ...timingValue,
       end: { ...end, date },
-      start: this.timing?.start || { date, time: '' },
+      start: timingValue?.start || { date, time: '' },
     };
-    this.timingChange.emit(timing);
+    this.timing.set(timing);
   }
 
   public ngOnChanges(changes: SimpleChanges): void {
     // console.log('StartEndDatesRangeFormComponent.ngOnChanges', { changes });
     if (changes['timing']) {
-      if (this.timing?.start?.date && !this.startEnabled()) {
+      const timing = this.timing();
+      if (timing?.start?.date && !this.startEnabled()) {
         this.startEnabled.set(true);
       }
-      if (this.timing?.end?.date && !this.startEnabled()) {
+      if (timing?.end?.date && !this.startEnabled()) {
         this.endEnabled.set(true);
       }
     }

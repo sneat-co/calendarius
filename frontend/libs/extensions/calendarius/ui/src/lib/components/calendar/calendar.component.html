@@ -1,4 +1,8 @@
-<ion-segment [(ngModel)]="tab" (ionChange)="segmentChanged($event)">
+<ion-segment
+  [ngModel]="tab()"
+  (ngModelChange)="tab.set($event)"
+  (ionChange)="segmentChanged($event)"
+>
   <ion-segment-button value="day">
     <ion-label class="smaller">📅 Day</ion-label>
   </ion-segment-button>
@@ -16,8 +20,8 @@
 <sneat-calendar-filter
   #calendarFilterComponent
   [space]="$space()"
-  [showWeekdays]="tab === 'recurrings'"
-  [showRepeats]="tab === 'recurrings'"
+  [showWeekdays]="tab() === 'recurrings'"
+  [showRepeats]="tab() === 'recurrings'"
 />
 
 <!--
@@ -25,7 +29,7 @@ We use style.display  instead of *ngIf to avoid re-creating of the component on 
 This is just a small performance optimization.
 -->
 <sneat-day-tab
-  [style.display]="tab === 'day' ? 'block' : 'none'"
+  [style.display]="tab() === 'day' ? 'block' : 'none'"
   [$space]="$space()"
   [$spaceDaysProvider]="spaceDaysProvider"
 />
@@ -40,13 +44,13 @@ This is probably due to the fact that we open 14 listeners (1 for each day of 2 
 -->
 @if ($isWeekTabActivated()) {
   <sneat-week-tab
-    [style.display]="tab === 'week' ? 'block' : 'none'"
+    [style.display]="tab() === 'week' ? 'block' : 'none'"
     [$space]="$space()"
     [$spaceDaysProvider]="spaceDaysProvider"
   />
 }
 
-@switch (tab) {
+@switch (tab()) {
   @case ("recurrings") {
     <sneat-recurrings-tab
       [$space]="$space()"

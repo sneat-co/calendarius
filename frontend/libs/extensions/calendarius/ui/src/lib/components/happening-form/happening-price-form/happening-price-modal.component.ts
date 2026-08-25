@@ -3,9 +3,9 @@ import {
   ChangeDetectorRef,
   Component,
   EventEmitter,
-  Input,
   Output,
   inject,
+  input
 } from '@angular/core';
 import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import {
@@ -23,7 +23,7 @@ import {
   IonSelectOption,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { CurrencyCode, IHappeningBrief, IHappeningContext, IHappeningPrice, TermUnit } from '@sneat/extension-calendarius-contract';
 import { ClassName, SneatBaseModalComponent } from '@sneat/ui';
 import {
@@ -61,7 +61,9 @@ export class HappeningPriceModalComponent extends SneatBaseModalComponent {
   protected readonly changeDetectorRef = inject(ChangeDetectorRef);
   protected readonly happeningService = inject(HappeningService);
 
-  @Input({ required: true }) happening?: IHappeningContext;
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
+  readonly happening = input.required<IHappeningContext | undefined>();
 
   @Output() happeningChange = new EventEmitter<IHappeningContext>();
 
@@ -148,7 +150,8 @@ export class HappeningPriceModalComponent extends SneatBaseModalComponent {
       },
     };
 
-    if (this.happening?.id && this.happening?.space?.id) {
+    const happening = this.happening();
+    if (happening?.id && happening?.space?.id) {
       this.submitPrice(price);
     } else {
       this.addPriceToNewHappening(price);
@@ -161,25 +164,26 @@ export class HappeningPriceModalComponent extends SneatBaseModalComponent {
     const pushPrice = <T extends IHappeningBrief>(h: T): T => {
       return { ...h, prices: [...(h.prices || []), price] };
     };
-    if (this.happening?.brief) {
-      this.happening = {
-        ...this.happening,
-        brief: pushPrice(this.happening.brief),
+    let happening = this.happening();
+    if (happening?.brief) {
+      happening = {
+        ...happening,
+        brief: pushPrice(happening.brief),
       };
     }
-    if (this.happening?.dbo) {
-      this.happening = {
-        ...this.happening,
-        dbo: pushPrice(this.happening.dbo),
+    if (happening?.dbo) {
+      happening = {
+        ...happening,
+        dbo: pushPrice(happening.dbo),
       };
     }
-    this.happeningChange.emit(this.happening);
-    this.dismissModal(this.happening);
+    this.happeningChange.emit(happening);
+    this.dismissModal(happening);
   }
 
   private submitPrice(price: IHappeningPrice): void {
-    const happeningID = this.happening?.id || '';
-    const spaceID = this.happening?.space?.id || '';
+    const happeningID = this.happening()?.id || '';
+    const spaceID = this.happening()?.space?.id || '';
     if (!happeningID) {
       this.errorLogger.logError('!happeningID');
       return;

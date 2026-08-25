@@ -3,8 +3,9 @@ import {
   Component,
   computed,
   inject,
-  Input,
   signal,
+  input,
+  model,
 } from '@angular/core';
 import {
   IonIcon,
@@ -15,7 +16,7 @@ import {
   IonSpinner,
   IonText,
   PopoverController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   addSpace,
   IContactusSpaceDboAndID,
@@ -74,10 +75,12 @@ const notImplemented = 'Sorry, not implemented yet';
   templateUrl: 'slot-context-menu.component.html',
 })
 export class SlotContextMenuComponent extends WithSpaceInput {
-  @Input({ required: true }) contactusSpace?: IContactusSpaceDboAndID;
+  readonly contactusSpace = input.required<IContactusSpaceDboAndID | undefined>();
 
-  @Input() dateID?: string;
-  @Input() public slotContext?: ISlotUIContext;
+  readonly dateID = input<string | undefined>(undefined);
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
+  public readonly slotContext = model<ISlotUIContext | undefined>(undefined);
 
   // protected readonly happening = signal<IHappeningContext | undefined>(
   // 	undefined,
@@ -88,9 +91,10 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   );
 
   public get isCancelled(): boolean {
+    const slotContext = this.slotContext();
     return (
-      this.slotContext?.happening.brief?.status === 'canceled' ||
-      !!this.slotContext?.adjustment?.canceled
+      slotContext?.happening.brief?.status === 'canceled' ||
+      !!slotContext?.adjustment?.canceled
     );
   }
 
@@ -111,14 +115,15 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     event.stopPropagation();
     event.preventDefault();
     const space = this.$space();
-    if (!space || !this.slotContext) {
+    const slotContext = this.slotContext();
+    if (!space || !slotContext) {
       return;
     }
     const contacts =
-      zipMapBriefsWithIDs(this.contactusSpace?.dbo?.contacts)?.map(
+      zipMapBriefsWithIDs(this.contactusSpace()?.dbo?.contacts)?.map(
         addSpace(space),
       ) || [];
-    const happening = this.slotContext.happening;
+    const happening = slotContext.happening;
     const selectedContacts = contacts
       .filter((m) =>
         hasRelated(happening?.dbo?.related || happening?.brief?.related, {
@@ -146,15 +151,16 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   protected cancelAdjustment(event: Event): void {
     event.stopPropagation();
     event.preventDefault();
-    const dateID = this.dateID;
+    const dateID = this.dateID();
     if (!dateID) {
       return;
     }
-    const slot = this.slotContext?.slot;
+    const slotContext = this.slotContext();
+    const slot = slotContext?.slot;
     if (!slot) {
       return;
     }
-    const happeningID = this.slotContext?.happening?.id;
+    const happeningID = slotContext?.happening?.id;
     if (!happeningID) {
       return;
     }
@@ -175,17 +181,19 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   }
 
   protected edit(event: Event, editMode: 'series' | 'single'): void {
-    const happening = this.slotContext?.happening;
+    const slotContext = this.slotContext();
+    const happening = slotContext?.happening;
     if (!happening) {
       return;
     }
     if (!this.$space()) {
       return;
     }
-    const recurring: EditRecurringSlotParams | undefined = this.dateID
+    const dateID = this.dateID();
+    const recurring: EditRecurringSlotParams | undefined = dateID
       ? {
-          dateID: this.dateID,
-          adjustment: this.slotContext?.adjustment,
+          dateID: dateID,
+          adjustment: slotContext?.adjustment,
           editMode,
         }
       : undefined;
@@ -194,7 +202,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
         event,
         { ...happening, space: this.$space() },
         recurring,
-        this.slotContext?.slot,
+        slotContext?.slot,
       )
       .catch(
         this.errorLogger.logErrorHandler(
@@ -205,11 +213,11 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   }
 
   delete(event: Event): void {
-    const slot = this.slotContext;
+    const slot = this.slotContext();
     if (!slot) {
       return;
     }
-    if (this.slotContext?.repeats === 'weekly' && !slot.wd) {
+    if (this.slotContext()?.repeats === 'weekly' && !slot.wd) {
       throw new Error('this.slot?.repeats === "weekly" && !slot.wd');
     }
     const request = this.createDeleteSlotRequest(event);
@@ -252,15 +260,16 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     if (!this.$space()) {
       throw new Error('!this.$space()');
     }
-    if (!this.slotContext) {
+    const slotContext = this.slotContext();
+    if (!slotContext) {
       throw new Error('!this.slot');
     }
     event.stopPropagation();
     event.preventDefault();
     return {
       space: this.$space(),
-      slotContext: this.slotContext,
-      happening: this.slotContext.happening,
+      slotContext: slotContext,
+      happening: slotContext.happening,
     };
   }
 
@@ -286,7 +295,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       weekday: mode === 'slot' ? slotContext.wd : undefined,
       date:
         mode === 'slot' && happening.brief?.type === 'recurring'
-          ? this.dateID
+          ? this.dateID()
           : undefined,
     });
     return request;
@@ -304,10 +313,11 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   }
 
   private setHappeningStatus(status: HappeningStatus): void {
-    if (!this.slotContext) {
+    const slotContext = this.slotContext();
+    if (!slotContext) {
       return;
     }
-    let happening = this.slotContext.happening;
+    let happening = slotContext.happening;
     if (happening.brief) {
       happening = {
         ...happening,
@@ -320,19 +330,20 @@ export class SlotContextMenuComponent extends WithSpaceInput {
         dbo: { ...happening.dbo, status },
       };
     }
-    this.slotContext = {
-      ...this.slotContext,
+    this.slotContext.set({
+      ...slotContext,
       happening,
-    };
+    });
   }
 
   revokeCancellation(event: Event): void {
     this.$happeningState.set('revoking-cancellation');
-    if (!this.slotContext) {
+    const slotContext = this.slotContext();
+    if (!slotContext) {
       return;
     }
     const mode: 'whole' | 'slot' =
-      this.slotContext.happening.brief?.status === 'canceled'
+      slotContext.happening.brief?.status === 'canceled'
         ? 'whole'
         : 'slot';
     const request = this.createCancellationRequest(event, mode);
@@ -404,13 +415,14 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   private readonly onContactAdded = (
     contact: IContactWithBrief,
   ): Observable<void> => {
-    if (!this.slotContext) {
+    const slotContext = this.slotContext();
+    if (!slotContext) {
       return NEVER;
     }
     if (!this.$space()) {
       return NEVER;
     }
-    const happeningID = this.slotContext.happening.id;
+    const happeningID = slotContext.happening.id;
     if (!happeningID) {
       return NEVER;
     }
@@ -425,12 +437,13 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   private readonly onContactRemoved = (
     member: IContactWithBrief,
   ): Observable<void> => {
-    if (!this.slotContext || !this.$space()) {
+    const slotContext = this.slotContext();
+    if (!slotContext || !this.$space()) {
       return NEVER;
     }
     const request: IHappeningContactRequest = {
       spaceID: this.$space().id,
-      happeningID: this.slotContext.happening.id,
+      happeningID: slotContext.happening.id,
       contact: { id: member.id },
     };
     return this.happeningService.removeParticipant(request);

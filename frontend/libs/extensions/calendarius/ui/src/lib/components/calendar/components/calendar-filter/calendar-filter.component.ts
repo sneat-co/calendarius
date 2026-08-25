@@ -1,4 +1,11 @@
-import { Component, computed, Input, signal, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  signal,
+  inject,
+  input,
+} from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import {
   IonAccordion,
@@ -17,7 +24,7 @@ import {
   IonItemGroup,
   IonLabel,
   IonRow,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { ContactTitlePipe } from '@sneat/extension-contactus-ui';
 import { IContactWithBriefAndSpace } from '@sneat/extension-contactus-contract';
 import { WeekdayCode2 } from '@sneat/extension-calendarius-contract';
@@ -54,6 +61,7 @@ import { ClassName } from '@sneat/ui';
     IonLabel,
   ],
   providers: [{ provide: ClassName, useValue: 'CalendarFilterComponent' }],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'sneat-calendar-filter',
   templateUrl: 'calendar-filter.component.html',
 })
@@ -64,9 +72,9 @@ export class CalendarFilterComponent extends WeekdaysFormBase {
   public accordionValue?: string;
   private resetting = false;
 
-  @Input({ required: true }) space?: ISpaceContext;
-  @Input() showWeekdays = false;
-  @Input() showRepeats = false;
+  readonly space = input.required<ISpaceContext | undefined>();
+  readonly showWeekdays = input(false);
+  readonly showRepeats = input(false);
 
   readonly text = new FormControl<string>('');
 

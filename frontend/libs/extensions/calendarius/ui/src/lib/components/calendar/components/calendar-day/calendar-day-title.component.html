@@ -4,7 +4,7 @@
   } @else if (isTomorrow()) {
     <span class="ion-margin-end">Tomorrow:</span>
   }
-  @if (weekday) {
+  @if (weekday(); as weekday) {
     <b>{{ weekday.id | wdToWeekday }}</b
     ><span style="font-weight: normal"
       >, {{ weekday.day?.date?.getDate() }}

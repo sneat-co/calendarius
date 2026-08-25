@@ -79,7 +79,7 @@
       listLabelColor="light"
       [value]="repeats() || ''"
       [items]="repeatsOptions"
-      [isReadonly]="!!date"
+      [isReadonly]="!!date()"
       (valueChange)="onRepeatsChanged($event)"
       labelPlacement="end"
       listLabel="divider"
@@ -95,7 +95,7 @@
       label="On"
       [value]="monthlyMode()"
       [items]="monthlyModes"
-      [isReadonly]="!!date"
+      [isReadonly]="!!date()"
       (valueChange)="onMonthlyModeChanged($event)"
       labelPlacement="end"
       listLabel="divider"
@@ -256,7 +256,7 @@
   <!--		<ion-item-divider color="light">When</ion-item-divider>-->
   <sneat-start-end-datetime-form
     #startEndDatetimeForm
-    [date]="date"
+    [date]="date()"
     [mode]="$happeningType()"
     [timing]="timing"
     addSlotLabel="Add slot"
@@ -301,7 +301,7 @@
           (click)="applyChanges()"
           size="medium"
         >
-          @if (slot) {
+          @if (slot()) {
             <ion-icon name="save-outline" slot="start" />
             <ion-label>Update slot</ion-label>
           } @else {

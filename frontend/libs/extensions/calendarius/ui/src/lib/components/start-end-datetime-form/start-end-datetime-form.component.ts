@@ -1,12 +1,14 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   EventEmitter,
-  Input,
   OnChanges,
   Output,
   SimpleChanges,
   ViewChild,
   inject,
+  input,
+  model,
 } from '@angular/core';
 import {
   FormControl,
@@ -33,7 +35,7 @@ import {
   IonSelect,
   IonSelectOption,
   ModalController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   dateToIso,
   isoStringsToDate,
@@ -49,6 +51,7 @@ import { StartEndDatesRangeFormComponent } from '../start-end-dates-range-form/s
 import { TimeSelectorComponent } from './time-selector.component';
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'sneat-start-end-datetime-form',
   templateUrl: 'start-end-datetime-form.component.html',
   imports: [
@@ -79,12 +82,13 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
   private readonly modalController = inject(ModalController);
 
-  @Input() addSlotLabel?: string;
-  @Input({ required: true }) mode?: HappeningType;
-  @Input({ required: true }) date?: string;
+  readonly addSlotLabel = input<string | undefined>(undefined);
+  readonly mode = input.required<HappeningType | undefined>();
+  readonly date = input.required<string | undefined>();
 
-  @Input({ required: true }) timing: ITiming = emptyTiming;
-  @Output() readonly timingChange = new EventEmitter<ITiming>();
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
+  readonly timing = model.required<ITiming>();
 
   @Output() readonly addClick = new EventEmitter<ITiming>();
 
@@ -126,16 +130,18 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     duration: this.duration,
   });
 
-  protected onTimingChanged(timing: ITiming): void {
-    this.timingChange.emit(timing);
+  protected onTimingChanged(timing: ITiming | undefined): void {
+    if (timing) {
+      this.timing.set(timing);
+    }
   }
 
   protected get disabled(): boolean {
-    return !this.mode;
+    return !this.mode();
   }
 
   protected get hideStartDate(): boolean {
-    return this.mode === 'recurring';
+    return this.mode() === 'recurring';
   }
 
   // public get timing(): ITiming {
@@ -184,9 +190,9 @@ export class StartEndDatetimeFormComponent implements OnChanges {
 
   private onDateChanged(): void {
 
-    if (this.mode === 'single') {
+    if (this.mode() === 'single') {
       if (!this.startDate.dirty) {
-        const date = this.date || new Date().toISOString().substring(0, 10);
+        const date = this.date() || new Date().toISOString().substring(0, 10);
         this.startDate.setValue(date);
       }
     } else {
@@ -199,19 +205,20 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     // 	this.setRepeatsBasedOnHappeningType();
     // }
     if (!this.startDate.dirty) {
-      const startDate = this.timing.start?.date;
+      const startDate = this.timing().start?.date;
       if (startDate) {
         this.startDate.setValue(startDate);
       }
     }
+    const timing = this.timing();
     if (!this.startTime.dirty) {
-      this.startTime.setValue(this.timing.start?.time || '');
+      this.startTime.setValue(timing.start?.time || '');
     }
     if (!this.endDate.dirty) {
-      this.endDate.setValue(this.timing.end?.date || '');
+      this.endDate.setValue(timing.end?.date || '');
     }
     if (!this.endTime.dirty) {
-      this.endTime.setValue(this.timing.end?.time || '');
+      this.endTime.setValue(timing.end?.time || '');
     }
     this.setDuration();
   }
@@ -226,10 +233,10 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     }
     this.modalController.dismiss().catch(console.error);
     this.startTime.setValue(value);
-    this.timing = {
-      ...this.timing,
-      start: { ...this.timing.start, time: value },
-    };
+    this.timing.set({
+      ...this.timing(),
+      start: { ...this.timing().start, time: value },
+    });
     this.setEndTime();
     this.emitTimingChanged('setStartTime');
     setTimeout(() => {
@@ -262,18 +269,18 @@ export class StartEndDatetimeFormComponent implements OnChanges {
       if (this.startDate.value) {
         // For recurring events startDate is not set
         startDate = dateToIso(d);
-        this.timing = {
-          ...this.timing,
-          start: { ...this.timing.start, date: startDate },
-        };
+        this.timing.set({
+          ...this.timing(),
+          start: { ...this.timing().start, date: startDate },
+        });
         this.startDate.setValue(startDate);
       }
       if (this.startTime.value) {
         startTime = dateToTimeOnlyStr(d);
-        this.timing = {
-          ...this.timing,
-          start: { ...this.timing.start, time: startTime },
-        };
+        this.timing.set({
+          ...this.timing(),
+          start: { ...this.timing().start, time: startTime },
+        });
         this.startTime.setValue(startTime);
       }
       this.setEndTime();
@@ -314,25 +321,26 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     if (d) {
       const date = dateToIso(d);
       this.startDate.setValue(date);
-      this.timing = {
-        ...this.timing,
-        start: { ...this.timing.start, date: date },
-      };
+      this.timing.set({
+        ...this.timing(),
+        start: { ...this.timing().start, date: date },
+      });
       this.emitTimingChanged('setStartDate');
     }
   }
 
   private emitTimingChanged(_source?: string): void {
-    this.timingChange.emit(this.timing);
+    this.timing.set({ ...this.timing() });
   }
 
   protected addSlot(): void {
-    if (this.mode === 'single' && !this.timing.start?.date) {
+    if (this.mode() === 'single' && !this.timing().start?.date) {
       alert('Please select date');
       return;
     }
-    this.timingChange.emit(this.timing);
-    this.addClick.emit(this.timing);
+    const timing = this.timing();
+    this.timing.set({ ...timing });
+    this.addClick.emit(timing);
   }
 
   protected onStartTimeBlur(): void {
@@ -349,11 +357,11 @@ export class StartEndDatetimeFormComponent implements OnChanges {
       startDate = startDate.split('T')[0];
       this.startDate.setValue(startDate);
     }
-    const slot = this.timing;
-    this.timing = {
+    const slot = this.timing();
+    this.timing.set({
       ...slot,
       start: { ...slot.start, date: this.startDate.value || '' },
-    };
+    });
     if (
       (!this.startTime.value ||
         isValidaTimeString(this.startTime.value as string)) &&
@@ -367,20 +375,21 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   }
 
   protected onStartTimeChanged(): void {
-    const slot = this.timing;
-    this.timing = {
+    const slot = this.timing();
+    this.timing.set({
       ...slot,
       start: { ...slot.start, time: this.startTime.value || '' },
-    };
+    });
+    const timing = this.timing();
     if (
-      this.timing.start?.time &&
-      !this.timing.start?.date &&
+      timing.start?.time &&
+      !timing.start?.date &&
       this.startDate.value
     ) {
-      this.timing = {
-        ...this.timing,
-        start: { ...this.timing.start, date: this.startDate.value },
-      };
+      this.timing.set({
+        ...timing,
+        start: { ...timing.start, date: this.startDate.value },
+      });
     }
     if (
       isValidaTimeString(this.startTime.value as string) &&
@@ -417,17 +426,17 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     const endHour = toStr(startHour + durationHours);
     const endMin = toStr(startMin + durationMin);
     const endTime = `${endHour}:${endMin}`;
-    this.timing = { ...this.timing, end: { time: endTime } };
+    this.timing.set({ ...this.timing(), end: { time: endTime } });
     this.endTime.setValue(endTime);
     this.emitTimingChanged('setEndTime');
   }
 
   protected onEndTimeChanged(): void {
-    const slot = this.timing;
-    this.timing = {
+    const slot = this.timing();
+    this.timing.set({
       ...slot,
       end: { ...slot.end, time: this.endTime.value || '' },
-    };
+    });
     if (isValidaTimeString(this.startTime.value as string)) {
       this.setDuration();
     }
@@ -452,7 +461,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
 
     const durationMinutes = endAt - startAt;
     this.duration.setValue(durationMinutes);
-    this.timing = { ...this.timing, durationMinutes };
+    this.timing.set({ ...this.timing(), durationMinutes });
   }
 
   protected readonly isTomorrow = isTomorrow;

@@ -1,4 +1,4 @@
-@if (slotContext) {
+@if (slotContext(); as slotContext) {
   <sneat-day-slot-item
     [$space]="$space()"
     [color]="undefined"
@@ -10,7 +10,7 @@
 
 <ion-item-group>
   <ion-item-divider color="light">
-    <ion-label>Adjust single for {{ dateID }}</ion-label>
+    <ion-label>Adjust single for {{ dateID() }}</ion-label>
   </ion-item-divider>
   @if (isCancelled) {
     <ion-item
@@ -35,7 +35,7 @@
       }
     </ion-item>
   } @else {
-    @if (slotContext?.happening?.brief?.type === "recurring") {
+    @if (slotContext()?.happening?.brief?.type === "recurring") {
       <ion-item
         tappable
         (click)="edit($event, 'single')"
@@ -43,13 +43,13 @@
       >
         <ion-icon slot="start" name="calendar-outline" />
         <ion-label
-          >Adjust time for {{ dateID }} &#64;
-          {{ slotContext?.timing?.start?.time }}
+          >Adjust time for {{ dateID() }} &#64;
+          {{ slotContext()?.timing?.start?.time }}
         </ion-label>
       </ion-item>
     }
 
-    @if (slotContext?.adjustment) {
+    @if (slotContext()?.adjustment) {
       <ion-item
         tappable
         (click)="cancelAdjustment($event)"
@@ -72,7 +72,7 @@
         <ion-spinner slot="end" />
       } @else {
         <ion-label>
-          Cancel 1 on {{ dateID }} "&#64;{{ slotContext?.timing?.start?.time }}
+          Cancel 1 on {{ dateID() }} "&#64;{{ slotContext()?.timing?.start?.time }}
         </ion-label>
       }
     </ion-item>
@@ -111,7 +111,7 @@
         <ion-spinner slot="end" />
       } @else {
         <ion-label
-          >Cancel series at {{ slotContext?.timing?.start?.time }}
+          >Cancel series at {{ slotContext()?.timing?.start?.time }}
         </ion-label>
       }
     </ion-item>
@@ -136,7 +136,7 @@
 
   <ion-item tappable (click)="delete($event)" [disabled]="$disabled()">
     <ion-icon name="trash-outline" slot="start" color="danger" />
-    @switch (slotContext?.happening?.brief?.type) {
+    @switch (slotContext()?.happening?.brief?.type) {
       @case ("recurring") {
         @if ($happeningState() === "deleting") {
           <ion-label color="danger">

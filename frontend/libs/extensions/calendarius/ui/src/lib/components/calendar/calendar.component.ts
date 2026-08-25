@@ -4,7 +4,6 @@ import {
   Component,
   computed,
   EventEmitter,
-  Input,
   OnChanges,
   OnDestroy,
   OnInit,
@@ -13,13 +12,15 @@ import {
   SimpleChanges,
   ViewChild,
   inject,
+  input,
+  model,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   IonLabel,
   IonSegment,
   IonSegmentButton,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IMemberContext } from '@sneat/extension-contactus-contract';
 import { localDateToIso } from '@sneat/core';
 import { IHappeningSlot, WeekdayCode2, IHappeningWithUiState } from '@sneat/extension-calendarius-contract';
@@ -80,8 +81,10 @@ export class CalendarComponent
   @ViewChild('calendarFilterComponent')
   public calendarFilterComponent?: CalendarFilterComponent;
 
-  @Input() member?: IMemberContext; // TODO: rename to contact?
-  @Input() public tab: CalendarTab = 'day';
+  readonly member = input<IMemberContext | undefined>(undefined); // TODO: rename to contact?
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
+  public readonly tab = model<CalendarTab>('day');
 
   @Output() readonly tabChanged = new EventEmitter<CalendarTab>();
   @Output() readonly dateChanged = new EventEmitter<string>();
@@ -119,17 +122,18 @@ export class CalendarComponent
   }
 
   ngAfterViewInit(): void /* TODO: check and document if it can't be ngOnInit */ {
-    this.tabChanged.emit(this.tab);
+    this.tabChanged.emit(this.tab());
   }
 
   protected segmentChanged(_event?: Event): void {
     this.$isWeekTabActivated.set(true);
+    const tab = this.tab();
     history.replaceState(
       history.state,
       document.title,
-      window.location.href.replace(/tab=\w+/, `tab=${this.tab}`),
+      window.location.href.replace(/tab=\w+/, `tab=${tab}`),
     );
-    switch (this.tab) {
+    switch (tab) {
       case 'week':
         // if (this.activeDay.date) {
         // 	this.setDay('segmentChanged', this.activeDay.date);
@@ -192,7 +196,7 @@ export class CalendarComponent
   // };
 
   protected readonly onDateSelected = (date: Date): void => {
-    this.tab = 'day';
+    this.tab.set('day');
     this.setDay('onDateSelected', date);
   };
 
@@ -205,7 +209,7 @@ export class CalendarComponent
   // noinspection JSMethodCanBqw2se3333eStatic
 
   public ngOnChanges(changes: SimpleChanges): void {
-    if (changes['tab'] && this.tab === 'week') {
+    if (changes['tab'] && this.tab() === 'week') {
       this.$isWeekTabActivated.set(true);
     }
   }
