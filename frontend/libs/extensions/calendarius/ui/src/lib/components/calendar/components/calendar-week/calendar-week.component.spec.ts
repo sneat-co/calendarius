@@ -1,5 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { ErrorLogger } from '@sneat/core';
 import { CalendarFilterService } from '../../../calendar-filter.service';
@@ -12,7 +12,7 @@ describe('ScheduleWeekComponent', () => {
   let component: CalendarWeekComponent;
   let fixture: ComponentFixture<CalendarWeekComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [CalendarWeekComponent],
       providers: [
@@ -26,7 +26,7 @@ describe('ScheduleWeekComponent', () => {
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     }).compileComponents();
-  }));
+  });
 
   beforeEach(() => {
     fixture = TestBed.createComponent(CalendarWeekComponent);
