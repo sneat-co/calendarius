@@ -21,7 +21,7 @@ import {
   IonSegmentButton,
   IonSelect,
   IonSelectOption,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { ContactTitlePipe } from '@sneat/extension-contactus-ui';
 import {
   CONTACTUS_SPACE_SERVICE,

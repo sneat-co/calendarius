@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 import { ErrorLogger } from '@sneat/core';
 import { HappeningService } from '../../services/happening.service';
 import { HappeningSlotFormComponent } from './happening-slot-form.component';
@@ -36,8 +36,11 @@ describe('SingleSlotFormComponent', () => {
   beforeEach(() => {
     fixture = TestBed.createComponent(HappeningSlotModalComponent);
     component = fixture.componentInstance;
-    component.space = { id: 'test-space' };
-    component.happening = { id: 'test-happening', space: { id: 'test-space' } };
+    fixture.componentRef.setInput('space', { id: 'test-space' });
+    fixture.componentRef.setInput('happening', {
+      id: 'test-happening',
+      space: { id: 'test-space' },
+    });
     fixture.detectChanges();
   });
 

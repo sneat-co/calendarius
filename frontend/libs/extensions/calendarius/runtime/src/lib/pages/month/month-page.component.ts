@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   IonButton,
@@ -8,7 +8,7 @@ import {
   IonIcon,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { Subscription } from 'rxjs';
 // import { Period } from 'sneat-shared/models/types';
 // import { DtoLiability } from 'sneat-shared/models/dto/dto-liability';
@@ -32,6 +32,7 @@ const monthNames = [
 ];
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'sneat-month',
   templateUrl: './month-page.component.html',
   styleUrls: ['./month-page.component.scss'],

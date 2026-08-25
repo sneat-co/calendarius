@@ -1,4 +1,9 @@
-import { Component, signal, ViewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  signal,
+  ViewChild,
+} from '@angular/core';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import {
   IonBackButton,
@@ -7,7 +12,7 @@ import {
   IonHeader,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { HappeningType, WeekdayCode2, IHappeningContext, newEmptyHappeningContext } from '@sneat/extension-calendarius-contract';
 import { SpaceComponentBaseParams } from '@sneat/space-components';
 import { SpaceServiceModule } from '@sneat/space-services';
@@ -17,6 +22,7 @@ import { CalendarBasePage } from '../calendar-base-page';
 import { HappeningFormComponent } from '@sneat/extension-calendarius-ui';
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'sneat-happening-new',
   templateUrl: './new-happening-page.component.html',
   imports: [

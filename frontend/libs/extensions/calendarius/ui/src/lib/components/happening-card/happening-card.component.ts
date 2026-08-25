@@ -7,7 +7,7 @@ import {
   IonItem,
   IonLabel,
   IonText,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { LongMonthNamePipe } from '@sneat/components';
 import { IContactWithBrief } from '@sneat/extension-contactus-contract';
 import { SelectedContactsPipe } from '@sneat/extension-contactus-ui';

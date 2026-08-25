@@ -2,10 +2,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   input,
-  Input,
   OnChanges,
   signal,
   inject,
+  model,
 } from '@angular/core';
 import {
   IonButton,
@@ -14,7 +14,7 @@ import {
   IonLabel,
   IonSpinner,
   IonText,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IContactusSpaceDboAndID } from '@sneat/extension-contactus-contract';
 import { IHappeningContext } from '@sneat/extension-calendarius-contract';
 import { WithSpaceInput } from '@sneat/space-services';
@@ -50,7 +50,9 @@ export class SingleHappeningsListComponent
 {
   readonly filterService = inject(CalendarFilterService);
 
-  @Input({ required: true }) public happenings?: IHappeningContext[];
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
+  public readonly happenings = model<IHappeningContext[] | undefined>(undefined);
 
   public readonly $contactusSpace = input.required<
     IContactusSpaceDboAndID | undefined
@@ -78,13 +80,13 @@ export class SingleHappeningsListComponent
 
   protected get numberOfHidden(): number {
     return (
-      (this.happenings?.length || 0) -
+      (this.happenings()?.length || 0) -
       (this.happeningsMatchingFilter()?.length || 0)
     );
   }
 
   protected onHappeningRemoved(id: string): void {
-    this.happenings = this.happenings?.filter((h) => h.id !== id);
+    this.happenings.set(this.happenings()?.filter((h) => h.id !== id));
     this.applyFilter();
   }
 
@@ -92,7 +94,7 @@ export class SingleHappeningsListComponent
     // console.log('applyFilter()', this.filter, this.happenings);
     const f = this.filter();
     this.happeningsMatchingFilter.set(
-      this.happenings?.filter((h) => isMatchingScheduleFilter(h, f)),
+      this.happenings()?.filter((h) => isMatchingScheduleFilter(h, f)),
     );
   }
 

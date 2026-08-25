@@ -1,6 +1,6 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
 import { HappeningService } from '../../services/happening.service';
@@ -37,6 +37,10 @@ describe('HappeningTitleModalComponent', () => {
       .compileComponents();
     fixture = TestBed.createComponent(HappeningTitleModalComponent);
     component = fixture.componentInstance;
+    fixture.componentRef.setInput('happening', {
+      id: 'test-happening',
+      space: { id: 'test-space' },
+    });
   }));
 
   it('should create', () => {

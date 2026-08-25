@@ -1,16 +1,16 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   computed,
   EventEmitter,
   input,
-  Input,
   OnChanges,
   OnDestroy,
   Output,
   signal,
   SimpleChanges,
   ViewChild,
-  inject,
+  inject
 } from '@angular/core';
 import {
   FormControl,
@@ -33,7 +33,7 @@ import {
   IonSelectOption,
   IonSpinner,
   ModalController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { ClassName, ISelectItem, SelectFromListComponent } from '@sneat/ui';
 import { emptyTiming, IHappeningSlot, ITiming, MonthlyMode, SlotLocation, WeekdayCode2, IHappeningContext, Month, RepeatPeriod, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
 import { newRandomId } from '@sneat/random';
@@ -81,6 +81,7 @@ export interface IHappeningSlotFormComponentInputs {
     { provide: ClassName, useValue: 'RecurringSlotFormComponent' },
     HappeningService,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'sneat-happening-slot-form',
   templateUrl: './happening-slot-form.component.html',
 })
@@ -91,7 +92,7 @@ export interface IHappeningSlotFormComponentInputs {
  */
 export class HappeningSlotFormComponent
   extends WeekdaysFormBase
-  implements OnChanges, OnDestroy, IHappeningSlotFormComponentInputs
+  implements OnChanges, OnDestroy
 {
   protected readonly modalCtrl = inject(ModalController);
   private readonly happeningService = inject(HappeningService);
@@ -102,11 +103,26 @@ export class HappeningSlotFormComponent
     () => this.$happening().brief?.type,
   );
 
-  @Input({ required: true }) mode?: HappeningSlotFormMode;
-  @Input() slot?: IHappeningSlotWithID;
-  @Input() wd?: WeekdayCode2;
-  @Input() date?: string;
-  @Input() isToDo = false;
+  // TODO: Skipped for migration because:
+  //  This input overrides a field from a superclass, while the superclass field
+  //  is not migrated.
+  readonly mode = input.required<HappeningSlotFormMode | undefined>();
+  // TODO: Skipped for migration because:
+  //  This input overrides a field from a superclass, while the superclass field
+  //  is not migrated.
+  readonly slot = input<IHappeningSlotWithID | undefined>(undefined);
+  // TODO: Skipped for migration because:
+  //  This input overrides a field from a superclass, while the superclass field
+  //  is not migrated.
+  readonly wd = input<WeekdayCode2 | undefined>(undefined);
+  // TODO: Skipped for migration because:
+  //  This input overrides a field from a superclass, while the superclass field
+  //  is not migrated.
+  readonly date = input<string | undefined>(undefined);
+  // TODO: Skipped for migration because:
+  //  This input overrides a field from a superclass, while the superclass field
+  //  is not migrated.
+  readonly isToDo = input(false);
 
   @Output() readonly slotAdded = new EventEmitter<IHappeningSlot>();
   @Output() readonly happeningChange = new EventEmitter<IHappeningContext>();
@@ -452,7 +468,7 @@ export class HappeningSlotFormComponent
     if (!spaceID || !happeningID || !slot) {
       return;
     }
-    let id = this.slot?.id;
+    let id = this.slot()?.id;
     const isNewSlot = !id;
     const putSlot: (
       spaceID: string,
@@ -460,13 +476,13 @@ export class HappeningSlotFormComponent
       slot: IHappeningSlotWithID,
     ) => Observable<void> = isNewSlot
       ? this.happeningService.addSlot
-      : this.date
+      : this.date()
         ? (spaceID: string, happeningID: string, slot: IHappeningSlotWithID) =>
             this.happeningService.adjustSlot(
               spaceID,
               happeningID,
               slot,
-              this.date || '',
+              this.date() || '',
             )
         : this.happeningService.updateSlot;
 
@@ -488,7 +504,7 @@ export class HappeningSlotFormComponent
   }
 
   protected applyChanges(): void {
-    if (this.slot) {
+    if (this.slot()) {
       this.saveChanges();
     } else {
       this.addSlot();
@@ -571,7 +587,7 @@ export class HappeningSlotFormComponent
   // }
 
   public onEventTimesChanged(): void {
-    if (!this.date) {
+    if (!this.date()) {
       return;
     }
     // const timestamp = (c: FormControl): number => isoStringsToDate(this.date, c.value)
@@ -585,13 +601,13 @@ export class HappeningSlotFormComponent
 
   public ngOnChanges(changes: SimpleChanges): void {
     if (changes['wd']) {
-      const wd = this.wd;
+      const wd = this.wd();
       if (wd) {
         this.weekdayById[wd].set(true);
       }
     }
     if (changes['slot']) {
-      const slot = this.slot;
+      const slot = this.slot();
       if (slot) {
         if (slot.repeats !== 'once' && slot.repeats !== 'UNKNOWN') {
           this.repeats.set(slot?.repeats);
