@@ -1,0 +1,28 @@
+name: Publish packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (build + npm publish --dry-run, no actual publish)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    uses: sneat-co/cicd/.github/workflows/npm-publish.yml@main
+    with:
+      working-directory: frontend
+      build-command: pnpm exec nx run-many -t build --projects=ext-calendarius-runtime,ext-calendarius-ui
+      publish-command: |-
+        pkgs="extensions/calendarius/runtime extensions/calendarius/ui"
+        if [ "${{ inputs.dry_run }}" = "true" ]; then
+          echo "DRY RUN - no packages will be published"
+          for p in $pkgs; do npm publish "dist/libs/$p" --access public --dry-run; done
+        else
+          for p in $pkgs; do npm publish "dist/libs/$p" --access public; done
+        fi
+    secrets: inherit

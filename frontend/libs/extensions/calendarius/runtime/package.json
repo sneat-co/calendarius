@@ -13,7 +13,7 @@
     "@sneat/components": "^0.26.4",
     "@sneat/core": "^0.26.4",
     "@sneat/extension-calendarius-contract": "^0.26.4",
-    "@sneat/extension-calendarius-ui": "workspace:^",
+    "@sneat/extension-calendarius-ui": "^0.23.0",
     "@sneat/extension-contactus-contract": "0.12.2",
     "@sneat/space-components": "^0.26.4",
     "@sneat/space-models": "^0.26.4",
