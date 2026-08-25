@@ -6,15 +6,16 @@
 //  1. initialise the Angular testing environment (TestBed) via Analog's
 //     setup-testbed, wired for zoneless change detection
 //     (`provideZonelessChangeDetection()`) to match the app runtime this
-//     library now targets. `setup-zone` stays imported (zone.js remains a
-//     devDependency) purely so specs that still use fakeAsync/tick() keep
-//     working; it does not put Angular's own change detection back on zone.js.
+//     library now targets. zone.js is not installed and must not be
+//     reintroduced: no spec may use `waitForAsync`, `fakeAsync` or `tick()`.
+//     Async work is awaited directly (`await fixture.whenStable()`), and timer
+//     control uses Vitest fake timers (`vi.useFakeTimers()`,
+//     `vi.advanceTimersByTimeAsync()`, `vi.runAllTimersAsync()`).
 //  2. install the jsdom shims that stop Ionic/Stencil from throwing on asset
 //     loading (`URL`, `matchMedia`, `CSSStyleSheet`, `document.baseURI`).
 // The specs supply their own service mocks via `TestBed.configureTestingModule`,
 // so no global Sneat provider mocks are required here.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import '@analogjs/vitest-angular/setup-zone';
 import { setupTestBed } from '@analogjs/vitest-angular/setup-testbed';
 
 setupTestBed({ zoneless: true });

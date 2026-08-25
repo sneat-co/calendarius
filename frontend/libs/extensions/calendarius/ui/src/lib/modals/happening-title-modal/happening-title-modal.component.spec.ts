@@ -1,5 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
@@ -10,7 +10,7 @@ describe('HappeningTitleModalComponent', () => {
   let component: HappeningTitleModalComponent;
   let fixture: ComponentFixture<HappeningTitleModalComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [HappeningTitleModalComponent],
       providers: [
@@ -41,7 +41,10 @@ describe('HappeningTitleModalComponent', () => {
       id: 'test-happening',
       space: { id: 'test-space' },
     });
-  }));
+    // Zoneless: drain the async work the component scheduled during
+    // construction/first CD, which zone.js used to flush for us.
+    await fixture.whenStable();
+  });
 
   it('should create', () => {
     expect(component).toBeTruthy();

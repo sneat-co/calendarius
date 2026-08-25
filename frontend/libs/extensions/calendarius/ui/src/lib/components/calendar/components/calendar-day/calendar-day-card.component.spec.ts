@@ -1,5 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
 import { CalendarStateService } from '../../calendar-state.service';
@@ -9,7 +9,7 @@ describe('CalendarDayCardComponent', () => {
   let component: CalendarDayCardComponent;
   let fixture: ComponentFixture<CalendarDayCardComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [CalendarDayCardComponent],
       providers: [
@@ -39,7 +39,10 @@ describe('CalendarDayCardComponent', () => {
         destroy: vi.fn(),
       })),
     });
-  }));
+    // Zoneless: drain the async work the component scheduled during
+    // construction/first CD, which zone.js used to flush for us.
+    await fixture.whenStable();
+  });
 
   it('should create', () => {
     expect(component).toBeTruthy();

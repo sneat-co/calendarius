@@ -1,12 +1,12 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CalendarCardHeaderComponent } from './calendar-card-header.component';
 
 describe('CalendarCardHeaderComponent', () => {
   let component: CalendarCardHeaderComponent;
   let fixture: ComponentFixture<CalendarCardHeaderComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [CalendarCardHeaderComponent],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -17,7 +17,10 @@ describe('CalendarCardHeaderComponent', () => {
       .compileComponents();
     fixture = TestBed.createComponent(CalendarCardHeaderComponent);
     component = fixture.componentInstance;
-  }));
+    // Zoneless: drain the async work the component scheduled during
+    // construction/first CD, which zone.js used to flush for us.
+    await fixture.whenStable();
+  });
 
   it('should create', () => {
     expect(component).toBeTruthy();
