@@ -6,17 +6,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 func TestRecurringFacadeProjectsUpdatesAndExpands(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.NewDB()
+	db := sneatcoretesting.NewInMemoryTestDB()
 	facade := NewRecurringFacade(db)
 	dbo := &dbo4calendarius.HappeningDbo{}
 	dbo.Type = dbo4calendarius.HappeningTypeRecurring
