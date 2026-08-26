@@ -1,15 +1,17 @@
 module github.com/sneat-co/calendarius/backend
 
-go 1.27.0
+go 1.26.0
+
+toolchain go1.27.0
 
 require (
 	github.com/crediterra/money v0.3.5
-	github.com/dal-go/dalgo v0.74.0
+	github.com/dal-go/dalgo v0.74.1
 	github.com/dal-go/record v0.1.3
 	github.com/sneat-co/sneat-core-modules v0.65.13
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.3
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.3
-	github.com/sneat-co/sneat-go-core v0.66.6
+	github.com/sneat-co/sneat-go-core v0.66.7
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/decimal v0.1.2
 	github.com/strongo/delaying v0.2.3
