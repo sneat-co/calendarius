@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sneat-co/ext-calendarius/backend/calendariusmodels"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sharing/dbo4sharing"
 	"github.com/strongo/strongoapp/with"

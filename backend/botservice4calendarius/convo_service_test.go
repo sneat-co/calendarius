@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/sneat-co/ext-calendarius/backend/convo4calendarius"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/convo4calendarius"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 

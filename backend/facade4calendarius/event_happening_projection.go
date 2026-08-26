@@ -11,9 +11,9 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
-	"github.com/sneat-co/ext-calendarius/backend/calendariusmodels"
-	contract4calendarius "github.com/sneat-co/ext-calendarius/backend/facade4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 )
 
