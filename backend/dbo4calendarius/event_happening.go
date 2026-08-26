@@ -11,10 +11,33 @@ import (
 const (
 	// EventHappeningSingleSlotID and EventHappeningYearlySlotID reuse the
 	// existing Calendarius slot authority. They are storage conventions, not a
-	// second Event schedule or recurrence aggregate.
+	// second Event schedule or recurrence aggregate. EventHappeningYearlySlotID
+	// is the fixed storage key for the sole recurring slot regardless of its
+	// actual repeats cadence -- it predates the general repeats vocabulary
+	// below and is not renamed here to avoid an unrelated storage-format churn.
 	EventHappeningSingleSlotID = "once"
 	EventHappeningYearlySlotID = "yearly"
 )
+
+// eventHappeningRecurringRepeats is the TS-declared RepeatPeriod vocabulary
+// (sneat-libs libs/extensions/calendarius/contract/src/lib/dto/happening-types.ts,
+// published as @sneat/extension-calendarius-contract@0.27.1) minus the two
+// values "once" and "UNKNOWN" that its assertTypeAndRecurrence validator
+// rejects for a recurring Happening. Kept as an explicit literal set rather
+// than reused from KnownRepeatPeriods: this package's own RepeatPeriod
+// vocabulary (above, in slot_time.go) differs structurally from the TS
+// contract -- Go additionally defines RepeatPeriodDaily (not part of the
+// active TS union, which comments it out), while the TS union additionally
+// declares "fortnightly" and "UNKNOWN" (neither has a Go constant here).
+// This set implements the TS-declared vocabulary exactly, mirroring
+// calendariusmodels.EventHappeningRecurrence.Validate in the ext-calendarius
+// contract module.
+var eventHappeningRecurringRepeats = map[RepeatPeriod]bool{
+	RepeatPeriodWeekly:  true,
+	"fortnightly":       true,
+	RepeatPeriodMonthly: true,
+	RepeatPeriodYearly:  true,
+}
 
 // validateEventHappeningBase applies event-only progressive-planning rules.
 // All other Happening kinds continue through HappeningSlot.Validate and retain
@@ -134,8 +157,8 @@ func eventHappeningSpecAndRecurrence(
 		if slotID != EventHappeningYearlySlotID {
 			return spec, nil, fmt.Errorf("recurring Event Happening slot ID=%q, want %q", slotID, EventHappeningYearlySlotID)
 		}
-		if slot.Repeats != RepeatPeriodYearly {
-			return spec, nil, fmt.Errorf("recurring Event Happening slot repeats=%q, want %q", slot.Repeats, RepeatPeriodYearly)
+		if !eventHappeningRecurringRepeats[slot.Repeats] {
+			return spec, nil, fmt.Errorf("recurring Event Happening slot repeats=%q, want one of weekly, fortnightly, monthly, or yearly", slot.Repeats)
 		}
 		recurrence = &calendariusmodels.EventHappeningRecurrence{Repeats: slot.Repeats}
 	default:
