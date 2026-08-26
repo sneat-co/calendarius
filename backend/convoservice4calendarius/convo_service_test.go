@@ -9,9 +9,9 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
-	"github.com/sneat-co/ext-calendarius/backend/convo4calendarius"
-	"github.com/sneat-co/ext-contactus/backend/contract4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/convo4calendarius"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"

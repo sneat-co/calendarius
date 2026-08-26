@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/sneat-co/ext-calendarius/backend/convo4calendarius"
-	"github.com/sneat-co/ext-calendarius/backend/convo4calendariustest"
-	"github.com/sneat-co/ext-contactus/backend/contract4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/convo4calendarius"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/convo4calendariustest"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 )
 
 // contextBoundService binds a fixed, user-scoped context to every call,

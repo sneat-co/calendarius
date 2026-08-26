@@ -9,7 +9,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
-	"github.com/sneat-co/ext-contactus/backend/dal4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 )
 
 func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction, request *dto4calendarius.HappeningContactsRequest, params *dal4calendarius.HappeningWorkerParams) (contacts []record.Record, err error) {
