@@ -46,7 +46,6 @@ export function createBaseViteConfig(
         '@angular/router',
         '@angular/cdk',
         '@angular/material',
-        '@angular/fire',
         'rxjs',
       ],
       alias: [
@@ -110,7 +109,6 @@ export function createBaseViteConfig(
         deps: {
           inline: [
             '@ionic/angular',
-            '@angular/fire',
             /@angular\//,
             /@stencil\//,
             /tslib/,
