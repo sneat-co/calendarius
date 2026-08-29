@@ -2,9 +2,15 @@ import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 import { NavController } from '@ionic/angular';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Firestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
-import { SneatAuthStateService, SneatUserService } from '@sneat/auth-core';
+import {
+  AuthStatus,
+  SneatAuthStateService,
+  SneatUserService,
+} from '@sneat/auth-core';
 import { CONTACTUS_SPACE_SERVICE } from '@sneat/extension-contactus-contract';
 import {
   ErrorLogger,
@@ -16,7 +22,7 @@ import {
 import { SpaceNavService, SpaceService } from '@sneat/space-services';
 import { SpaceComponentBaseParams } from '@sneat/space-components';
 import { ClassName } from '@sneat/ui';
-import { NEVER, of } from 'rxjs';
+import { BehaviorSubject, NEVER, of } from 'rxjs';
 import { CalendarDayService } from '../../services/calendar-day.service';
 import { CalendariusSpaceService } from '../../services/calendarius-space.service';
 import { HappeningService } from '../../services/happening.service';
@@ -26,10 +32,31 @@ import { CalendarBriefComponent } from './calendar-brief.component';
 vi.mock('firebase/firestore');
 
 describe('CalendarBriefComponent', () => {
+  const templatePathFromLibraryRoot = resolve(
+    process.cwd(),
+    'src/lib/components/calendar/calendar-brief.component.html',
+  );
+  const templatePath = existsSync(templatePathFromLibraryRoot)
+    ? templatePathFromLibraryRoot
+    : resolve(
+        process.cwd(),
+        'libs/extensions/calendarius/ui/src/lib/components/calendar/calendar-brief.component.html',
+      );
+  const template = readFileSync(templatePath, 'utf8');
   let component: CalendarBriefComponent;
   let fixture: ComponentFixture<CalendarBriefComponent>;
+  let authStatus$: BehaviorSubject<AuthStatus>;
+  let watchCalendarDay: ReturnType<typeof vi.fn>;
+  let watchSingles: ReturnType<typeof vi.fn>;
+  let watchCalendariusSpace: ReturnType<typeof vi.fn>;
+  let watchContactusSpace: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
+    authStatus$ = new BehaviorSubject<AuthStatus>('authenticating');
+    watchCalendarDay = vi.fn(() => NEVER);
+    watchSingles = vi.fn(() => NEVER);
+    watchCalendariusSpace = vi.fn(() => NEVER);
+    watchContactusSpace = vi.fn(() => NEVER);
     await TestBed.configureTestingModule({
       imports: [CalendarBriefComponent],
       providers: [
@@ -73,7 +100,7 @@ describe('CalendarBriefComponent', () => {
           provide: SneatAuthStateService,
           useValue: {
             authState: of({ status: 'notAuthenticated' }),
-            authStatus: of('notAuthenticated'),
+            authStatus: authStatus$,
           },
         },
         { provide: NavController, useValue: {} },
@@ -82,19 +109,22 @@ describe('CalendarBriefComponent', () => {
           provide: SneatApiService,
           useValue: { post: vi.fn(() => of({})), get: vi.fn(() => of({})) },
         },
-        { provide: HappeningService, useValue: {} },
+        {
+          provide: HappeningService,
+          useValue: { watchSinglesOnSpecificDay: watchSingles },
+        },
         {
           provide: CalendarDayService,
-          useValue: { watchSpaceDay: vi.fn(() => NEVER) },
+          useValue: { watchSpaceDay: watchCalendarDay },
         },
         {
           provide: CalendariusSpaceService,
-          useValue: { watchSpaceModuleRecord: vi.fn(() => NEVER) },
+          useValue: { watchSpaceModuleRecord: watchCalendariusSpace },
         },
         {
           provide: CONTACTUS_SPACE_SERVICE,
           useValue: {
-            watchSpaceModuleRecord: vi.fn(() => of({ id: 'test', dbo: null })),
+            watchSpaceModuleRecord: watchContactusSpace,
           },
         },
         CalendarFilterService,
@@ -121,5 +151,44 @@ describe('CalendarBriefComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('distinguishes the card header from light section headers without Ionic bottom lines', () => {
+    expect(template.match(/color="header"/g)).toHaveLength(1);
+    expect(template.match(/color="light"/g)).toHaveLength(2);
+    expect(template.match(/sneat-card-header/g)).toHaveLength(1);
+    expect(template.match(/lines="none"/g)).toHaveLength(3);
+    expect(template).not.toContain('lines="full"');
+  });
+
+  it('does not start protected space watchers until auth and root-space access succeed', async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(watchCalendariusSpace).not.toHaveBeenCalled();
+    expect(watchCalendarDay).not.toHaveBeenCalled();
+    expect(watchSingles).not.toHaveBeenCalled();
+    expect(watchContactusSpace).not.toHaveBeenCalled();
+
+    authStatus$.next('authenticated');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(watchCalendariusSpace).not.toHaveBeenCalled();
+    expect(watchCalendarDay).not.toHaveBeenCalled();
+    expect(watchSingles).not.toHaveBeenCalled();
+    expect(watchContactusSpace).not.toHaveBeenCalled();
+
+    fixture.componentRef.setInput('$space', {
+      id: 'test-space',
+      dbo: { type: 'family', userIDs: ['test-user'] },
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(watchCalendariusSpace).toHaveBeenCalledWith('test-space');
+    expect(watchCalendarDay).toHaveBeenCalledTimes(2);
+    expect(watchSingles).toHaveBeenCalledTimes(2);
+    expect(watchContactusSpace).toHaveBeenCalledWith('test-space');
   });
 });

@@ -6,13 +6,18 @@ import {
   signal,
   computed,
 } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import {
+  AuthStatuses,
+  SneatAuthStateService,
+} from '@sneat/auth-core';
 import {
   CONTACTUS_SPACE_SERVICE,
   IContactusSpaceDboAndID,
 } from '@sneat/extension-contactus-contract';
 import { UiState } from '@sneat/dto';
 import { WithSpaceInput } from '@sneat/space-services';
-import { takeUntil, filter } from 'rxjs';
+import { distinctUntilChanged, of, switchMap } from 'rxjs';
 import { CalendarDayService } from '../../services/calendar-day.service';
 import { CalendariusSpaceService } from '../../services/calendarius-space.service';
 import { HappeningService } from '../../services/happening.service';
@@ -77,6 +82,21 @@ export abstract class CalendarBaseComponent
   protected readonly injector = inject(Injector);
 
   private readonly contactusSpaceService = inject(CONTACTUS_SPACE_SERVICE);
+  private readonly authStateService = inject(SneatAuthStateService);
+  protected readonly $authStatus = toSignal(
+    this.authStateService.authStatus,
+    { initialValue: AuthStatuses.authenticating },
+  );
+  // Keep the real calendar component mounted for first paint, but do not start
+  // its protected Firestore readers until authentication has completed and the
+  // root space record has loaded. That root record is what nested-space rules
+  // use to prove membership.
+  private readonly $authorizedSpaceID = computed(() => {
+    const space = this.$space();
+    return this.$authStatus() === AuthStatuses.authenticated && space.dbo
+      ? space.id
+      : undefined;
+  });
 
   protected constructor() {
     super();
@@ -86,29 +106,25 @@ export abstract class CalendarBaseComponent
 
     this.spaceDaysProvider = new CalendarDataProvider(
       this.injector,
-      this.$spaceID,
+      this.$authorizedSpaceID,
       this.errorLogger,
       happeningService,
       calendarDayService,
       calendariusSpaceService,
     );
-    this.spaceID$.subscribe({
-      next: (spaceID) => {
-        if (!spaceID) {
-          return;
-        }
-
-        this.contactusSpaceService
-          .watchSpaceModuleRecord(spaceID)
-          .pipe(
-            this.takeUntilDestroyed(),
-            takeUntil(this.spaceID$.pipe(filter((id) => id !== spaceID))),
-          )
-          .subscribe((contactusSpace) => {
-            this.$contactusSpace.set(contactusSpace);
-          });
-      },
-    });
+    toObservable(this.$authorizedSpaceID)
+      .pipe(
+        distinctUntilChanged(),
+        switchMap((spaceID) =>
+          spaceID
+            ? this.contactusSpaceService.watchSpaceModuleRecord(spaceID)
+            : of(undefined),
+        ),
+        this.takeUntilDestroyed(),
+      )
+      .subscribe((contactusSpace) => {
+        this.$contactusSpace.set(contactusSpace);
+      });
   }
 
   override ngOnDestroy(): void {

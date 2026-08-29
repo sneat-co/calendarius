@@ -76,27 +76,30 @@ export class CalendarSpace {
     // >,
     private readonly contactID?: string,
   ) {
-    this.calendariusSpaceService.watchSpaceModuleRecord(spaceID).subscribe({
-      next: (calendariusSpace) => {
-        const newRH = calendariusSpace.dbo?.recurringHappenings || {};
-        this.$recurrings.update((r) =>
-          Object.keys(newRH).length === 0 &&
-          Object.keys(r?.recurringHappenings || {}).length === 0
-            ? r || { spaceID, recurringHappenings: {} }
-            : {
-                spaceID,
-                recurringHappenings:
-                  calendariusSpace.dbo?.recurringHappenings || {},
-              },
-        );
-        if (calendariusSpace.dbo) {
-          this.setCalendariusSpace({
-            ...calendariusSpace,
-            space: { id: spaceID },
-          });
-        }
-      },
-    });
+    this.calendariusSpaceService
+      .watchSpaceModuleRecord(spaceID)
+      .pipe(takeUntil(this.destroyed))
+      .subscribe({
+        next: (calendariusSpace) => {
+          const newRH = calendariusSpace.dbo?.recurringHappenings || {};
+          this.$recurrings.update((r) =>
+            Object.keys(newRH).length === 0 &&
+            Object.keys(r?.recurringHappenings || {}).length === 0
+              ? r || { spaceID, recurringHappenings: {} }
+              : {
+                  spaceID,
+                  recurringHappenings:
+                    calendariusSpace.dbo?.recurringHappenings || {},
+                },
+          );
+          if (calendariusSpace.dbo) {
+            this.setCalendariusSpace({
+              ...calendariusSpace,
+              space: { id: spaceID },
+            });
+          }
+        },
+      });
   }
 
   public setCalendariusSpace(

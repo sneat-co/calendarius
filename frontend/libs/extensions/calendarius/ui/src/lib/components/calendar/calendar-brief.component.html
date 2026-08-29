@@ -1,10 +1,10 @@
 <ion-card>
   <ion-item
-    color="divider"
+    color="header"
     tappable="true"
     routerLink="./calendar"
-    lines="full"
-    class="sneat-tiny-end-padding"
+    lines="none"
+    class="sneat-card-header sneat-tiny-end-padding"
   >
     <ion-icon name="calendar-outline" slot="start" color="primary"></ion-icon>
     <ion-label style="font-weight: bold" color="primary">Calendar</ion-label>
@@ -15,7 +15,7 @@
     />
   </ion-item>
 
-  <ion-item color="light" lines="full" class="sneat-tiny-end-padding">
+  <ion-item color="light" lines="none" class="sneat-tiny-end-padding">
     <ion-label color="medium">
       <sneat-calendar-day-title [weekday]="$today()" />
     </ion-label>
@@ -30,7 +30,7 @@
     [$weekday]="$today()"
     [hideAddButtons]="true"
   />
-  <ion-item color="light" lines="full" class="sneat-tiny-end-padding">
+  <ion-item color="light" lines="none" class="sneat-tiny-end-padding">
     <ion-label color="medium">
       <sneat-calendar-day-title [weekday]="$tomorrow()" />
     </ion-label>
