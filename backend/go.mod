@@ -14,7 +14,7 @@ require (
 	github.com/sneat-co/sneat-go-core v0.66.7
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/decimal v0.1.2
-	github.com/strongo/delaying v0.2.3
+	github.com/strongo/delaying v0.2.5
 	github.com/strongo/logus v0.4.1
 	github.com/strongo/random v0.0.1
 	github.com/strongo/slice v0.3.6
