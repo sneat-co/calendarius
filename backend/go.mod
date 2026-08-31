@@ -17,8 +17,8 @@ require (
 	github.com/strongo/delaying v0.2.5
 	github.com/strongo/logus v0.4.3
 	github.com/strongo/random v0.0.1
-	github.com/strongo/slice v0.3.6
-	github.com/strongo/strongoapp v0.31.52
+	github.com/strongo/slice v0.3.9
+	github.com/strongo/strongoapp v0.31.56
 	github.com/strongo/validation v0.0.12
 	go.uber.org/mock v0.6.0
 )
