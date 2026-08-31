@@ -8,6 +8,8 @@ github.com/bits-and-blooms/bitset v1.24.6 h1:qcrftZUVBIwfs+m+nhoCBAPT+ZPZZjti8Sb
 github.com/bits-and-blooms/bitset v1.24.6/go.mod h1:7hO7Gc7Pp1vODcmWvKMRA9BNmbv6a/7QIWpPxHddWR8=
 github.com/crediterra/money v0.3.5 h1:H59COTzKEtRbl8Wlr2tNYWnBkoMOdOrEPVhGYez+VGU=
 github.com/crediterra/money v0.3.5/go.mod h1:0BT7dzPk4Wv+Wi8J6sxlFbCknYioLWVVQM4ciMJh6TI=
+github.com/crediterra/money v0.3.8 h1:K+enbgoKR4s//NyjEDwEouO4wzKMePjmmhOSSNew4UI=
+github.com/crediterra/money v0.3.8/go.mod h1:v1LjiUrGIVmK0L070iz4ghVDhqVGiyd9vNX0XJOLGak=
 github.com/dal-go/dalgo v0.74.1 h1:ec5dK6CK7Rf+3kOehjmLGsAwk3UHoSsV9k5ZtPXylgA=
 github.com/dal-go/dalgo v0.74.1/go.mod h1:O8cUbJZY4d44TJdZF169QZtQdwtIT6H3g70fCKrV7jM=
 github.com/dal-go/dalgo v0.74.2 h1:i80DdaEG617Ki93hTrT6WSpmP/Pb3Siosxkkrtymi78=
