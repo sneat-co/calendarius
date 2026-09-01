@@ -15,35 +15,47 @@
     />
   </ion-item>
 
-  <ion-item color="light" lines="none" class="sneat-tiny-end-padding">
-    <ion-label color="medium">
-      <sneat-calendar-day-title [weekday]="$today()" />
-    </ion-label>
-    <sneat-calendar-add-buttons
+  @if ($cardState() === 'loading') {
+    <ion-item data-testid="calendar-loading" lines="none">
+      <ion-spinner name="lines-small" color="medium" slot="start" />
+      <ion-label color="medium">Loading calendar...</ion-label>
+    </ion-item>
+  } @else if ($cardState() === 'signInRequired') {
+    <ion-item data-testid="calendar-sign-in-required" lines="none">
+      <ion-icon name="calendar-outline" color="medium" slot="start" />
+      <ion-label color="medium">Sign in to view calendar.</ion-label>
+    </ion-item>
+  } @else {
+    <ion-item color="light" lines="none" class="sneat-tiny-end-padding">
+      <ion-label color="medium">
+        <sneat-calendar-day-title [weekday]="$today()" />
+      </ion-label>
+      <sneat-calendar-add-buttons
+        [$space]="$space()"
+        [dateID]="$today()?.day?.dateID"
+        [weekdayID]="$today()?.id"
+      />
+    </ion-item>
+    <sneat-calendar-day
       [$space]="$space()"
-      [dateID]="$today()?.day?.dateID"
-      [weekdayID]="$today()?.id"
+      [$weekday]="$today()"
+      [hideAddButtons]="true"
     />
-  </ion-item>
-  <sneat-calendar-day
-    [$space]="$space()"
-    [$weekday]="$today()"
-    [hideAddButtons]="true"
-  />
-  <ion-item color="light" lines="none" class="sneat-tiny-end-padding">
-    <ion-label color="medium">
-      <sneat-calendar-day-title [weekday]="$tomorrow()" />
-    </ion-label>
-    <sneat-calendar-add-buttons
+    <ion-item color="light" lines="none" class="sneat-tiny-end-padding">
+      <ion-label color="medium">
+        <sneat-calendar-day-title [weekday]="$tomorrow()" />
+      </ion-label>
+      <sneat-calendar-add-buttons
+        [$space]="$space()"
+        [dateID]="$tomorrow()?.day?.dateID"
+        [weekdayID]="$tomorrow()?.id"
+      />
+    </ion-item>
+    <sneat-calendar-day
       [$space]="$space()"
-      [dateID]="$tomorrow()?.day?.dateID"
-      [weekdayID]="$tomorrow()?.id"
+      [$weekday]="$tomorrow()"
+      [hideAddButtons]="true"
+      [hideLastBorder]="true"
     />
-  </ion-item>
-  <sneat-calendar-day
-    [$space]="$space()"
-    [$weekday]="$tomorrow()"
-    [hideAddButtons]="true"
-    [hideLastBorder]="true"
-  />
+  }
 </ion-card>

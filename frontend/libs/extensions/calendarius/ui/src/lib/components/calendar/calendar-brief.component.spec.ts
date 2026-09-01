@@ -157,7 +157,7 @@ describe('CalendarBriefComponent', () => {
     expect(template.match(/color="header"/g)).toHaveLength(1);
     expect(template.match(/color="light"/g)).toHaveLength(2);
     expect(template.match(/sneat-card-header/g)).toHaveLength(1);
-    expect(template.match(/lines="none"/g)).toHaveLength(3);
+    expect(template.match(/lines="none"/g)).toHaveLength(5);
     expect(template).not.toContain('lines="full"');
   });
 
@@ -190,5 +190,41 @@ describe('CalendarBriefComponent', () => {
     expect(watchCalendarDay).toHaveBeenCalledTimes(2);
     expect(watchSingles).toHaveBeenCalledTimes(2);
     expect(watchContactusSpace).toHaveBeenCalledWith('test-space');
+  });
+
+  it('exposes a terminal signed-out state instead of leaving day readers loading', async () => {
+    const cardState = () =>
+      (
+        component as unknown as {
+          $cardState: () => 'loading' | 'signInRequired' | 'ready';
+        }
+      ).$cardState();
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(cardState()).toBe('loading');
+
+    authStatus$.next('notAuthenticated');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(cardState()).toBe('signInRequired');
+
+    authStatus$.next('authenticated');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(cardState()).toBe('loading');
+
+    fixture.componentRef.setInput('$space', {
+      id: 'test-space',
+      dbo: { type: 'family', userIDs: ['test-user'] },
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(cardState()).toBe('ready');
+  });
+
+  it('renders explicit loading and sign-in states before the day sections', () => {
+    expect(template).toContain('Loading calendar...');
+    expect(template).toContain('Sign in to view calendar.');
   });
 });

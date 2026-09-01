@@ -1,6 +1,18 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { IonCard, IonIcon, IonItem, IonLabel } from '@ionic/angular';
+import {
+  IonCard,
+  IonIcon,
+  IonItem,
+  IonLabel,
+  IonSpinner,
+} from '@ionic/angular';
+import { AuthStatuses } from '@sneat/auth-core';
 import { ClassName } from '@sneat/ui';
 import { CalendarDayServiceModule } from '../../services/calendar-day.service';
 import { HappeningServiceModule } from '../../services/happening.service';
@@ -26,6 +38,7 @@ import { Weekday } from './weekday';
     IonItem,
     IonIcon,
     IonLabel,
+    IonSpinner,
   ],
   providers: [
     CalendarFilterService,
@@ -38,6 +51,17 @@ import { Weekday } from './weekday';
 export class CalendarBriefComponent extends CalendarBaseComponent {
   protected readonly $today = signal<Weekday | undefined>(undefined);
   protected readonly $tomorrow = signal<Weekday | undefined>(undefined);
+  protected readonly $cardState = computed<
+    'loading' | 'signInRequired' | 'ready'
+  >(() => {
+    if (this.$authStatus() === AuthStatuses.notAuthenticated) {
+      return 'signInRequired';
+    }
+    return this.$authStatus() === AuthStatuses.authenticated &&
+      this.$space().dbo
+      ? 'ready'
+      : 'loading';
+  });
 
   public constructor() {
     super();
