@@ -69,7 +69,13 @@ func RunHappeningSpaceWorker(
 				return fmt.Errorf("failed to update happening record: %w", err)
 			}
 		}
+		// The brief is refreshed FROM the happening record, so it may only be
+		// written when that record actually exists. On a brief-only path the
+		// happening data is a near-empty shell (its type comes from the request,
+		// nothing else), and writing it would replace a real brief -- title,
+		// slots, prices, participants and all -- with that shell.
 		if len(params.SpaceModuleUpdates) == 0 &&
+			params.Happening.Record.Exists() &&
 			params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring &&
 			(len(params.HappeningUpdates) > 0 || params.Happening.Record.HasChanged()) &&
 			params.SpaceModuleEntry.Data != nil /* Special case when for example we cancel happening on a specific date */ {

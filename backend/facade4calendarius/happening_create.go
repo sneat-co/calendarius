@@ -125,7 +125,7 @@ func createHappeningTx(
 			WithRelated:   happeningDbo.WithRelated,
 		}
 		params.SpaceModuleEntry.Data.RecurringHappenings[happeningID] = calendarHappeningBrief
-		params.SpaceModuleUpdates = append(params.SpaceUpdates,
+		params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
 			update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, happeningID}, calendarHappeningBrief))
 	}
 	return
