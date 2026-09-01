@@ -83,9 +83,13 @@ func RunHappeningSpaceWorker(
 			}
 			recurringHappening.HappeningBase = params.Happening.Data.HappeningBase
 			recurringHappening.WithRelated = params.Happening.Data.WithRelated
+			// Write the WHOLE brief. A field-path update replaces the stored value
+			// at recurringHappenings.{happeningID}, so writing just HappeningBase
+			// here silently drops `related` — losing every participant of the
+			// happening from the brief that consumers read for member rollups.
 			moduleSpaceParams.SpaceModuleUpdates = append(moduleSpaceParams.SpaceModuleUpdates,
 				update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, request.HappeningID},
-					params.Happening.Data.HappeningBase))
+					recurringHappening))
 			moduleSpaceParams.SpaceModuleEntry.Record.MarkAsChanged()
 		}
 		return nil
