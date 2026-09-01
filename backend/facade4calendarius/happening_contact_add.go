@@ -64,7 +64,10 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 		} else {
 			contactRef = facade4contactus.NewContactFullRef(contactShortRef.SpaceID, contactShortRef.ID)
 		}
-		if updates, err = dbo4linkage.AddRelationshipAndID(
+		// APPEND: assigning here would keep only the last contact's updates, so
+		// adding several participants at once silently linked just one of them.
+		var contactUpdates []update.Update
+		if contactUpdates, err = dbo4linkage.AddRelationshipAndID(
 			params.Started,
 			params.UserID(),
 			params.Space.ID,
@@ -79,6 +82,7 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 		); err != nil {
 			return err
 		}
+		updates = append(updates, contactUpdates...)
 	}
 	if len(updates) > 0 {
 		params.HappeningUpdates = append(params.HappeningUpdates, updates...)
@@ -121,7 +125,10 @@ func addContactsToHappeningBriefInSpaceDbo(
 			contactRef = facade4contactus.NewContactFullRef(contactShortRef.SpaceID, contactShortRef.ID)
 		}
 
-		updates, err = happeningBriefPointer.ProcessRelatedCommand(
+		// APPEND, and check the error: the previous code both overwrote the
+		// accumulated updates and discarded every error but the last one's.
+		var contactUpdates []update.Update
+		contactUpdates, err = happeningBriefPointer.ProcessRelatedCommand(
 			now,
 			userID,
 			dbo4linkage.RelationshipItemRolesCommand{
@@ -130,6 +137,10 @@ func addContactsToHappeningBriefInSpaceDbo(
 					RolesOfItem: []string{"participant"},
 				},
 			})
+		if err != nil {
+			return nil, fmt.Errorf("failed to add participant %s to happening brief: %w", contactRef.ID(), err)
+		}
+		updates = append(updates, contactUpdates...)
 	}
 
 	hFieldPath := []string{dbo4calendarius.RecurringHappeningsField, happening.ID}

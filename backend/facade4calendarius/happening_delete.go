@@ -30,7 +30,7 @@ func deleteHappeningTx(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, 
 		}
 		if happeningBrief := params.SpaceModuleEntry.Data.GetRecurringHappeningBrief(request.HappeningID); happeningBrief != nil {
 			delete(params.SpaceModuleEntry.Data.RecurringHappenings, request.HappeningID)
-			params.SpaceModuleUpdates = append(params.SpaceUpdates,
+			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
 				update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, request.HappeningID}, update.DeleteField))
 			params.SpaceModuleEntry.Record.MarkAsChanged()
 		}
