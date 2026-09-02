@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/facade4contactus"
 )
@@ -33,10 +34,18 @@ import (
 // facade4linkage.ValidateCallerSuppliedItemRef.
 func validateCallerSuppliedContactSpaces(request dto4calendarius.HappeningContactsRequest) error {
 	for i, contactRef := range request.Contacts {
-		if contactRef.SpaceID == "" || contactRef.SpaceID == request.SpaceID {
-			continue // same-space: the normal shape
+		// EVERY ref goes through the shared rule -- no short-circuit on an empty
+		// SpaceID. That skip was B'-GAP-2: the forged space can ride in the ID
+		// field instead ({ID: "victim@otherschool", SpaceID: ""}), which took the
+		// "same-space" branch and was never checked. The shared guard parses the
+		// suffix out of the ItemID, so building the ref the way the caller's
+		// input resolves is enough to catch both spellings.
+		var ref dbo4linkage.ItemRef
+		if contactRef.SpaceID == "" {
+			ref = facade4contactus.NewContactRefSameSpace(contactRef.ID)
+		} else {
+			ref = facade4contactus.NewContactFullRef(contactRef.SpaceID, contactRef.ID)
 		}
-		ref := facade4contactus.NewContactFullRef(contactRef.SpaceID, contactRef.ID)
 		if err := facade4linkage.ValidateCallerSuppliedItemRef(request.SpaceID, ref); err != nil {
 			return fmt.Errorf("contacts[%d]: %w", i, err)
 		}

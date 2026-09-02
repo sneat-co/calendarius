@@ -12,6 +12,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
 	dal4spaceus2 "github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/slice"
@@ -32,6 +33,19 @@ func CreateHappening(
 	fillOnceSlotEnds(request)
 	if err = request.Validate(); err != nil {
 		return
+	}
+	// B'-GAP-1: request.Happening.WithRelated is copied VERBATIM into the new
+	// record below, so create_happening is a third way to plant a cross-space
+	// related ref -- the participant add/remove paths were gated, this was not.
+	// WithRelated.Validate checks shape, never authority, so the forged map
+	// passes it. Same provenance rule as the other two paths: a CALLER may not
+	// name a foreign Space, while the storage layer stays open for a future
+	// server-side link flow.
+	if request.Happening != nil {
+		if err = facade4linkage.ValidateCallerSuppliedRelatedRefs(
+			request.SpaceID, request.Happening.Related); err != nil {
+			return
+		}
 	}
 	happeningDto := &dbo4calendarius.HappeningDbo{
 		HappeningBase: request.Happening.HappeningBase,
