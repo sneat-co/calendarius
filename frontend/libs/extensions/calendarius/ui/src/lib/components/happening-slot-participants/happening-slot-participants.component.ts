@@ -103,6 +103,9 @@ export class HappeningSlotParticipantsComponent extends SneatBaseComponent {
           // );
           this.$spaceContacts.set(contacts.map((c) => ({ ...c, space })));
         },
+        error: this.errorLogger.logErrorHandler(
+          `Failed to watch contact briefs for spaceID=${spaceID}`,
+        ),
       });
   }
 }

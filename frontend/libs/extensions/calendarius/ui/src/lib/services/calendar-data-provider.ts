@@ -112,7 +112,11 @@ export class CalendarDataProvider {
       return this.primarySpace;
     }
     this.primarySpace = newSpaceID
-      ? new CalendarSpace(newSpaceID, this.calendariusSpaceService)
+      ? new CalendarSpace(
+          newSpaceID,
+          this.calendariusSpaceService,
+          this.errorLogger,
+        )
       : undefined;
     return this.primarySpace;
   });
