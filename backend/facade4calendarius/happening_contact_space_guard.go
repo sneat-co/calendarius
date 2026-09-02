@@ -2,11 +2,13 @@ package facade4calendarius
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/facade4contactus"
+	"github.com/strongo/validation"
 )
 
 // validateCallerSuppliedContactSpaces refuses a participant reference naming a
@@ -42,6 +44,21 @@ func validateCallerSuppliedContactSpaces(request dto4calendarius.HappeningContac
 		// input resolves is enough to catch both spellings.
 		var ref dbo4linkage.ItemRef
 		if contactRef.SpaceID == "" {
+			// R5.2a: refuse a "@"-suffixed bare ID BEFORE calling
+			// NewContactRefSameSpace. That constructor's underlying
+			// coretypes.NewItemRefSameSpace panics on any "@" in its argument, so
+			// letting a smuggled "victim@otherschool" reach it would 500 one stack
+			// frame earlier than the original bug this guard exists to close --
+			// the exact failure mode this fix is supposed to prevent, not just
+			// relocate. dbo4linkage.ShortSpaceModuleItemRef.Validate already
+			// refuses this shape at the DTO layer, so in the normal request flow
+			// this branch never fires -- but this guard must not depend on that
+			// upstream check to stay non-panicking on its own.
+			if strings.Contains(contactRef.ID, dbo4linkage.SpaceItemIDSeparator) {
+				return validation.NewErrBadRequestFieldValue(fmt.Sprintf("contacts[%d]", i),
+					fmt.Sprintf("must be a bare record id without a %q space suffix"+
+						" (put the space in the spaceID field): %q", dbo4linkage.SpaceItemIDSeparator, contactRef.ID))
+			}
 			ref = facade4contactus.NewContactRefSameSpace(contactRef.ID)
 		} else {
 			ref = facade4contactus.NewContactFullRef(contactRef.SpaceID, contactRef.ID)
