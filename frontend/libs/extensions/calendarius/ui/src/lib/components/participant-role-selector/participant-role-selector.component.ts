@@ -12,6 +12,7 @@ import {
   defaultHappeningParticipantRole,
   HappeningParticipantRole,
   happeningParticipantRoles,
+  isKnownHappeningParticipantRole,
 } from '../../contract-preview/happening-tags-roles';
 import { happeningParticipantRoleTitle } from '../../happening-roles';
 
@@ -58,8 +59,13 @@ export class ParticipantRoleSelectorComponent {
   protected onRoleChange(event: Event): void {
     const value = (event as CustomEvent<{ value?: string | null }>).detail
       ?.value;
-    if (value) {
-      this.roleChange.emit(value as HappeningParticipantRole);
+    // ion-select fires ionChange with a null value while it is being reset, and
+    // forwarding that would clear the role behind the user's back. The guard
+    // (rather than a bare cast) is free here and keeps the claim honest: this
+    // component emits only values the server will accept, whatever the DOM
+    // hands it.
+    if (value && isKnownHappeningParticipantRole(value)) {
+      this.roleChange.emit(value);
     }
   }
 }

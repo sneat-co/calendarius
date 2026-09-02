@@ -55,7 +55,7 @@ import {
 } from '../../contract-preview/happening-tags-roles';
 import { happeningNamedRoles } from '../../happening-roles';
 import { HappeningRoleBadgesComponent } from '../happening-role-badges/happening-role-badges.component';
-import { ParticipantRoleSelectorComponent } from './participant-role-selector.component';
+import { ParticipantRoleSelectorComponent } from '../participant-role-selector/participant-role-selector.component';
 
 function capitalizeFirstChar(str: string): string {
   if (!str) {
@@ -130,14 +130,36 @@ export class HappeningParticipantsComponent extends WithSpaceInput {
     super();
   }
 
+  /**
+   * MB-4: the checkbox path honours the role selector, exactly as the "Add"
+   * modal path does.
+   *
+   * It did not, and that made the selector a FALSE AFFORDANCE sitting above two
+   * lists it did not affect. The founder's own use case -- "add the teacher
+   * contact with the teacher role" -- is the one an admin is most likely to do
+   * by ticking the box next to the teacher's name: they set "Add as: Teacher",
+   * ticked, and got a participant, with nothing on screen to tell them (the
+   * badge row that would have shown it renders only when somebody HOLDS a named
+   * role, so it stayed empty precisely because the role was lost).
+   *
+   * REMOVAL is deliberately role-agnostic and sends no role: unchecking unlinks
+   * the contact, it does not un-name one of their roles. Sending the selector's
+   * current value on a remove would read as "remove their teacher role" and do
+   * something else entirely.
+   */
   protected onCheckChanged(args: ICheckChangedArgs): void {
+    const role = args.checked
+      ? this.$roleForNewContacts()
+      : defaultHappeningParticipantRole;
     this.analytics.logEvent(
       `happening/participants/${args.checked ? 'checked' : 'unchecked'}`,
+      args.checked ? { role } : undefined,
     );
     const happening = this.$happening();
 
     if (!happening.id) {
-      this.addRemoveRelated([args]);
+      this.addRemoveRelated([args], role);
+      this.resetRoleAfterAdd(args.checked);
       args.resolve();
       return;
     }
@@ -145,18 +167,39 @@ export class HappeningParticipantsComponent extends WithSpaceInput {
     const request: IHappeningContactRequest = {
       spaceID: this.$spaceID(),
       happeningID: happening?.id,
-      contact: { id: args.id },
+      // The default is an ABSENT key, never the literal "participant", so a
+      // space that never touches the selector sends the byte-identical body it
+      // sent before roles existed.
+      contact: {
+        id: args.id,
+        ...(args.checked && role !== defaultHappeningParticipantRole
+          ? { role }
+          : {}),
+      },
     };
     const apiCall = args.checked
       ? this.happeningService.addParticipant
       : this.happeningService.removeParticipant;
     apiCall(request).subscribe({
       next: () => {
-        this.addRemoveRelated([args]);
+        this.addRemoveRelated([args], role);
+        this.resetRoleAfterAdd(args.checked);
         args.resolve();
       },
       error: args.reject,
     });
+  }
+
+  /**
+   * Both add paths reset the selector to `participant` once a contact lands, so
+   * a school that adds one teacher and then three students does not silently
+   * make all four teachers. Only on ADD: an uncheck never touched the role, so
+   * it must not clear a selection the user made for their next add.
+   */
+  private resetRoleAfterAdd(checked: boolean): void {
+    if (checked) {
+      this.$roleForNewContacts.set(defaultHappeningParticipantRole);
+    }
   }
 
   private readonly emitHappeningChange = (happening: IHappeningContext) =>
@@ -319,9 +362,7 @@ export class HappeningParticipantsComponent extends WithSpaceInput {
                       reject,
                     }));
                   this.addRemoveRelated(args, role);
-                  // Reset, so a school that adds one teacher and then three
-                  // students does not silently make all four teachers.
-                  this.$roleForNewContacts.set(defaultHappeningParticipantRole);
+                  this.resetRoleAfterAdd(true);
                   resolve();
                 },
               });

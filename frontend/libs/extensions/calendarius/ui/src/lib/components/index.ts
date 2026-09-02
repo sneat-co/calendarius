@@ -13,7 +13,7 @@ export * from './happening-form/happening-form.component';
 export * from './happening-component-base-params';
 export * from './happening-tags/happening-tags.component';
 export * from './happening-role-badges/happening-role-badges.component';
-export * from './happening-participants/participant-role-selector.component';
+export * from './participant-role-selector/participant-role-selector.component';
 // export * from './schedule-core';
 // export * from './schedule-slots';
 // export * from './weekday-functions';
