@@ -25,11 +25,25 @@ func CreateHappening(
 ) (
 	response dto4calendarius.CreateHappeningResponse, err error,
 ) {
-	request.Happening.Title = strings.TrimSpace(request.Happening.Title)
+	// R5.6: this used to deref request.Happening unconditionally, before
+	// request.Validate() below nil-checks it -- so a body with no "happening"
+	// key (or an explicit "happening": null) reached a nil-pointer field write
+	// here and panicked, an authenticated remote 500. The nil-check restores the
+	// original pre-validation trim (so a legitimate whitespace-padded title is
+	// still silently trimmed before ValidateTitle sees it, exactly as before)
+	// while letting a genuinely missing happening fall through to Validate()'s
+	// existing 400 three lines below instead of panicking here. Fourth instance
+	// of this class in the programme (validate-before-deref) -- validate first,
+	// or nil-check, always; no unguarded field access ahead of
+	// request.Validate().
+	if request.Happening != nil {
+		request.Happening.Title = strings.TrimSpace(request.Happening.Title)
+	}
 	// Derive the end time of any one-time slot from its duration (default 60m)
 	// when the caller supplied only a start time — so callers that only know
 	// "when it starts" need not invent an end time. Runs before validation,
-	// which requires an end time for "once" slots.
+	// which requires an end time for "once" slots. fillOnceSlotEnds also
+	// nil-checks request.Happening internally.
 	fillOnceSlotEnds(request)
 	if err = request.Validate(); err != nil {
 		return
