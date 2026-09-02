@@ -32,6 +32,12 @@ func AddParticipantsToHappening(ctx facade.ContextWithUser, request dto4calendar
 }
 
 func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, request dto4calendarius.HappeningContactsRequest) error {
+	// B': before ANY record is fetched -- getHappeningContactRecords reads each
+	// contact from the caller-supplied spaceID, so gating after it would leave a
+	// cross-space existence oracle open.
+	if err := validateCallerSuppliedContactSpaces(request); err != nil {
+		return err
+	}
 	_, err := getHappeningContactRecords(ctx, tx, &request, params)
 	if err != nil {
 		return err
