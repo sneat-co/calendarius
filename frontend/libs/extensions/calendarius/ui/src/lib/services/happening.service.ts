@@ -11,12 +11,10 @@ import {
 } from 'firebase/firestore';
 import { map, Observable, tap, throwError } from 'rxjs';
 import { ModuleSpaceItemService } from '@sneat/space-services';
-// TODO: import from '@sneat/extension-calendarius-contract' once the pin moves
-//  to >= 0.28.0 — see lib/contract-preview/happening-tags-roles.ts.
 import {
   IHappeningContactRef,
   normalizeHappeningTags,
-} from '../contract-preview/happening-tags-roles';
+} from '@sneat/extension-calendarius-contract';
 
 export interface ICreateHappeningRequest {
   readonly spaceID: string;
@@ -62,7 +60,7 @@ export interface ISpaceModuleDocShortRef {
 /**
  * The two request types below carry `IHappeningContactRef` — a contact plus the
  * optional role it holds on the happening. It is declared once, in the contract
- * (mirrored for now in `lib/contract-preview`), rather than a third time here.
+ * published by the contract, rather than a third time here.
  * It is structurally a superset of `ISpaceModuleDocShortRef`, so every existing
  * caller passing `{id}` still type-checks, and `role` omitted means
  * `participant` — the backend resolves it, so a caller that never sets one

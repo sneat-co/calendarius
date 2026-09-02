@@ -391,9 +391,7 @@ export class HappeningFormComponent
     // Tags go on the create payload ABSENT rather than as `[]` when nothing was
     // typed: "no tags" must have exactly one representation, and an empty array
     // on every create would put an empty field on every happening in the fleet.
-    // The cast is only needed until `tags` lands on `IHappeningBase` with
-    // contracts#24 — see lib/contract-preview/happening-tags-roles.ts.
-    return tags.length ? ({ ...dto, tags } as IHappeningDbo) : dto;
+    return tags.length ? { ...dto, tags } : dto;
   }
 
   protected submit(): void {

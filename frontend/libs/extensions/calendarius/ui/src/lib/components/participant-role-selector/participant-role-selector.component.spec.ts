@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { describe, beforeEach, it, expect } from 'vitest';
 import { ClassName } from '@sneat/ui';
 import { ParticipantRoleSelectorComponent } from './participant-role-selector.component';
-import { happeningParticipantRoles } from '../../contract-preview/happening-tags-roles';
+import { happeningParticipantRoles } from '@sneat/extension-calendarius-contract';
 
 describe('ParticipantRoleSelectorComponent', () => {
   let component: ParticipantRoleSelectorComponent;

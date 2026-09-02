@@ -46,13 +46,11 @@ import {
   IHappeningContactRequest,
   IHappeningContactsRequest,
 } from '../../services/happening.service';
-// TODO: import from '@sneat/extension-calendarius-contract' once the pin moves
-//  to >= 0.28.0 — see lib/contract-preview/happening-tags-roles.ts.
 import {
   defaultHappeningParticipantRole,
   HappeningParticipantRole,
   happeningParticipantRoles,
-} from '../../contract-preview/happening-tags-roles';
+} from '@sneat/extension-calendarius-contract';
 import { happeningNamedRoles } from '../../happening-roles';
 import { HappeningRoleBadgesComponent } from '../happening-role-badges/happening-role-badges.component';
 import { ParticipantRoleSelectorComponent } from '../participant-role-selector/participant-role-selector.component';

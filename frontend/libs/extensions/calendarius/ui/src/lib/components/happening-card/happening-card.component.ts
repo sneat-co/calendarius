@@ -22,9 +22,7 @@ import { zipMapBriefsWithIDs } from '@sneat/space-models';
 import { HappeningRoleBadgesComponent } from '../happening-role-badges/happening-role-badges.component';
 import { HappeningTagsComponent } from '../happening-tags/happening-tags.component';
 import { happeningNamedRoles, happeningTags } from '../../happening-roles';
-// TODO: import from '@sneat/extension-calendarius-contract' once the pin moves
-//  to >= 0.28.0 — see lib/contract-preview/happening-tags-roles.ts.
-import { happeningParticipantRoles } from '../../contract-preview/happening-tags-roles';
+import { happeningParticipantRoles } from '@sneat/extension-calendarius-contract';
 
 @Component({
   styleUrls: ['happening-card.component.scss'],
