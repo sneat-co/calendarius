@@ -1,0 +1,50 @@
+@if ($tags().length) {
+  <div class="ion-padding-horizontal ion-padding-bottom">
+    @for (tag of $tags(); track tag) {
+      <ion-chip [outline]="true" [disabled]="$disabled()">
+        <ion-label>{{ tag }}</ion-label>
+        @if (!$readonly()) {
+          <ion-icon
+            name="close-circle"
+            [attr.aria-label]="'Remove tag ' + tag"
+            (click)="removeTag(tag)"
+          />
+        }
+      </ion-chip>
+    }
+  </div>
+}
+@if (!$readonly()) {
+  <ion-item [lines]="$error() ? 'none' : 'full'">
+    <ion-input
+      placeholder="Add a tag, e.g. guitar"
+      aria-label="Add a tag"
+      type="text"
+      [value]="$draft()"
+      [disabled]="$disabled() || $isFull()"
+      (ionInput)="onDraftInput($event)"
+      (keyup.enter)="addTag()"
+    />
+    <ion-button
+      slot="end"
+      fill="clear"
+      color="primary"
+      [disabled]="$disabled() || $isFull() || !$draft().trim()"
+      (click)="addTag()"
+    >
+      <ion-icon name="add" slot="start" />
+      <ion-label>Add</ion-label>
+    </ion-button>
+  </ion-item>
+  @if ($error()) {
+    <ion-item lines="full">
+      <ion-note color="danger">{{ $error() }}</ion-note>
+    </ion-item>
+  } @else if ($isFull()) {
+    <ion-item lines="full">
+      <ion-note color="medium">
+        Maximum of {{ maxCount }} tags reached. Remove one to add another.
+      </ion-note>
+    </ion-item>
+  }
+}

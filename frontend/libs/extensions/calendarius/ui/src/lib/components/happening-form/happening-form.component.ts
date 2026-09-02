@@ -49,6 +49,8 @@ import { HappeningParticipantsComponent } from '../happening-participants/happen
 import { HappeningSlotFormComponent } from '../happening-slot-form/happening-slot-form.component';
 import { HappeningSlotsComponent } from '../happening-slots/happening-slots.component';
 import { HappeningPricesComponent } from './happening-prices/happening-prices.component';
+import { HappeningTagsComponent } from '../happening-tags/happening-tags.component';
+import { happeningTags, withHappeningTags } from '../../happening-roles';
 import {
   HappeningService,
   HappeningServiceModule,
@@ -62,6 +64,7 @@ import { WithSpaceInput } from '@sneat/space-services';
     HappeningServiceModule,
     HappeningParticipantsComponent,
     HappeningPricesComponent,
+    HappeningTagsComponent,
     HappeningSlotFormComponent,
     HappeningSlotsComponent,
     IonSegment,
@@ -132,6 +135,63 @@ export class HappeningFormComponent
     '',
     Validators.required,
   );
+
+  /**
+   * Tags typed BEFORE the happening exists. In create mode there is nothing to
+   * PATCH, so they are held here and folded into the `create_happening` payload
+   * by `makeHappeningDto`; in edit mode this is unused and the stored tags are
+   * the source of truth.
+   */
+  private readonly $draftTags = signal<readonly string[]>([]);
+
+  protected readonly $tags = computed<readonly string[]>(() =>
+    this.$mode() === 'create'
+      ? this.$draftTags()
+      : happeningTags(this.$happening()),
+  );
+
+  protected readonly $isSavingTags = signal(false);
+
+  protected onTagsChange(tags: readonly string[]): void {
+    if (this.$mode() === 'create') {
+      this.$draftTags.set(tags);
+      return;
+    }
+    const happening = this.$happening();
+    const title = happening.dbo?.title || happening.brief?.title;
+    if (!happening.id || !title) {
+      // update_happening_texts requires a title and would answer 400. Refuse
+      // locally rather than firing a request that cannot succeed and leaving
+      // the chips showing a change that was never stored.
+      this.errorLogger.logError(
+        new Error('cannot save tags before the happening has a title'),
+      );
+      return;
+    }
+    const previous = this.$tags();
+    this.$isSavingTags.set(true);
+    this.happeningService
+      .updateHappeningTags({
+        spaceID: this.$space().id,
+        happeningID: happening.id,
+        title,
+        tags,
+      })
+      .pipe(takeUntil(this.destroyed$))
+      .subscribe({
+        next: () => {
+          this.$isSavingTags.set(false);
+          this.onHappeningChanged(withHappeningTags(happening, tags));
+        },
+        error: (err) => {
+          this.$isSavingTags.set(false);
+          // Put the chips back: a tag that looks added but was rejected is
+          // worse than one that visibly failed to stick.
+          this.onHappeningChanged(withHappeningTags(happening, previous));
+          this.errorLogger.logError(err, 'Failed to save happening tags');
+        },
+      });
+  }
 
   // protected onTitleChange(event: Event): void {
   // 	console.log('onTitleChange()', event);
@@ -306,6 +366,7 @@ export class HappeningFormComponent
       throw new Error('!this.happening.brief');
     }
     const activityFormValue = this.happeningForm.value;
+    const tags = this.$draftTags();
     const dto: IHappeningDbo = {
       ...happening.dbo,
       ...happening.brief,
@@ -330,7 +391,12 @@ export class HappeningFormComponent
     // 		throw new Error('unknown happening type: ' + dto.type);
     // }
 
-    return dto;
+    // Tags go on the create payload ABSENT rather than as `[]` when nothing was
+    // typed: "no tags" must have exactly one representation, and an empty array
+    // on every create would put an empty field on every happening in the fleet.
+    // The cast is only needed until `tags` lands on `IHappeningBase` with
+    // contracts#24 — see lib/contract-preview/happening-tags-roles.ts.
+    return tags.length ? ({ ...dto, tags } as IHappeningDbo) : dto;
   }
 
   protected submit(): void {

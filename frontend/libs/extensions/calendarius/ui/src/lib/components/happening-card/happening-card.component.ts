@@ -18,6 +18,13 @@ import { HappeningBaseComponent } from '../happening-base.component';
 import { IHappeningContactRequest } from '../../services/happening.service';
 import { HappeningSlotsComponent } from '../happening-slots/happening-slots.component';
 import { ContactsAsBadgesComponent } from '@sneat/extension-contactus-ui';
+import { zipMapBriefsWithIDs } from '@sneat/space-models';
+import { HappeningRoleBadgesComponent } from '../happening-role-badges/happening-role-badges.component';
+import { HappeningTagsComponent } from '../happening-tags/happening-tags.component';
+import { happeningNamedRoles, happeningTags } from '../../happening-roles';
+// TODO: import from '@sneat/extension-calendarius-contract' once the pin moves
+//  to >= 0.28.0 — see lib/contract-preview/happening-tags-roles.ts.
+import { happeningParticipantRoles } from '../../contract-preview/happening-tags-roles';
 
 @Component({
   styleUrls: ['happening-card.component.scss'],
@@ -36,6 +43,8 @@ import { ContactsAsBadgesComponent } from '@sneat/extension-contactus-ui';
     IonButton,
     IonIcon,
     HappeningSlotsComponent,
+    HappeningRoleBadgesComponent,
+    HappeningTagsComponent,
     ContactsAsBadgesComponent,
     LongMonthNamePipe,
     SelectedContactsPipe,
@@ -60,6 +69,26 @@ export class HappeningCardComponent extends HappeningBaseComponent {
 
   protected readonly $hasRelatedContacts = computed<boolean>(
     () => !!this.$relatedContactIDs()?.length,
+  );
+
+  protected readonly $tags = computed(() => happeningTags(this.$happening()));
+
+  /**
+   * The card shows a role badge ONLY when somebody holds a role other than
+   * `participant`. A calendar of ordinary happenings therefore looks exactly as
+   * it did before roles existed, and the badge is a signal rather than
+   * furniture.
+   */
+  protected readonly $namedRoles = computed(() =>
+    happeningNamedRoles(this.$happening(), happeningParticipantRoles),
+  );
+
+  protected readonly $hasNamedRoles = computed<boolean>(
+    () => this.$namedRoles().length > 0,
+  );
+
+  protected readonly $contactsWithBriefs = computed(() =>
+    zipMapBriefsWithIDs(this.$contactusSpace()?.dbo?.contacts),
   );
 
   public constructor() {

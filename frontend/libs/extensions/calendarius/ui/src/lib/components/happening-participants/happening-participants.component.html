@@ -13,6 +13,23 @@
       </ion-button>
     </ion-buttons>
   </ion-item>
+  <ion-item lines="full" class="sneat-tiny-end-padding">
+    <sneat-participant-role-selector
+      [$role]="$roleForNewContacts()"
+      [$disabled]="$isAddingContact()"
+      (roleChange)="onRoleForNewContactsChange($event)"
+    />
+  </ion-item>
+  @if ($namedRoles().length) {
+    <ion-item lines="full">
+      <ion-label>
+        <sneat-happening-role-badges
+          [$happening]="$happening()"
+          [$contacts]="$contacts()"
+        />
+      </ion-label>
+    </ion-item>
+  }
   @if ($showMembersList()) {
     <ion-item color="light" lines="full">
       <ion-label>{{ $membersTabLabel() }}</ion-label>

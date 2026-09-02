@@ -1,0 +1,5 @@
+@for (item of $rolesWithNames(); track item.role) {
+  <ion-badge color="tertiary" class="ion-margin-end"
+    >{{ item.title }}: {{ item.names }}</ion-badge
+  >
+}

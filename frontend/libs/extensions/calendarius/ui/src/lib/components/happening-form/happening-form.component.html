@@ -134,6 +134,17 @@
         />
 
         <ion-card>
+          <ion-item lines="full" class="sneat-tiny-end-padding">
+            <ion-label color="medium">Tags</ion-label>
+          </ion-item>
+          <sneat-happening-tags
+            [$tags]="$tags()"
+            [$disabled]="$isSavingTags()"
+            (tagsChange)="onTagsChange($event)"
+          />
+        </ion-card>
+
+        <ion-card>
           @if (!formIsValid()) {
             <ion-item>
               <ion-label color="danger">

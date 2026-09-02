@@ -15,6 +15,7 @@ import {
 import { SpaceNavService, SpaceService } from '@sneat/space-services';
 import { SpaceComponentBaseParams } from '@sneat/space-components';
 import { ContactsSelectorService } from '@sneat/extension-contactus-ui';
+import { CONTACTUS_SPACE_SERVICE } from '@sneat/extension-contactus-contract';
 import { ClassName } from '@sneat/ui';
 import { of } from 'rxjs';
 import { HappeningService } from '../../services/happening.service';
@@ -35,6 +36,12 @@ describe('HappeningParticipantsComponent', () => {
       imports: [HappeningParticipantsComponent],
       providers: [
         { provide: ClassName, useValue: 'HappeningParticipantsComponent' },
+        {
+          // The panel watches the contactus space itself so a role badge can
+          // name the teacher instead of printing their contact ID.
+          provide: CONTACTUS_SPACE_SERVICE,
+          useValue: { watchSpaceModuleRecord: () => of(undefined) },
+        },
         {
           provide: ErrorLogger,
           useValue: { logError, logErrorHandler: () => vi.fn() },
