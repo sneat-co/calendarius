@@ -22,7 +22,14 @@ describe('HappeningTitleModalComponent', () => {
           provide: ErrorLogger,
           useValue: { logError: vi.fn(), logErrorHandler: () => vi.fn() },
         },
-        { provide: ModalController, useValue: { dismiss: vi.fn() } },
+        {
+          provide: ModalController,
+          // dismiss must return a PROMISE: SneatBaseModalComponent.dismissModal
+          // chains .catch() onto it, so a bare vi.fn() returning undefined
+          // throws an uncaught TypeError after a successful submit. All tests
+          // still "passed" while vitest failed the run on the unhandled error.
+          useValue: { dismiss: vi.fn(() => Promise.resolve(true)) },
+        },
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     })
