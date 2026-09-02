@@ -82,6 +82,20 @@ jobs:
       # Measured repository baseline; keep this explicit floor non-decreasing.
       min_test_coverage_percent: 10
 
+  # REQ peer-range-no-exact-pins: no published libs/**/package.json may
+  # declare a bare exact @sneat/* peer/dependency. @nx/angular:package
+  # (ng-packagr) copies peerDependencies verbatim into the built dist
+  # package.json, so scanning source here is equivalent to scanning the
+  # built artifact. An exact pin forces pnpm to install a second copy
+  # whenever a consumer's installed version drifts — the root cause of the
+  # fleet's Angular NG0201 duplicate-DI-token errors. No install needed:
+  # pure JSON parsing of tracked files.
+  peer-range-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: node frontend/tools/peer-range-guard/check.mjs
+
   frontend:
     needs: architecture
     uses: sneat-co/cicd/.github/workflows/nx-ci.yml@main
