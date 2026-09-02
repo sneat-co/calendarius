@@ -43,9 +43,18 @@ func (v *CalendarHappeningBrief) Validate() error {
 // forgets a field silently ERASES that field on the next rewrite, and nothing
 // fails — the data is simply gone. Adding a field to CalendarHappeningBrief is
 // now one edit here instead of five edits nobody can be relied upon to make.
+//
+// A nil dbo yields an EMPTY brief rather than a nil pointer. Returning nil was
+// worse than useless: no caller checked it and two dereferenced it immediately
+// (delays4calendarius wrote *brief, happening_contact_add called a method on
+// it), so the "guard" converted a nil input into a panic one frame further from
+// its cause. A nil dbo is a programming error -- every call site passes
+// HappeningEntry.Data, which NewHappeningEntry always allocates -- and the
+// right answer to an unreachable programming error, in a week that shipped four
+// validate-before-deref panic fixes, is not a fifth panic.
 func NewCalendarHappeningBriefFromDbo(dbo *HappeningDbo) *CalendarHappeningBrief {
 	if dbo == nil {
-		return nil
+		return &CalendarHappeningBrief{}
 	}
 	return &CalendarHappeningBrief{
 		HappeningBase: dbo.HappeningBase,
