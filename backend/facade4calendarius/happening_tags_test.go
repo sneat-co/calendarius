@@ -170,7 +170,7 @@ func TestUpdateHappeningTagsAfterCreate(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  happeningID,
 		},
-		Title: "Thursday guitar",
+		Title: strPtr("Thursday guitar"),
 		Tags:  &newTags,
 	}); err != nil {
 		t.Fatalf("UpdateHappeningTexts: %v", err)
@@ -201,8 +201,8 @@ func TestUpdateHappeningWithoutTagsKeepsThem(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  happeningID,
 		},
-		Title:   "Thursday guitar renamed",
-		Summary: "now with a summary",
+		Title:   strPtr("Thursday guitar renamed"),
+		Summary: strPtr("now with a summary"),
 		// Tags deliberately nil -- an old client's request.
 	}); err != nil {
 		t.Fatalf("UpdateHappeningTexts: %v", err)
@@ -229,7 +229,7 @@ func TestUpdateHappeningWithEmptyTagsClearsThem(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  happeningID,
 		},
-		Title: "Thursday guitar",
+		Title: strPtr("Thursday guitar"),
 		Tags:  &empty,
 	}); err != nil {
 		t.Fatalf("UpdateHappeningTexts: %v", err)
@@ -258,7 +258,7 @@ func TestUpdateHappeningRejectsBadTags(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  happeningID,
 		},
-		Title: "Thursday guitar",
+		Title: strPtr("Thursday guitar"),
 		Tags:  &bad,
 	})
 	if err == nil {
@@ -305,7 +305,12 @@ func TestRecurringBriefKeepsTagsWhenParticipantsChange(t *testing.T) {
 		t.Errorf("adding a participant wiped the record's tags: %v", got)
 	}
 
-	if err := RemoveParticipantsFromHappening(ctxWithUser, request); err != nil {
+	if err := RemoveParticipantsFromHappening(ctxWithUser, dto4calendarius.RemoveHappeningContactsRequest{
+		HappeningRequest: request.HappeningRequest,
+		Contacts: []dbo4linkage.ShortSpaceModuleItemRef{
+			{ID: "teachercontact"},
+		},
+	}); err != nil {
 		t.Fatalf("RemoveParticipantsFromHappening: %v", err)
 	}
 	if brief := readRecurringBriefByID(t, ctx, db, happeningID); !slices.Equal(brief.Tags, []string{"guitar"}) {
@@ -328,7 +333,7 @@ func TestUpdateHappeningTextsKeepsTagsOnTheBrief(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  happeningID,
 		},
-		Title: "Thursday guitar renamed",
+		Title: strPtr("Thursday guitar renamed"),
 	}); err != nil {
 		t.Fatalf("UpdateHappeningTexts: %v", err)
 	}

@@ -34,23 +34,26 @@ func updateHappeningTextsTxWorker(
 	if err = params.GetRecords(ctx, tx); err != nil {
 		return err
 	}
-	if request.Title != params.Happening.Data.Title {
-		params.Happening.Data.Title = request.Title
+	// nil means "this request does not mention the field", which is what a
+	// tag-only save sends for all three. Only a request that NAMES a text field
+	// may change it -- see the pointer rationale on the DTO.
+	if request.Title != nil && *request.Title != params.Happening.Data.Title {
+		params.Happening.Data.Title = *request.Title
 		params.Happening.Record.MarkAsChanged()
 		params.HappeningUpdates = append(params.HappeningUpdates,
-			update.ByFieldName("title", request.Title))
+			update.ByFieldName("title", *request.Title))
 	}
-	if request.Summary != params.Happening.Data.Summary {
-		params.Happening.Data.Summary = request.Summary
+	if request.Summary != nil && *request.Summary != params.Happening.Data.Summary {
+		params.Happening.Data.Summary = *request.Summary
 		params.Happening.Record.MarkAsChanged()
 		params.HappeningUpdates = append(params.HappeningUpdates,
-			update.ByFieldName("summary", request.Summary))
+			update.ByFieldName("summary", *request.Summary))
 	}
-	if request.Description != params.Happening.Data.Description {
-		params.Happening.Data.Description = request.Description
+	if request.Description != nil && *request.Description != params.Happening.Data.Description {
+		params.Happening.Data.Description = *request.Description
 		params.Happening.Record.MarkAsChanged()
 		params.HappeningUpdates = append(params.HappeningUpdates,
-			update.ByFieldName("description", request.Description))
+			update.ByFieldName("description", *request.Description))
 	}
 	// request.Tags == nil means "this request does not mention tags", which is
 	// what every already-deployed client sends. Only a request that names the
@@ -79,6 +82,12 @@ func updateHappeningTextsTxWorker(
 			// One shared projection -- see NewCalendarHappeningBriefFromDbo.
 			brief = dbo4calendarius.NewCalendarHappeningBriefFromDbo(params.Happening.Data)
 			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, request.HappeningID}, brief))
+			// SF-3: without this, dal4spaceus refuses the update it was just
+			// handed -- "space module record should be marked as changed before
+			// applying updates" -- and the whole call 500s. This PR found and
+			// fixed the identical omission in delays4calendarius, quoting that
+			// exact error string, and left this one three lines above it.
+			params.SpaceModuleEntry.Record.MarkAsChanged()
 		} else {
 			if brief.Title != params.Happening.Data.Title {
 				brief.Title = params.Happening.Data.Title
