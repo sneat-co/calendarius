@@ -32,6 +32,11 @@ func RemoveParticipantsFromHappening(ctx facade.ContextWithUser, request dto4cal
 }
 
 func removeParticipantsFromHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, request dto4calendarius.HappeningContactsRequest) error {
+	// B': see the add path. Gate caller-supplied foreign spaces before the
+	// normalisation below and before any record is fetched.
+	if err := validateCallerSuppliedContactSpaces(request); err != nil {
+		return err
+	}
 	for i := range request.Contacts {
 		// Contacts splice is holding non-pointer structs so we need to use index
 		if request.Contacts[i].SpaceID == "" {
