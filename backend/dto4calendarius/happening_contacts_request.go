@@ -56,9 +56,71 @@ func (v HappeningContactRef) Validate() error {
 	return nil
 }
 
+// HappeningContactsRequest is the ADD-participants request: every ref may name
+// the role the contact will hold on the happening.
 type HappeningContactsRequest struct {
 	HappeningRequest
 	Contacts []HappeningContactRef `json:"contacts"`
+}
+
+// RemoveHappeningContactsRequest is the REMOVE-participants request, and it is a
+// separate type from HappeningContactsRequest for one honest reason: removal is
+// role-agnostic.
+//
+// Both routes used to share HappeningContactsRequest, so `remove_participants`
+// VALIDATED a `role` (an unknown one was a 400) and then discarded it:
+// RemoveRelatedAndID unlinks the whole related item. Probed: add c1 as
+// `teacher`, add c1 again as `organizer`, remove naming `role: "teacher"` — and
+// the contact is gone entirely, both roles with them. A caller reading the
+// compatibility table would believe they had un-named one role.
+//
+// Of the two honest answers — implement per-role removal, or stop advertising a
+// field the route cannot honour — this is the second, and it is the simpler
+// one. Per-role removal is a genuinely different operation ("stop being the
+// teacher of this lesson, stay a participant"), it has no caller and no screen
+// today, and inventing it here would ship an untested second write path through
+// the linkage engine to satisfy a table entry. When a product needs it, it
+// wants its own route with its own name, not an optional key that silently
+// changes what `remove_participants` means.
+//
+// Wire effect: none for any real caller. The UI's uncheck path sends
+// {"id":"c1"}, and a body that did carry a stray `role` key is now ignored by
+// the decoder instead of validated and then ignored by the facade — the same
+// outcome, minus the promise.
+type RemoveHappeningContactsRequest struct {
+	HappeningRequest
+	Contacts []dbo4linkage.ShortSpaceModuleItemRef `json:"contacts"`
+}
+
+func (v RemoveHappeningContactsRequest) Validate() error {
+	if err := v.HappeningRequest.Validate(); err != nil {
+		return err
+	}
+	// A 400, not a 500 — see the note on HappeningContactsRequest.Validate.
+	if len(v.Contacts) == 0 {
+		return validation.NewErrBadRequestFieldValue("contacts", "must not be empty")
+	}
+	for i, contact := range v.Contacts {
+		if err := contact.Validate(); err != nil {
+			return validation.NewErrBadRequestFieldValue(fmt.Sprintf("contacts[%d]", i), err.Error())
+		}
+	}
+	return nil
+}
+
+// AsHappeningContactsRequest adapts a remove request to the shape the shared
+// guards take (validateCallerSuppliedContactSpaces, getHappeningContactRecords).
+//
+// Adapting rather than duplicating is deliberate: those guards are where
+// B'-GAP-1/GAP-2 were closed, and a remove path with its OWN copy of the
+// cross-space check is a copy that can drift out of date silently. The refs
+// arrive with no role, which is exactly what the remove path means.
+func (v RemoveHappeningContactsRequest) AsHappeningContactsRequest() HappeningContactsRequest {
+	contacts := make([]HappeningContactRef, len(v.Contacts))
+	for i, ref := range v.Contacts {
+		contacts[i] = HappeningContactRef{ShortSpaceModuleItemRef: ref}
+	}
+	return HappeningContactsRequest{HappeningRequest: v.HappeningRequest, Contacts: contacts}
 }
 
 func (v HappeningContactsRequest) Validate() error {

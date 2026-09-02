@@ -73,13 +73,13 @@ func TestRemoveParticipantsRefusesForeignSpaceContactRef(t *testing.T) {
 	seedContacts(t, ctx, db, "contact1")
 
 	ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
-	request := dto4calendarius.HappeningContactsRequest{
+	request := dto4calendarius.RemoveHappeningContactsRequest{
 		HappeningRequest: dto4calendarius.HappeningRequest{
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  pricesTestHappeningID,
 		},
-		Contacts: []dto4calendarius.HappeningContactRef{
-			{ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "victimcontact", SpaceID: coretypes.SpaceID("otherschool")}},
+		Contacts: []dbo4linkage.ShortSpaceModuleItemRef{
+			{ID: "victimcontact", SpaceID: coretypes.SpaceID("otherschool")},
 		},
 	}
 

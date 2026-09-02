@@ -17,7 +17,10 @@ import (
 	"github.com/strongo/validation"
 )
 
-func RemoveParticipantsFromHappening(ctx facade.ContextWithUser, request dto4calendarius.HappeningContactsRequest) (err error) {
+// RemoveParticipantsFromHappening unlinks contacts from a happening. Removal is
+// deliberately role-agnostic and the request carries no role -- see
+// dto4calendarius.RemoveHappeningContactsRequest for why it is its own type.
+func RemoveParticipantsFromHappening(ctx facade.ContextWithUser, request dto4calendarius.RemoveHappeningContactsRequest) (err error) {
 	if err = request.Validate(); err != nil {
 		return
 	}
@@ -31,7 +34,10 @@ func RemoveParticipantsFromHappening(ctx facade.ContextWithUser, request dto4cal
 	return nil
 }
 
-func removeParticipantsFromHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, request dto4calendarius.HappeningContactsRequest) error {
+func removeParticipantsFromHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, removeRequest dto4calendarius.RemoveHappeningContactsRequest) error {
+	// Adapted once, here, so the cross-space guards below are the SAME code the
+	// add path runs rather than a second copy that can drift.
+	request := removeRequest.AsHappeningContactsRequest()
 	// B': see the add path. Gate caller-supplied foreign spaces before the
 	// normalisation below and before any record is fetched.
 	if err := validateCallerSuppliedContactSpaces(request); err != nil {

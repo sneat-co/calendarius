@@ -52,6 +52,16 @@ func briefParticipantRolesOf(t *testing.T, ctx context.Context, db dal.DB, conta
 	return roles
 }
 
+func removeParticipantsRequest(contacts ...dbo4linkage.ShortSpaceModuleItemRef) dto4calendarius.RemoveHappeningContactsRequest {
+	return dto4calendarius.RemoveHappeningContactsRequest{
+		HappeningRequest: dto4calendarius.HappeningRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
+			HappeningID:  pricesTestHappeningID,
+		},
+		Contacts: contacts,
+	}
+}
+
 func addParticipantsRequest(contacts ...dto4calendarius.HappeningContactRef) dto4calendarius.HappeningContactsRequest {
 	return dto4calendarius.HappeningContactsRequest{
 		HappeningRequest: dto4calendarius.HappeningRequest{
@@ -194,10 +204,11 @@ func TestRemoveParticipantIsRoleAgnostic(t *testing.T) {
 		t.Fatalf("AddParticipantsToHappening: %v", err)
 	}
 
-	// Remove WITHOUT naming the role, the way every client does.
-	removeRequest := addParticipantsRequest(dto4calendarius.HappeningContactRef{
-		ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "teachercontact"},
-	})
+	// Remove names no role AT ALL: RemoveHappeningContactsRequest has no such
+	// field, because removal unlinks the contact rather than un-naming one of
+	// their roles. SF-1 -- the route used to validate a role and discard it.
+	removeRequest := removeParticipantsRequest(
+		dbo4linkage.ShortSpaceModuleItemRef{ID: "teachercontact"})
 	if err := RemoveParticipantsFromHappening(ctxWithUser, removeRequest); err != nil {
 		t.Fatalf("RemoveParticipantsFromHappening: %v", err)
 	}
