@@ -12,6 +12,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
@@ -328,6 +329,17 @@ func TestSharedWorkerBriefRebuildKeepsTags(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SetHappeningPrices: %v", err)
 	}
+
+	// The same path, re-driven through the worker with the update list captured,
+	// so this regression also pins the field-path PREFIX rule: worker.go's
+	// whole-entry write must never travel beside a leaf under it. See
+	// brief_field_path_prefix_test.go -- the memory DB would NOT catch that, so
+	// SetHappeningPrices completing above is not evidence on its own.
+	assertNoFieldPathPrefixCollisions(t, "SetHappeningPrices via the shared worker",
+		runHappeningWorkerCapturingUpdates(t, ctxWithUser, happeningID,
+			func(params *dal4calendarius.HappeningWorkerParams) {
+				params.Happening.Record.MarkAsChanged()
+			}))
 
 	brief := readRecurringBriefByID(t, ctx, db, happeningID)
 	if !slices.Equal(brief.Tags, []string{"guitar"}) {
