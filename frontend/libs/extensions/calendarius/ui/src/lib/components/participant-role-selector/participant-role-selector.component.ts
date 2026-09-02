@@ -6,14 +6,12 @@ import {
 } from '@angular/core';
 import { IonSelect, IonSelectOption } from '@ionic/angular';
 import { ClassName } from '@sneat/ui';
-// TODO: import from '@sneat/extension-calendarius-contract' once the pin moves
-//  to >= 0.28.0 — see lib/contract-preview/happening-tags-roles.ts.
 import {
   defaultHappeningParticipantRole,
   HappeningParticipantRole,
   happeningParticipantRoles,
   isKnownHappeningParticipantRole,
-} from '../../contract-preview/happening-tags-roles';
+} from '@sneat/extension-calendarius-contract';
 import { happeningParticipantRoleTitle } from '../../happening-roles';
 
 /**

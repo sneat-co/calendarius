@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { describe, beforeEach, it, expect } from 'vitest';
 import { ClassName } from '@sneat/ui';
 import { HappeningTagsComponent } from './happening-tags.component';
-import { happeningTagLimits } from '../../contract-preview/happening-tags-roles';
+import { happeningTagLimits } from '@sneat/extension-calendarius-contract';
 
 describe('HappeningTagsComponent', () => {
   let component: HappeningTagsComponent;

@@ -8,12 +8,10 @@ import { IonBadge } from '@ionic/angular';
 import { IContactWithBrief } from '@sneat/extension-contactus-contract';
 import { IHappeningContext } from '@sneat/extension-calendarius-contract';
 import { ClassName } from '@sneat/ui';
-// TODO: import from '@sneat/extension-calendarius-contract' once the pin moves
-//  to >= 0.28.0 — see lib/contract-preview/happening-tags-roles.ts.
 import {
   HappeningParticipantRole,
   happeningParticipantRoles,
-} from '../../contract-preview/happening-tags-roles';
+} from '@sneat/extension-calendarius-contract';
 import {
   happeningContactIDsWithRole,
   happeningNamedRoles,

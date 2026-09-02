@@ -4,13 +4,13 @@ import {
   defaultHappeningParticipantRole,
   HappeningParticipantRole,
   isKnownHappeningParticipantRole,
-} from './contract-preview/happening-tags-roles';
+} from '@sneat/extension-calendarius-contract';
 
 /**
  * Reads roles and tags back OFF a happening.
  *
  * This is calendarius-UI logic and it OUTLIVES the contract release: unlike
- * `./contract-preview/happening-tags-roles.ts`, nothing here is a copy of the
+ * the published contract, nothing here is a copy of the
  * contract, so the swap to the published package leaves this file untouched
  * apart from where its imports point.
  *
@@ -118,16 +118,6 @@ export function happeningParticipantRoleTitle(
 }
 
 /**
- * `tags` is declared on `IHappeningBase` by sneat-ext-contracts#24, which is
- * not released yet — see `./contract-preview/happening-tags-roles.ts`. Until
- * the pin moves to >= 0.28.0 the field has to be read through this shape.
- * DELETE the cast, not the function, when it does.
- */
-interface IWithTags {
-  readonly tags?: readonly string[];
-}
-
-/**
  * The happening's tags, preferring the dbo over the brief. Always an array, so
  * a template can ask for `.length` without a null dance; a happening with no
  * tags yields an empty one and must therefore render no tag row at all.
@@ -135,8 +125,9 @@ interface IWithTags {
 export function happeningTags(
   happening: IHappeningContext | undefined,
 ): readonly string[] {
-  const source = (happening?.dbo || happening?.brief) as IWithTags | undefined;
-  return source?.tags || [];
+  // No cast: `tags` is declared on IHappeningBase as of
+  // @sneat/extension-calendarius-contract 0.27.4.
+  return (happening?.dbo || happening?.brief)?.tags || [];
 }
 
 /**
@@ -151,15 +142,9 @@ export function withHappeningTags(
   happening: IHappeningContext,
   tags: readonly string[],
 ): IHappeningContext {
-  // The two casts are the same temporary one as in `happeningTags` above:
-  // `tags` is not on IHappeningBase until contracts#24 publishes.
   return {
     ...happening,
-    brief: happening.brief
-      ? ({ ...happening.brief, tags } as typeof happening.brief)
-      : happening.brief,
-    dbo: happening.dbo
-      ? ({ ...happening.dbo, tags } as typeof happening.dbo)
-      : happening.dbo,
+    brief: happening.brief ? { ...happening.brief, tags } : happening.brief,
+    dbo: happening.dbo ? { ...happening.dbo, tags } : happening.dbo,
   };
 }

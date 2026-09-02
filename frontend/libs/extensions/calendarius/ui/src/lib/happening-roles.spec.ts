@@ -8,7 +8,7 @@ import {
   happeningTags,
   withHappeningTags,
 } from './happening-roles';
-import { happeningParticipantRoles } from './contract-preview/happening-tags-roles';
+import { happeningParticipantRoles } from '@sneat/extension-calendarius-contract';
 
 const created = { created: { by: 'u1', at: '2026-09-02T00:00:00Z' } };
 
