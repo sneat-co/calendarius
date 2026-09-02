@@ -19,10 +19,20 @@ jobs:
       build-command: pnpm exec nx run-many -t build --projects=ext-calendarius-runtime,ext-calendarius-ui
       publish-command: |-
         pkgs="extensions/calendarius/runtime extensions/calendarius/ui"
+        status=0
         if [ "${{ inputs.dry_run }}" = "true" ]; then
           echo "DRY RUN - no packages will be published"
-          for p in $pkgs; do npm publish "dist/libs/$p" --access public --dry-run; done
+          for p in $pkgs; do
+            version="$(jq -r .version "dist/libs/$p/package.json")"
+            echo "Publishing (dry run): $p@$version"
+            npm publish "dist/libs/$p" --access public --dry-run || status=$?
+          done
         else
-          for p in $pkgs; do npm publish "dist/libs/$p" --access public; done
+          for p in $pkgs; do
+            version="$(jq -r .version "dist/libs/$p/package.json")"
+            echo "Publishing: $p@$version"
+            npm publish "dist/libs/$p" --access public || status=$?
+          done
         fi
+        exit $status
     secrets: inherit
