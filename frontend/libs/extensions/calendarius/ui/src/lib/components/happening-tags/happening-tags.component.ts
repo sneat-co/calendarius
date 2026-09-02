@@ -43,6 +43,10 @@ import {
  * inputs, so it can move to `@sneat/components` the moment a second module
  * wants tags.
  */
+// Instance counter for the aria-describedby id below. Module-scoped rather than
+// random so the ids are stable and readable in a DOM dump.
+let nextTagsComponentID = 0;
+
 @Component({
   imports: [IonChip, IonIcon, IonInput, IonItem, IonLabel, IonNote, IonButton],
   providers: [{ provide: ClassName, useValue: 'HappeningTagsComponent' }],
@@ -66,6 +70,20 @@ export class HappeningTagsComponent {
   protected readonly $error = signal<string | undefined>(undefined);
 
   protected readonly maxCount = happeningTagLimits.maxCount;
+
+  /**
+   * A stable id for the note under the input, so `aria-describedby` can point at
+   * it. Unique per instance because a happening page renders this component
+   * more than once (the form's editor and the card's read-only view), and two
+   * elements sharing an id make `aria-describedby` resolve to whichever the
+   * browser saw first.
+   */
+  protected readonly noteId = `happening-tags-note-${nextTagsComponentID++}`;
+
+  /** null when there is no note, so the attribute is omitted rather than dangling. */
+  protected readonly $noteId = computed(() =>
+    this.$error() || this.$isFull() ? this.noteId : null,
+  );
 
   protected readonly $isFull = computed(
     () => this.$tags().length >= happeningTagLimits.maxCount,

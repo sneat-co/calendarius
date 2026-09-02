@@ -4,11 +4,22 @@
       <ion-chip [outline]="true" [disabled]="$disabled()">
         <ion-label>{{ tag }}</ion-label>
         @if (!$readonly()) {
-          <ion-icon
-            name="close-circle"
+          <!--
+            An ion-button, not a bare ion-icon with an aria-label. ion-icon is
+            not focusable and has no role, so aria-label on it announces nothing
+            and reaches no keyboard: a screen-reader or keyboard user could ADD
+            a tag (the Add button and keyup.enter both work) and then had no way
+            at all to REMOVE one. This is Ionic's own removable-chip pattern.
+          -->
+          <ion-button
+            fill="clear"
+            size="small"
             [attr.aria-label]="'Remove tag ' + tag"
+            [disabled]="$disabled()"
             (click)="removeTag(tag)"
-          />
+          >
+            <ion-icon name="close-circle" slot="icon-only" aria-hidden="true" />
+          </ion-button>
         }
       </ion-chip>
     }
@@ -17,11 +28,14 @@
 @if (!$readonly()) {
   <ion-item [lines]="$error() ? 'none' : 'full'">
     <ion-input
+      #tagInput
       placeholder="Add a tag, e.g. guitar"
       aria-label="Add a tag"
       type="text"
       [value]="$draft()"
       [disabled]="$disabled() || $isFull()"
+      [attr.aria-invalid]="$error() ? 'true' : null"
+      [attr.aria-describedby]="$noteId()"
       (ionInput)="onDraftInput($event)"
       (keyup.enter)="addTag()"
     />
@@ -37,12 +51,23 @@
     </ion-button>
   </ion-item>
   @if ($error()) {
+    <!--
+      role="alert" so a rejected tag is ANNOUNCED. Without it the input silently
+      refused and the only feedback was red text a screen-reader never reached.
+      aria-describedby on the input above points here, so the reason is read
+      with the field rather than lost somewhere after it.
+    -->
     <ion-item lines="full">
-      <ion-note color="danger">{{ $error() }}</ion-note>
+      <ion-note [id]="noteId" color="danger" role="alert">{{ $error() }}</ion-note>
     </ion-item>
   } @else if ($isFull()) {
+    <!--
+      Announced too: the input is [disabled] at this point, which removes it
+      from the tab order, and a control that vanishes from the tab order without
+      explanation is exactly the kind of thing that makes a form unusable.
+    -->
     <ion-item lines="full">
-      <ion-note color="medium">
+      <ion-note [id]="noteId" color="medium" role="status">
         Maximum of {{ maxCount }} tags reached. Remove one to add another.
       </ion-note>
     </ion-item>
