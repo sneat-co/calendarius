@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import { IErrorLogger } from '@sneat/core';
 import { hasRelated } from '@sneat/dto';
 import { CalendariusSpaceService } from '../services/calendarius-space.service';
 import { ICalendariusSpaceDbo, IHappeningBrief, IHappeningDbo, ICalendariusSpaceContext, ISlotUIContext, RecurringSlots } from '@sneat/extension-calendarius-contract';
@@ -70,6 +71,7 @@ export class CalendarSpace {
   constructor(
     public readonly spaceID: string,
     private readonly calendariusSpaceService: CalendariusSpaceService,
+    private readonly errorLogger: IErrorLogger,
     // private readonly recurringsSpaceItemService: ModuleSpaceItemService<
     // 	IHappeningBrief,
     // 	IHappeningDbo
@@ -99,6 +101,9 @@ export class CalendarSpace {
             });
           }
         },
+        error: this.errorLogger.logErrorHandler(
+          `Failed to watch calendarius space record with ID=${spaceID}`,
+        ),
       });
   }
 

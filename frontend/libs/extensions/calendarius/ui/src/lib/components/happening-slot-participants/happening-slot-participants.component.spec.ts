@@ -3,28 +3,29 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CONTACTUS_SPACE_SERVICE } from '@sneat/extension-contactus-contract';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
+import { throwError } from 'rxjs';
 import { HappeningSlotParticipantsComponent } from './happening-slot-participants.component';
 
 describe('HappeningSlotParticipantsComponent', () => {
   let component: HappeningSlotParticipantsComponent;
   let fixture: ComponentFixture<HappeningSlotParticipantsComponent>;
 
-  beforeEach(async () => {
+  const createComponent = async (
+    watchContactBriefs: () => unknown,
+    logErrorHandler: () => (e: unknown) => void = () => vi.fn(),
+  ) => {
+    TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [HappeningSlotParticipantsComponent],
       providers: [
         { provide: ClassName, useValue: 'HappeningSlotParticipantsComponent' },
         {
           provide: ErrorLogger,
-          useValue: { logError: vi.fn(), logErrorHandler: () => vi.fn() },
+          useValue: { logError: vi.fn(), logErrorHandler },
         },
         {
           provide: CONTACTUS_SPACE_SERVICE,
-          useValue: {
-            watchContactBriefs: vi.fn(() => ({
-              pipe: () => ({ subscribe: vi.fn() }),
-            })),
-          },
+          useValue: { watchContactBriefs },
         },
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -44,9 +45,24 @@ describe('HappeningSlotParticipantsComponent', () => {
     // Zoneless: drain the async work the component scheduled during
     // construction/first CD, which zone.js used to flush for us.
     await fixture.whenStable();
+  };
+
+  beforeEach(async () => {
+    await createComponent(() => ({
+      pipe: () => ({ subscribe: vi.fn() }),
+    }));
   });
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('should log an error when watchContactBriefs fails', async () => {
+    const logErrorHandler = vi.fn();
+    await createComponent(
+      () => throwError(() => new Error('boom')),
+      () => logErrorHandler,
+    );
+    expect(logErrorHandler).toHaveBeenCalled();
   });
 });

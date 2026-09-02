@@ -78,6 +78,9 @@ export abstract class HappeningBasePage extends CalendarBasePage {
             }
           }
         },
+        error: this.errorLogger.logErrorHandler(
+          `Failed to watch calendarius space record with ID=${this.space.id}`,
+        ),
       });
   }
 
