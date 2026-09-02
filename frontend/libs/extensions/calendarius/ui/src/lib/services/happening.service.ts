@@ -29,7 +29,19 @@ export interface IHappeningRequest extends ISpaceRequest {
 }
 
 export interface IUpdateHappeningTextsRequest extends IHappeningRequest {
-  readonly title: string;
+  /**
+   * OMIT to leave the stored title exactly as it is; a value renames. Every
+   * field of this request is optional for the same reason `tags` is: the server
+   * reads absent as "this request does not mention the field", so a request
+   * says only what it MEANS to change.
+   *
+   * `title` was required, and that was its own defect rather than a nuisance: a
+   * tag save had to read the title off the loaded happening and post it back,
+   * which is a last-write-wins rename that silently undoes somebody else's edit
+   * from a stale page — and it made saving a tag impossible at all on a
+   * happening whose title the client had not loaded.
+   */
+  readonly title?: string;
   readonly summary?: string;
   readonly description?: string;
   /**
@@ -232,8 +244,11 @@ export class HappeningService {
    * route: `update_happening_texts` is one endpoint and one round trip, and the
    * backend takes tags on it as an optional field.
    *
-   * `title` is REQUIRED by the endpoint (a missing one is a 400), so the caller
-   * must pass the happening's current title — this method will not invent one.
+   * The request carries ONLY the tags: no title, no summary, no description.
+   * Anything this method resent would be a value read at page load and written
+   * back blind, clobbering whatever changed in between — which is the defect
+   * this route's pointer fields exist to close, and it would be perverse to
+   * reintroduce it from the client.
    *
    * Tags are normalised here, with the same rules the server applies, so the
    * chips the user just saw are the chips that get stored. Passing `[]` clears
@@ -241,10 +256,11 @@ export class HappeningService {
    * for that, call `updateHappeningTexts` without a `tags` key.
    */
   public readonly updateHappeningTags = (
-    request: IUpdateHappeningTextsRequest & { readonly tags: readonly string[] },
+    request: IHappeningRequest & { readonly tags: readonly string[] },
   ): Observable<void> =>
     this.updateHappeningTexts({
-      ...request,
+      spaceID: request.spaceID,
+      happeningID: request.happeningID,
       tags: normalizeHappeningTags(request.tags),
     });
 

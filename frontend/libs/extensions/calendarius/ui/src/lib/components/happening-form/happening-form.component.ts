@@ -158,23 +158,20 @@ export class HappeningFormComponent
       return;
     }
     const happening = this.$happening();
-    const title = happening.dbo?.title || happening.brief?.title;
-    if (!happening.id || !title) {
-      // update_happening_texts requires a title and would answer 400. Refuse
-      // locally rather than firing a request that cannot succeed and leaving
-      // the chips showing a change that was never stored.
+    if (!happening.id) {
       this.errorLogger.logError(
-        new Error('cannot save tags before the happening has a title'),
+        new Error('cannot save tags before the happening has an ID'),
       );
       return;
     }
     const previous = this.$tags();
     this.$isSavingTags.set(true);
     this.happeningService
+      // No title: update_happening_texts is a partial update, and resending a
+      // title read at page load would silently undo a rename made in between.
       .updateHappeningTags({
         spaceID: this.$space().id,
         happeningID: happening.id,
-        title,
         tags,
       })
       .pipe(takeUntil(this.destroyed$))

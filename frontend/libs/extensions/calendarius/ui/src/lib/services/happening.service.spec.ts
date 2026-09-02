@@ -230,27 +230,89 @@ describe('HappeningService', () => {
   });
 
   describe('updateHappeningTags', () => {
-    it('posts tags to update_happening_texts, not to a second route', () => {
+    it('posts ONLY the tags, to update_happening_texts', () => {
+      // The exact body, not objectContaining: this assertion is the client half
+      // of MB-2, and its previous version certified a DATA-LOSS bug. It asserted
+      // {spaceID, happeningID, title, tags} against a server where summary and
+      // description were "always sent" plain strings -- so an absent key decoded
+      // to "" and the worker wrote "" over whatever the school had written. A
+      // teacher who typed "Bring your own guitar. Parents welcome." lost it by
+      // adding one tag.
+      //
+      // Every text field is now a pointer server-side, so absent means "leave it
+      // alone" -- and the honest request for a tag save names nothing but tags.
+      // `title` goes too: resending one read at page load is a last-write-wins
+      // rename that undoes somebody else's edit, which is the same class of
+      // defect one field over.
       sneatApiServiceMock.post.mockReturnValue(of({}));
 
       service
         .updateHappeningTags({
           spaceID: 's1',
           happeningID: 'h1',
-          title: 'Thursday guitar',
           tags: ['guitar'],
         })
         .subscribe();
 
       expect(sneatApiServiceMock.post).toHaveBeenCalledWith(
         'happenings/update_happening_texts',
-        {
+        { spaceID: 's1', happeningID: 'h1', tags: ['guitar'] },
+      );
+    });
+
+    it('names no text field at all -- not even as an explicit undefined', () => {
+      // This assertion used to certify a DATA-LOSS bug. The body is the same
+      // four keys, but what it means has been inverted: summary and description
+      // are `*string` on UpdateHappeningRequest, so absent means "leave the
+      // stored text exactly as it is". Before that, an absent key decoded to ""
+      // and the worker wrote "" over whatever the school had written -- a
+      // teacher who typed "Bring your own guitar. Parents welcome." lost it by
+      // adding one tag.
+      //
+      // Sending them back would be the other possible fix and is the WRONG one:
+      // it makes every tag save a blind full-document overwrite that clobbers
+      // any edit made between load and save. Absence is the correct wire, and
+      // TestUpdateHappeningTagsKeepsSummaryAndDescription is what proves the
+      // server honours it.
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .updateHappeningTags({
+          spaceID: 's1',
+          happeningID: 'h1',
+          tags: ['guitar'],
+        })
+        .subscribe();
+
+      const [, body] = sneatApiServiceMock.post.mock.calls[0];
+      expect('summary' in body).toBe(false);
+      expect('description' in body).toBe(false);
+      expect('title' in body).toBe(false);
+      // Nor as an explicit undefined/null, either of which a server could
+      // reasonably read as "clear it".
+      expect(JSON.stringify(body)).not.toContain('summary');
+      expect(JSON.stringify(body)).not.toContain('description');
+      expect(JSON.stringify(body)).not.toContain('title');
+    });
+
+    it('never invents a summary or description it was not given', () => {
+      // A caller that DOES want to change the texts passes them, and then they
+      // must travel -- the fix must not have made the fields unreachable.
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .updateHappeningTexts({
           spaceID: 's1',
           happeningID: 'h1',
           title: 'Thursday guitar',
-          tags: ['guitar'],
-        },
-      );
+          summary: 'Weekly lesson',
+          description: 'Bring your own guitar.',
+        })
+        .subscribe();
+
+      const [, body] = sneatApiServiceMock.post.mock.calls[0];
+      expect(body.summary).toBe('Weekly lesson');
+      expect(body.description).toBe('Bring your own guitar.');
     });
 
     it('normalises tags with the same rules the server applies', () => {
@@ -263,7 +325,6 @@ describe('HappeningService', () => {
         .updateHappeningTags({
           spaceID: 's1',
           happeningID: 'h1',
-          title: 'Thursday guitar',
           tags: [' Guitar ', 'GUITAR', 'Beginner-Group', '  '],
         })
         .subscribe();
@@ -282,7 +343,6 @@ describe('HappeningService', () => {
         .updateHappeningTags({
           spaceID: 's1',
           happeningID: 'h1',
-          title: 'Thursday guitar',
           tags: [],
         })
         .subscribe();
