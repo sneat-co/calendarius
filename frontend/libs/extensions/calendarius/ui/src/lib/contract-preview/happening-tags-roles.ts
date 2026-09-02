@@ -2,30 +2,63 @@
  * TEMPORARY MIRROR of `@sneat/extension-calendarius-contract`.
  *
  * ─────────────────────────────────────────────────────────────────────────────
- * DELETE THIS WHOLE FILE when the contract is pinned at >= 0.28.0.
+ * DELETE THIS WHOLE DIRECTORY once the contract is published at >= 0.27.4.
  *
  * Everything below is a byte-for-byte copy of what sneat-ext-contracts#24
  * ("feat(calendarius-contract): participant role and happening tags") adds to
- * `libs/calendarius/src/dto/happening.ts`. It exists only because that PR has
- * not been released yet: this workspace pins
- * `@sneat/extension-calendarius-contract` at 0.27.0 in BOTH
- * `frontend/package.json` and `frontend/pnpm-workspace.yaml`, and 0.27.0 does
- * not export any of these symbols — so importing them would not compile.
+ * `libs/calendarius/src/dto/happening.ts`. It exists only because that PR is not
+ * released yet: this workspace resolves
+ * `@sneat/extension-calendarius-contract` at 0.27.0, which exports none of these
+ * symbols, so importing them from the package would not compile.
  *
- * The swap, in ONE commit, once contracts#24 merges and nx release publishes:
+ * THIS MODULE IS NOT RE-EXPORTED from `../index.ts`, and must not be. That file
+ * is the public API of a published package (`@sneat/extension-calendarius-ui`);
+ * putting a temporary copy into it would make deleting the copy a BREAKING
+ * change to that package. See the note there.
  *
- *   1. bump `@sneat/extension-calendarius-contract` to ^0.28.0 in
- *      `frontend/package.json` AND in the `overrides` block of
- *      `frontend/pnpm-workspace.yaml` (both, or pnpm keeps resolving 0.27.0);
- *   2. `pnpm install`;
- *   3. delete this file and this directory;
- *   4. repoint the four importers at the package — they are the only ones, and
- *      `happening-tags-roles.spec.ts` next to this file is what proves the copy
- *      never drifted while it lived here.
+ * ── The swap, in ONE commit, after contracts#24 merges and nx release publishes
+ *
+ *   1. NOTHING to do in `frontend/pnpm-workspace.yaml`: the override line is
+ *      already GONE (removed in this PR's fix round, not bumped). It was the
+ *      ONLY reason 0.27.0 was resolved, so "bump it too or pnpm keeps resolving
+ *      0.27.0" was circular. Proven after removal:
+ *
+ *        $ pnpm why @sneat/extension-calendarius-contract
+ *        Found 1 version of @sneat/extension-calendarius-contract
+ *
+ *      reached from the workspace root and from contactus-ui's caret PEER — and
+ *      a peer does not force a second copy.
+ *   2. set `"@sneat/extension-calendarius-contract": "^0.27.4"` in
+ *      `frontend/package.json` — now the single source of truth.
+ *   3. `pnpm install`, then `pnpm why @sneat/extension-calendarius-contract` to
+ *      prove exactly one copy is still installed.
+ *   4. delete this directory and repoint its importers at the package. There
+ *      are ELEVEN of them, not four — seven components/services and four specs:
+ *        services/happening.service.ts
+ *        happening-roles.ts                     happening-roles.spec.ts
+ *        components/happening-card/happening-card.component.ts
+ *        components/happening-form/happening-form.component.ts
+ *        components/happening-participants/happening-participants.component.ts
+ *        components/happening-role-badges/happening-role-badges.component.ts
+ *        components/happening-tags/happening-tags.component.ts       (+ .spec)
+ *        components/participant-role-selector/…component.ts          (+ .spec)
+ *      Also drop the two `as` casts for `tags` in `../happening-roles.ts` and
+ *      the one in `happening-form.component.ts`, which exist only because
+ *      `IHappeningBase.tags` is not published yet.
+ *
+ * ── What does NOT need doing, because the release is a PATCH
+ *
+ * The published peer ranges stay as they are. `libs/extensions/calendarius/ui`
+ * and `…/runtime` both declare `^0.27.0`, and `@sneat/extension-contactus-ui@
+ * 0.14.0` declares the same — under 0.x caret semantics `^0.27.0` is
+ * `>=0.27.0 <0.28.0`, so 0.27.4 satisfies all three unchanged. A MINOR (0.28.0)
+ * would fall outside every one of them and force an upstream contactus-ui
+ * republish plus a consumer-bump wave, for a release that is purely additive
+ * and breaks nobody. That is why the version plan says `patch`.
  *
  * Nothing here is calendarius-UI logic. Logic that OUTLIVES the swap — reading
  * roles back off a happening's `related` map — lives in `../happening-roles.ts`
- * instead, so deleting this file leaves it untouched.
+ * instead, so deleting this directory leaves it untouched.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
@@ -107,8 +140,11 @@ export function happeningTagError(tag: string): string | undefined {
   // Spread, not .length: a surrogate pair is one character to a user.
   if ([...tag].length > happeningTagLimits.maxRunes)
     return `a tag must be at most ${happeningTagLimits.maxRunes} characters`;
+  // C0, DEL and C1 (U+0080-U+009F). The C1 range is not decoration: the server
+  // rejects with Go's unicode.IsControl, which covers it, so a narrower guard
+  // here lets a tag pass the client and 400 at the server.
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/u.test(tag))
+  if (/[\u0000-\u001f\u007f-\u009f]/u.test(tag))
     return 'a tag must not contain control characters';
   return undefined;
 }

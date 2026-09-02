@@ -32,7 +32,6 @@ overrides:
   '@sneat/data': 0.27.0
   '@sneat/datagrid': 0.27.0
   '@sneat/dto': 0.27.0
-  '@sneat/extension-calendarius-contract': 0.27.0
   '@sneat/extension-calendarius-internal': 0.27.0
   '@sneat/extension-calendarius-shared': 0.27.0
   '@sneat/grid': 0.27.0
@@ -4959,7 +4958,7 @@ packages:
       '@sneat/core': 0.27.0
       '@sneat/dto': 0.27.0
       '@sneat/extension-assetus-contract': ^0.0.5
-      '@sneat/extension-calendarius-contract': 0.27.0
+      '@sneat/extension-calendarius-contract': ^0.27.0
       '@sneat/extension-contactus-contract': ^0.12.2
       '@sneat/space-components': 0.27.0
       '@sneat/space-models': 0.27.0
