@@ -30,6 +30,15 @@ import (
 //     has already written to every existing happening. Adopting it would rename
 //     deployed data.
 //
+// KNOWN GAP (deferred, pilot-acceptable): a role is set when the link is
+// CREATED and cannot be changed afterwards. add_participants names it,
+// remove_participants is role-agnostic, and no route or screen edits one in
+// place -- so correcting a contact added as `participant` who is really the
+// `teacher` means removing them from the happening and adding them back, and
+// the badge row that would show the mistake is aggregate and read-only. When
+// this is built it wants its own route (set_participant_role), not an extra key
+// bolted onto add_participants.
+//
 // So this is not a fifth invented vocabulary: calendarius already had a
 // de-facto vocabulary of exactly one hardcoded literal, "participant". This
 // promotes that literal to a named, closed, tested constant set and adds the
@@ -79,11 +88,27 @@ var HappeningParticipantWellKnownRoles = []HappeningParticipantRole{
 // vocabulary.
 //
 // Unlike const4contactus.IsKnownSpaceMemberRole, this has NO per-space escape
-// hatch and NO nil-means-anything branch: an unknown role here is a caller
-// error answered with 400, never a value that quietly becomes storage. The
-// empty string is NOT known — callers that mean "default" must resolve it to
+// hatch and NO nil-means-anything branch. The empty string is NOT known —
+// callers that mean "default" must resolve it to
 // HappeningParticipantRoleParticipant before asking (see
 // dto4calendarius.HappeningContactRef.RoleOrDefault).
+//
+// This function only ANSWERS the question; it does not enforce anything on its
+// own. "An unknown role is a 400, never a value that quietly becomes storage"
+// is true only where a request layer actually calls a guard, and the honest
+// statement is the list of routes that do:
+//
+//	create_happening   happening-level related  -> dto4calendarius/create_happening.go
+//	create_happening   per-slot related         -> dto4calendarius/create_happening.go
+//	add_slot / update_slot                      -> dto4calendarius/happening_slot_request.go
+//	adjust_slot                                 -> dto4calendarius/happening_slot_date_request.go
+//	add_participants                            -> HappeningContactRef.Validate
+//
+// The earlier version of this comment asserted the invariant unconditionally
+// while adjust_slot was open, and it stored [Teacher owner principal] under a
+// probe. A comment promising a guarantee the code does not have is exactly what
+// MB-3 was blocked for; keep this list in step with the call sites, or say
+// nothing.
 func IsKnownHappeningParticipantRole(role HappeningParticipantRole) bool {
 	return slices.Contains(HappeningParticipantWellKnownRoles, role)
 }

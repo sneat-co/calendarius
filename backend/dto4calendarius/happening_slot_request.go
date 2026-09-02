@@ -23,8 +23,13 @@ func (v HappeningSlotRequest) Validate() error {
 		// documents, in the route next door.
 		return validation.NewErrBadRequestFieldValue("slot", err.Error())
 	}
-	// MB-1: add_slot / update_slot are the other two routes that take a
-	// caller-supplied rolesOfItem map, via the slot's own WithRelated.
+	// MB-1: add_slot / update_slot take a caller-supplied rolesOfItem map via
+	// the slot's own WithRelated. They are two of FOUR such routes -- the others
+	// are create_happening (both its happening-level map and its per-slot maps,
+	// guarded in create_happening.go) and adjust_slot (guarded in
+	// happening_slot_date_request.go). The earlier "the other two routes" here
+	// was wrong, and adjust_slot was left open because of it: a comment that
+	// miscounts the guarded routes is how the unguarded one stays unguarded.
 	if err := dbo4calendarius.ValidateHappeningParticipantRolesInRelated(v.Slot.Related); err != nil {
 		return validation.NewErrBadRequestFieldValue("slot.related", err.Error())
 	}

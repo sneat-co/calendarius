@@ -472,3 +472,110 @@ func TestUpdateHappeningTextsWithAMissingBriefDoesNotFail(t *testing.T) {
 		t.Errorf("the rebuilt brief has the wrong title: %q", brief.Title)
 	}
 }
+
+// ─── MB-1-R: adjust_slot stored roles outside the vocabulary ───
+
+// TestAdjustSlotRejectsUnknownRoleAndStoresNothing is the round-2 probe as a
+// permanent test.
+//
+// adjust_slot was the FOURTH caller-supplied rolesOfItem path and the one this
+// PR's own comments claimed did not exist. happening_slot_adjust.go assigns
+// `slotAdjustment.Adjustment = &request.Slot.HappeningSlot` — the caller's slot
+// verbatim — so [Teacher owner principal] landed at
+// days/{date}.happeningAdjustments.{id}.slots.{id}.adjustment.related.
+// contactus.contacts.{id}.rolesOfItem, `owner` included.
+//
+// Refusal is not enough on its own: the test also reads the day document back
+// and requires that NOTHING was written, which is the half a 400 that fires too
+// late would not satisfy.
+func TestAdjustSlotRejectsUnknownRoleAndStoresNothing(t *testing.T) {
+	const adjustDate = "2020-01-02"
+	for _, role := range []string{"owner", "principal", "Teacher"} {
+		t.Run(role, func(t *testing.T) {
+			ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+			seedSpaceForPrices(t, ctx, db)
+			seedCalendariusModuleRecord(t, ctx, db)
+			seedContacts(t, ctx, db, "c1")
+			ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
+			happeningID := createTaggedHappening(t, ctxWithUser, "guitar")
+
+			request := dto4calendarius.HappeningSlotDateRequest{
+				HappeningRequest: dto4calendarius.HappeningRequest{
+					SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
+					HappeningID:  happeningID,
+				},
+				Date: adjustDate,
+				Slot: dto4calendarius.HappeningSlotWithID{
+					ID: "weekly",
+					HappeningSlot: dbo4calendarius.HappeningSlot{
+						HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+							Timing: dbo4calendarius.Timing{
+								Start: dbo4calendarius.DateTime{Date: adjustDate, Time: "17:00"},
+								End:   dbo4calendarius.DateTime{Time: "18:00"},
+							},
+							Repeats: dbo4calendarius.RepeatPeriodOnce,
+						},
+						WithRelated: dbo4linkage.WithRelated{
+							Related: relatedContactWithRoles("c1", role),
+						},
+					},
+				},
+			}
+
+			err := AdjustSlot(ctxWithUser, request)
+			if err == nil {
+				t.Fatalf("adjust_slot accepted the unknown role %q", role)
+			}
+			if !validation.IsBadRequestError(err) {
+				t.Errorf("unknown role %q gave a non-400 error: %v", role, err)
+			}
+
+			// Nothing may have reached the calendar-day document.
+			day := new(dbo4calendarius.CalendarDayDbo)
+			rec := dalrecord.NewRecordWithData(
+				dbo4calendarius.NewCalendarDayKey(pricesTestSpaceID, adjustDate), day)
+			if getErr := db.Get(ctx, rec); getErr == nil && rec.Exists() {
+				if len(day.HappeningAdjustments) > 0 {
+					t.Errorf("the refused adjustment was stored anyway: %+v", day.HappeningAdjustments)
+				}
+			}
+		})
+	}
+}
+
+// TestAdjustSlotAcceptsAKnownRole keeps the guard from refusing the legitimate
+// case: moving one occurrence of a lesson, with its teacher still attached.
+func TestAdjustSlotAcceptsAKnownRole(t *testing.T) {
+	const adjustDate = "2020-01-02"
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedCalendariusModuleRecord(t, ctx, db)
+	seedContacts(t, ctx, db, "c1")
+	ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	happeningID := createTaggedHappening(t, ctxWithUser, "guitar")
+
+	if err := AdjustSlot(ctxWithUser, dto4calendarius.HappeningSlotDateRequest{
+		HappeningRequest: dto4calendarius.HappeningRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
+			HappeningID:  happeningID,
+		},
+		Date: adjustDate,
+		Slot: dto4calendarius.HappeningSlotWithID{
+			ID: "weekly",
+			HappeningSlot: dbo4calendarius.HappeningSlot{
+				HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+					Timing: dbo4calendarius.Timing{
+						Start: dbo4calendarius.DateTime{Date: adjustDate, Time: "17:00"},
+						End:   dbo4calendarius.DateTime{Time: "18:00"},
+					},
+					Repeats: dbo4calendarius.RepeatPeriodOnce,
+				},
+				WithRelated: dbo4linkage.WithRelated{
+					Related: relatedContactWithRoles("c1", dbo4calendarius.HappeningParticipantRoleTeacher),
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("adjust_slot refused a known role: %v", err)
+	}
+}

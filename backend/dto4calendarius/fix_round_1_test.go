@@ -238,3 +238,115 @@ func TestUpdateHappeningRequestRefusesBadTags(t *testing.T) {
 	assert.Error(t, err)
 	assert.True(t, validation.IsBadRequestError(err), "got %T: %v", err, err)
 }
+
+// ─── MB-1-R: adjust_slot was the FOURTH caller-supplied related path ───
+
+// TestHappeningSlotDateRequestRefusesUnknownRole closes the hole round 2 found.
+//
+// adjust_slot takes HappeningSlotDateRequest, whose Slot is a HappeningSlotWithID
+// embedding dbo4calendarius.HappeningSlot, which embeds dbo4linkage.WithRelated
+// — and happening_slot_adjust.go stores that slot VERBATIM as a calendar-day
+// adjustment. The reviewer's probe planted [Teacher owner principal] there,
+// `owner` included, while a comment in this very PR claimed add_slot and
+// update_slot were "the other two routes".
+func TestHappeningSlotDateRequestRefusesUnknownRole(t *testing.T) {
+	for _, role := range []string{"owner", "principal", "Teacher"} {
+		t.Run(role, func(t *testing.T) {
+			request := HappeningSlotDateRequest{
+				HappeningRequest: validHappeningRequest(),
+				Date:             "2020-01-01",
+				Slot:             validSlotWithID(),
+			}
+			request.Slot.Related = relatedWithRoles("c1", role)
+			err := request.Validate()
+			assert.Error(t, err)
+			assert.True(t, validation.IsBadRequestError(err),
+				"an unknown role is the CALLER's error (400), not a 500: %v", err)
+		})
+	}
+}
+
+func TestHappeningSlotDateRequestAcceptsKnownRole(t *testing.T) {
+	request := HappeningSlotDateRequest{
+		HappeningRequest: validHappeningRequest(),
+		Date:             "2020-01-01",
+		Slot:             validSlotWithID(),
+	}
+	request.Slot.Related = relatedWithRoles("c1", dbo4calendarius.HappeningParticipantRoleTeacher)
+	assert.NoError(t, request.Validate())
+}
+
+// TestHappeningSlotDateRequestAnswersAMalformedSlotWith400: the slot's own
+// record-level error was returned unwrapped, so a caller's malformed slot
+// produced a 500 — the same defect HappeningSlotRequest documents next door.
+func TestHappeningSlotDateRequestAnswersAMalformedSlotWith400(t *testing.T) {
+	request := HappeningSlotDateRequest{
+		HappeningRequest: validHappeningRequest(),
+		Date:             "2020-01-01",
+		Slot:             HappeningSlotWithID{},
+	}
+	err := request.Validate()
+	assert.Error(t, err)
+	assert.True(t, validation.IsBadRequestError(err), "got %T: %v", err, err)
+}
+
+// TestEveryCallerSuppliedRelatedPathIsGuarded is the census the miscounted
+// comment made necessary. Every DTO that carries a caller-supplied related map
+// must refuse an unknown role; a new one added without a guard fails here rather
+// than being discovered by a probe two reviews later.
+func TestEveryCallerSuppliedRelatedPathIsGuarded(t *testing.T) {
+	badRoles := relatedWithRoles("c1", "owner")
+
+	createHappeningLevel := CreateHappeningRequest{
+		SpaceRequest: validHappeningRequest().SpaceRequest,
+		Happening:    validHappeningBrief(),
+	}
+	createHappeningLevel.Happening.Related = badRoles
+
+	createSlotLevel := CreateHappeningRequest{
+		SpaceRequest: validHappeningRequest().SpaceRequest,
+		Happening:    validHappeningBrief(),
+	}
+	createSlotLevel.Happening.Slots["s1"].Related = badRoles
+
+	addSlot := HappeningSlotRequest{
+		HappeningRequest: validHappeningRequest(),
+		Slot:             validSlotWithID(),
+	}
+	addSlot.Slot.Related = badRoles
+
+	adjustSlot := HappeningSlotDateRequest{
+		HappeningRequest: validHappeningRequest(),
+		Date:             "2020-01-01",
+		Slot:             validSlotWithID(),
+	}
+	adjustSlot.Slot.Related = badRoles
+
+	addParticipants := HappeningContactsRequest{
+		HappeningRequest: validHappeningRequest(),
+		Contacts: []HappeningContactRef{{
+			ShortSpaceModuleItemRef: validContactRef(),
+			Role:                    "owner",
+		}},
+	}
+
+	for name, request := range map[string]interface{ Validate() error }{
+		"create_happening (happening-level related)": createHappeningLevel,
+		"create_happening (per-slot related)":        createSlotLevel,
+		"add_slot / update_slot":                     addSlot,
+		"adjust_slot":                                adjustSlot,
+		"add_participants":                           addParticipants,
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := request.Validate()
+			if err == nil {
+				t.Fatalf("%s accepted the role \"owner\" — a caller-supplied related "+
+					"path with no role guard. Add the guard, and update the route list "+
+					"on IsKnownHappeningParticipantRole.", name)
+			}
+			if !validation.IsBadRequestError(err) {
+				t.Errorf("%s refused with a non-400: %v", name, err)
+			}
+		})
+	}
+}
