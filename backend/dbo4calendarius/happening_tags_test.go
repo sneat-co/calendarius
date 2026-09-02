@@ -31,11 +31,15 @@ func TestNormalizeHappeningTags(t *testing.T) {
 	}
 }
 
-// TestNormalizeHappeningTagsOutputIsAlwaysValid is the property that makes the
-// normalise-then-validate split safe: whatever a caller sends, if the result is
-// short enough it must pass ValidateHappeningTags. A normaliser that can emit
-// something its own validator rejects would turn caller input into a 500.
-func TestNormalizeHappeningTagsOutputIsAlwaysValid(t *testing.T) {
+// TestNormalizeHappeningTagsAcceptsTheInputsCallersActuallySend checks the
+// normalise-then-validate split on the shapes a real client produces: mixed
+// case, padding, duplicates, empties, non-Latin scripts.
+//
+// N-3: it used to be named …OutputIsAlwaysValid and to claim a PROPERTY it does
+// not have. Normalisation lower-cases, trims and de-duplicates; it does not
+// strip control characters, so the pairing below is the honest boundary rather
+// than a universal law. The test's claim must not be stronger than the code's.
+func TestNormalizeHappeningTagsAcceptsTheInputsCallersActuallySend(t *testing.T) {
 	for _, in := range [][]string{
 		{"Guitar", " piano ", "GUITAR", "", "  ", "Beginner-Group"},
 		{"ГИТАРА", "гитара"},
@@ -44,6 +48,21 @@ func TestNormalizeHappeningTagsOutputIsAlwaysValid(t *testing.T) {
 		if err := ValidateHappeningTags(NormalizeHappeningTags(in)); err != nil {
 			t.Errorf("ValidateHappeningTags(NormalizeHappeningTags(%v)) = %v, want nil", in, err)
 		}
+	}
+}
+
+// TestNormalizeHappeningTagsDoesNotLaunderControlCharacters states the limit of
+// the normaliser explicitly, so nobody reads the test above as a guarantee.
+//
+// A normalised value can still be REFUSED, and that is the correct outcome: the
+// alternative — silently deleting bytes out of the middle of a caller's tag —
+// would store something the caller never sent. The only requirement is that the
+// refusal reaches the caller as their error (400), which is why both write
+// routes validate the normalised form at the REQUEST layer.
+func TestNormalizeHappeningTagsDoesNotLaunderControlCharacters(t *testing.T) {
+	normalized := NormalizeHappeningTags([]string{"guitar\npiano"})
+	if err := ValidateHappeningTags(normalized); err == nil {
+		t.Errorf("a control character survived normalisation and was then ACCEPTED: %q", normalized)
 	}
 }
 
@@ -84,5 +103,35 @@ func TestValidateHappeningTags(t *testing.T) {
 				t.Errorf("ValidateHappeningTags(%q) = %v, want nil", tt.tags, err)
 			}
 		})
+	}
+}
+
+// TestHappeningBaseValidateRefusesANilSlotWithoutPanicking: the slots map is
+// caller-supplied on create_happening and add_slot, so `{"slots":{"weekly":null}}`
+// is a body somebody will post. HappeningSlot.Validate dereferences its pointer
+// receiver, so this used to be an authenticated remote panic — a 500 for the
+// caller's own bad input, the fifth instance of the validate-before-deref class.
+func TestHappeningBaseValidateRefusesANilSlotWithoutPanicking(t *testing.T) {
+	base := HappeningBase{
+		Type:   HappeningTypeRecurring,
+		Kind:   HappeningKindActivity,
+		Status: HappeningStatusActive,
+		Title:  "Thursday guitar",
+		Slots:  map[string]*HappeningSlot{"weekly": nil},
+	}
+	var err error
+	if didPanic := func() (panicked bool) {
+		defer func() {
+			if recover() != nil {
+				panicked = true
+			}
+		}()
+		err = base.Validate()
+		return false
+	}(); didPanic {
+		t.Fatal("a nil slot panicked instead of being refused")
+	}
+	if err == nil {
+		t.Error("a nil slot was accepted")
 	}
 }

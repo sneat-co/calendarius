@@ -38,12 +38,13 @@ func CreateHappening(
 	// request.Validate().
 	if request.Happening != nil {
 		request.Happening.Title = strings.TrimSpace(request.Happening.Title)
-		// Canonicalise tags BEFORE Validate() so a caller sending "Guitar " is
-		// accepted and stored as "guitar", rather than 400'd for a difference
-		// that has no meaning to a filter. Same validate-before-deref rule as
-		// the title above: nil-checked, never assumed.
-		request.Happening.Tags = dbo4calendarius.NormalizeHappeningTags(request.Happening.Tags)
 	}
+	// Canonicalise tags BEFORE Validate() so a caller sending "Guitar " is
+	// accepted and stored as "guitar", rather than 400'd for a difference that
+	// has no meaning to a filter. The rule itself lives on the REQUEST (N-2),
+	// beside the update route's NormalizedTags, so the two routes cannot drift;
+	// it is nil-safe, so it needs no guard of its own here.
+	request.NormalizeTags()
 	// Derive the end time of any one-time slot from its duration (default 60m)
 	// when the caller supplied only a start time — so callers that only know
 	// "when it starts" need not invent an end time. Runs before validation,

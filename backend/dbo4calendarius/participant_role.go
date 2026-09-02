@@ -1,6 +1,11 @@
 package dbo4calendarius
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+)
 
 // HappeningParticipantRole is the role a contact holds ON a happening — the key
 // stored in the related item's `rolesOfItem` map. It answers "what is this
@@ -81,4 +86,73 @@ var HappeningParticipantWellKnownRoles = []HappeningParticipantRole{
 // dto4calendarius.HappeningContactRef.RoleOrDefault).
 func IsKnownHappeningParticipantRole(role HappeningParticipantRole) bool {
 	return slices.Contains(HappeningParticipantWellKnownRoles, role)
+}
+
+// The participant link is `related["contactus"]["contacts"][contactID]`. The
+// closed vocabulary governs THAT link and no other: `related["calendarius"]
+// ["happenings"]` carries the linkage engine's own parent/child roles (see
+// facade4calendarius/event_happening_hierarchy.go), which are a different axis
+// with a different owner, and a future `related["assetus"]["assets"]` room link
+// will be a third. Widening this guard to every module would refuse roles
+// calendarius does not own.
+const (
+	ParticipantRolesModuleID     = "contactus"
+	ParticipantRolesCollectionID = "contacts"
+)
+
+// ValidateHappeningParticipantRolesInRelated enforces the closed vocabulary on a
+// CALLER-SUPPLIED related map.
+//
+// Why this exists at all: `dbo4linkage` accepts any non-empty role key —
+// `RelatedItem.validateRelationships` checks only non-emptiness and
+// `RelationshipRole.Validate` is `return nil`. `add_participants` refused an
+// unknown role at its DTO, but `create_happening` copies the caller's whole
+// `related` map verbatim into the record, so the "closed" vocabulary was closed
+// on one route and wide open on another — the worst of both, and it falsified
+// AC:role-is-authorized-like-the-ref-is (the refs went through
+// ValidateCallerSuppliedRelatedRefs; the roles went through nothing). Probed:
+// create stored [Teacher owner principal], including the authorization word the
+// vocabulary rejected SpaceMemberRole for allowing.
+//
+// # This is a REQUEST-LAYER guard on purpose, and must never become a record one
+//
+// create_happening has accepted arbitrary role keys for its whole life, so
+// spaces in production may already hold role keys outside this set. Validating
+// them at the record layer would make CalendariusSpaceDbo.Validate fail for such
+// a space and take its ENTIRE calendar down (one malformed brief poisons the
+// whole document — see schoolus/spec/plans/family-window-v1.md). New input is
+// refused with a 400; stored history is left alone and simply renders as
+// `participant` in the UI. Cleaning history, if it is ever wanted, is a
+// migration with its own lane.
+//
+// Errors are returned plain rather than as validation.NewErrBadRecordFieldValue:
+// that constructor wraps errBadRecord, which IsBadRequestError does NOT match,
+// so it would answer a caller's bad input with a 500. The request layer wraps
+// what comes back here in NewErrBadRequestFieldValue.
+func ValidateHappeningParticipantRolesInRelated(related dbo4linkage.RelatedModules) error {
+	for itemID, item := range related[ParticipantRolesModuleID][ParticipantRolesCollectionID] {
+		if item == nil {
+			continue
+		}
+		for role := range item.RolesOfItem {
+			if !IsKnownHappeningParticipantRole(role) {
+				return fmt.Errorf(
+					"related.%s.%s.%s.rolesOfItem: unknown role %q, expected one of %v",
+					ParticipantRolesModuleID, ParticipantRolesCollectionID, itemID,
+					role, HappeningParticipantWellKnownRoles)
+			}
+		}
+		// rolesToItem on this link would be the HAPPENING's role toward the
+		// contact. calendarius defines no vocabulary for that direction and
+		// writes none, so a caller-supplied one is unvalidatable data on a
+		// self-service route — the same shape as the unknown role above, and
+		// refused for the same reason rather than left as the half-closure the
+		// review caught.
+		if len(item.RolesToItem) > 0 {
+			return fmt.Errorf(
+				"related.%s.%s.%s.rolesToItem: not supported — a happening has no role toward a contact",
+				ParticipantRolesModuleID, ParticipantRolesCollectionID, itemID)
+		}
+	}
+	return nil
 }
