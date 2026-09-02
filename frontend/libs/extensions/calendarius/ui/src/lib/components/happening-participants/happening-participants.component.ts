@@ -251,7 +251,7 @@ export class HappeningParticipantsComponent extends WithSpaceInput {
       })
       .catch((err) => {
         this.$isAddingContact.set(false);
-        alert(err);
+        this.errorLogger.logError(err, 'Failed to add participants');
       });
   }
 }
