@@ -13,7 +13,7 @@ import (
 func TestRemoveParticipantsFromHappening(t *testing.T) {
 	type args struct {
 		ctx     facade.ContextWithUser
-		request dto4calendarius.HappeningContactsRequest
+		request dto4calendarius.RemoveHappeningContactsRequest
 	}
 	tests := []struct { // TODO(help-wanted): Add tests cases
 		name     string
@@ -24,7 +24,7 @@ func TestRemoveParticipantsFromHappening(t *testing.T) {
 			name: "remove participants from happening without participants",
 			args: args{
 				ctx: facade.NewContextWithUserID(context.Background(), "user1"),
-				request: dto4calendarius.HappeningContactsRequest{
+				request: dto4calendarius.RemoveHappeningContactsRequest{
 					HappeningRequest: dto4calendarius.HappeningRequest{
 						SpaceRequest: dto4spaceus.SpaceRequest{
 							SpaceID: "space1",

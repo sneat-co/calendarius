@@ -112,6 +112,18 @@ func (v *HappeningBase) Validate() error {
 			if strings.TrimSpace(slotID) == "" {
 				return validation.NewErrBadRecordFieldValue(SlotsField, "has empty string key")
 			}
+			// The slot map is CALLER-SUPPLIED on create_happening/add_slot, so
+			// `"slots": {"weekly": null}` is a body somebody will post — and
+			// HappeningSlot.Validate has a pointer receiver that dereferences
+			// immediately, so this was an authenticated remote panic. Found by
+			// the role guard's own nil-slot test: nil-checking slots one frame
+			// later would have been decorative while this line still panicked.
+			// Fifth instance of the validate-before-deref class in this
+			// programme.
+			if slot == nil {
+				return validation.NewErrBadRecordFieldValue(
+					fmt.Sprintf("slots[%v]", slotID), "must not be null")
+			}
 			if err := slot.Validate(); err != nil {
 				return validation.NewErrBadRecordFieldValue(fmt.Sprintf("slots[%v]", slotID), err.Error())
 			}

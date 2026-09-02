@@ -39,6 +39,12 @@ func CreateHappening(
 	if request.Happening != nil {
 		request.Happening.Title = strings.TrimSpace(request.Happening.Title)
 	}
+	// Canonicalise tags BEFORE Validate() so a caller sending "Guitar " is
+	// accepted and stored as "guitar", rather than 400'd for a difference that
+	// has no meaning to a filter. The rule itself lives on the REQUEST (N-2),
+	// beside the update route's NormalizedTags, so the two routes cannot drift;
+	// it is nil-safe, so it needs no guard of its own here.
+	request.NormalizeTags()
 	// Derive the end time of any one-time slot from its duration (default 60m)
 	// when the caller supplied only a start time — so callers that only know
 	// "when it starts" need not invent an end time. Runs before validation,
@@ -63,6 +69,9 @@ func CreateHappening(
 	}
 	happeningDto := &dbo4calendarius.HappeningDbo{
 		HappeningBase: request.Happening.HappeningBase,
+		// Tags were dropped here before: HappeningBrief did not carry them, so
+		// a create request's tags never reached the record. AC:tags-survive-a-create.
+		TagsField: with.TagsField{Tags: request.Happening.Tags},
 		WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{
 			WithRelated: request.Happening.WithRelated,
 		},
@@ -148,10 +157,7 @@ func createHappeningTx(
 		if params.SpaceModuleEntry.Data.RecurringHappenings == nil {
 			params.SpaceModuleEntry.Data.RecurringHappenings = make(map[string]*dbo4calendarius.CalendarHappeningBrief)
 		}
-		calendarHappeningBrief := &dbo4calendarius.CalendarHappeningBrief{
-			HappeningBase: happeningDbo.HappeningBase,
-			WithRelated:   happeningDbo.WithRelated,
-		}
+		calendarHappeningBrief := dbo4calendarius.NewCalendarHappeningBriefFromDbo(happeningDbo)
 		params.SpaceModuleEntry.Data.RecurringHappenings[happeningID] = calendarHappeningBrief
 		params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
 			update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, happeningID}, calendarHappeningBrief))

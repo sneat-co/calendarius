@@ -211,10 +211,15 @@ func (s Service) DeleteEvent(ctx context.Context, spaceID, happeningID, _ string
 
 // contactRefs maps resolved contact IDs to the space-scoped refs the
 // participants facade expects.
-func contactRefs(spaceID string, contactIDs []string) []dbo4linkage.ShortSpaceModuleItemRef {
-	refs := make([]dbo4linkage.ShortSpaceModuleItemRef, 0, len(contactIDs))
+// contactRefs builds participant refs for the conversational flow. It leaves
+// Role empty, which resolves to "participant" — the conversation has no way to
+// ask for a role yet, and must keep producing exactly what it produced before.
+func contactRefs(spaceID string, contactIDs []string) []dto4calendarius.HappeningContactRef {
+	refs := make([]dto4calendarius.HappeningContactRef, 0, len(contactIDs))
 	for _, id := range contactIDs {
-		refs = append(refs, dbo4linkage.ShortSpaceModuleItemRef{ID: id, SpaceID: coretypes.SpaceID(spaceID)})
+		refs = append(refs, dto4calendarius.HappeningContactRef{
+			ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: id, SpaceID: coretypes.SpaceID(spaceID)},
+		})
 	}
 	return refs
 }

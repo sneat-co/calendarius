@@ -65,6 +65,19 @@
       </ion-button>
     </ion-buttons>
   </ion-item>
+  @if ($hasNamedRoles()) {
+    <ion-item lines="none">
+      <ion-label>
+        <sneat-happening-role-badges
+          [$happening]="$happening()"
+          [$contacts]="$contactsWithBriefs()"
+        />
+      </ion-label>
+    </ion-item>
+  }
+  @if ($tags().length) {
+    <sneat-happening-tags [$tags]="$tags()" [$readonly]="true" />
+  }
   <!--	<ion-card-content>-->
   <!--		Some note here?-->
   <!--	</ion-card-content>-->

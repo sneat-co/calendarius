@@ -87,6 +87,15 @@ export class HappeningTitleModalComponent
   ngOnInit(): void {
     const h = this.happening() || { id: '', space: { id: '' } };
     this.title.setValue(h?.dbo?.title || h?.brief?.title || h.id);
+    // SF-A: preload the texts this modal EDITS. Without this the boxes opened
+    // blank on a lesson that had both, so a user who did not retype them was
+    // silently proposing to change them -- and with `*string` on the server
+    // (where absent now means "leave alone") the pair below made clearing them
+    // impossible instead. The two halves must ship together: preloading alone
+    // would leave clearing broken, and sending "" alone would make every title
+    // edit wipe both.
+    this.summary.setValue(h?.dbo?.summary || '');
+    this.description.setValue(h?.dbo?.description || '');
   }
 
   protected readonly $isSubmitting = signal(false);
@@ -109,8 +118,13 @@ export class HappeningTitleModalComponent
       spaceID,
       happeningID,
       title,
-      summary: this.summary.value || undefined,
-      description: this.description.value || undefined,
+      // `?? ''`, never `|| undefined`: an emptied box must send "" so the
+      // server CLEARS the field. `undefined` is dropped by JSON.stringify, and
+      // an absent key now means "leave it exactly as it is" -- which made this,
+      // the only editor of a summary or description in the whole UI, unable to
+      // clear either one.
+      summary: this.summary.value ?? '',
+      description: this.description.value ?? '',
     };
     this.$isSubmitting.set(true);
     this.happeningService.updateHappeningTexts(request).subscribe({

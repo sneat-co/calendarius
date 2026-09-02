@@ -1,0 +1,12 @@
+<ion-select
+  label="Add as"
+  labelPlacement="start"
+  interface="popover"
+  [value]="$role()"
+  [disabled]="$disabled()"
+  (ionChange)="onRoleChange($event)"
+>
+  @for (role of roles; track role) {
+    <ion-select-option [value]="role">{{ roleTitle(role) }}</ion-select-option>
+  }
+</ion-select>

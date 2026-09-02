@@ -45,7 +45,11 @@ func (v *HappeningDbo) Validate() error {
 	if err := v.WithUserIDs.Validate(); err != nil {
 		return err
 	}
-	if err := v.TagsField.Validate(); err != nil {
+	// ValidateHappeningTags DELEGATES to v.TagsField.Validate() and then adds
+	// the calendarius bounds (count, length, case) that the fleet-wide helper
+	// deliberately leaves to the owning module. Calling it here rather than
+	// TagsField.Validate keeps the record and the brief on one rule.
+	if err := ValidateHappeningTags(v.Tags); err != nil {
 		return err
 	}
 	if err := v.DatesFields.Validate(); err != nil {

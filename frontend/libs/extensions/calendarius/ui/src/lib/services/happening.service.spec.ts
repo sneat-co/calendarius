@@ -146,4 +146,224 @@ describe('HappeningService', () => {
       );
     });
   });
+
+  describe('addParticipants — the role on the wire', () => {
+    it('sends a supplied role beside the contact id', () => {
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .addParticipants({
+          spaceID: 's1',
+          happeningID: 'h1',
+          contacts: [{ id: 'alice', role: 'teacher' }],
+        })
+        .subscribe();
+
+      expect(sneatApiServiceMock.post).toHaveBeenCalledWith(
+        'happenings/add_participants',
+        {
+          spaceID: 's1',
+          happeningID: 'h1',
+          contacts: [{ id: 'alice', role: 'teacher' }],
+        },
+      );
+    });
+
+    it('sends NO role key when the caller does not set one', () => {
+      // The no-migration claim rests on this: the body a caller that never
+      // touches roles produces must be byte-identical to the pre-role one, not
+      // an explicit "participant" the server would have defaulted anyway.
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .addParticipants({
+          spaceID: 's1',
+          happeningID: 'h1',
+          contacts: [{ id: 'alice' }],
+        })
+        .subscribe();
+
+      const [, body] = sneatApiServiceMock.post.mock.calls[0];
+      expect(JSON.stringify(body)).toBe(
+        '{"spaceID":"s1","happeningID":"h1","contacts":[{"id":"alice"}]}',
+      );
+    });
+
+    it('carries a role through the single-contact convenience method', () => {
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .addParticipant({
+          spaceID: 's1',
+          happeningID: 'h1',
+          contact: { id: 'alice', role: 'organizer' },
+        })
+        .subscribe();
+
+      expect(sneatApiServiceMock.post).toHaveBeenCalledWith(
+        'happenings/add_participants',
+        expect.objectContaining({
+          contacts: [{ id: 'alice', role: 'organizer' }],
+        }),
+      );
+    });
+
+    it('removes a participant without naming a role', () => {
+      // Removal is role-agnostic: it unlinks the ref, it does not un-name a
+      // role. A remove that had to match the role would leave a contact
+      // stranded the moment their role was edited.
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .removeParticipant({
+          spaceID: 's1',
+          happeningID: 'h1',
+          contact: { id: 'alice' },
+        })
+        .subscribe();
+
+      expect(sneatApiServiceMock.post).toHaveBeenCalledWith(
+        'happenings/remove_participants',
+        expect.objectContaining({ contacts: [{ id: 'alice' }] }),
+      );
+    });
+  });
+
+  describe('updateHappeningTags', () => {
+    it('posts ONLY the tags, to update_happening_texts', () => {
+      // The exact body, not objectContaining: this assertion is the client half
+      // of MB-2, and its previous version certified a DATA-LOSS bug. It asserted
+      // {spaceID, happeningID, title, tags} against a server where summary and
+      // description were "always sent" plain strings -- so an absent key decoded
+      // to "" and the worker wrote "" over whatever the school had written. A
+      // teacher who typed "Bring your own guitar. Parents welcome." lost it by
+      // adding one tag.
+      //
+      // Every text field is now a pointer server-side, so absent means "leave it
+      // alone" -- and the honest request for a tag save names nothing but tags.
+      // `title` goes too: resending one read at page load is a last-write-wins
+      // rename that undoes somebody else's edit, which is the same class of
+      // defect one field over.
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .updateHappeningTags({
+          spaceID: 's1',
+          happeningID: 'h1',
+          tags: ['guitar'],
+        })
+        .subscribe();
+
+      expect(sneatApiServiceMock.post).toHaveBeenCalledWith(
+        'happenings/update_happening_texts',
+        { spaceID: 's1', happeningID: 'h1', tags: ['guitar'] },
+      );
+    });
+
+    it('names no text field at all -- not even as an explicit undefined', () => {
+      // This assertion used to certify a DATA-LOSS bug. The body is the same
+      // four keys, but what it means has been inverted: summary and description
+      // are `*string` on UpdateHappeningRequest, so absent means "leave the
+      // stored text exactly as it is". Before that, an absent key decoded to ""
+      // and the worker wrote "" over whatever the school had written -- a
+      // teacher who typed "Bring your own guitar. Parents welcome." lost it by
+      // adding one tag.
+      //
+      // Sending them back would be the other possible fix and is the WRONG one:
+      // it makes every tag save a blind full-document overwrite that clobbers
+      // any edit made between load and save. Absence is the correct wire, and
+      // TestUpdateHappeningTagsKeepsSummaryAndDescription is what proves the
+      // server honours it.
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .updateHappeningTags({
+          spaceID: 's1',
+          happeningID: 'h1',
+          tags: ['guitar'],
+        })
+        .subscribe();
+
+      const [, body] = sneatApiServiceMock.post.mock.calls[0];
+      expect('summary' in body).toBe(false);
+      expect('description' in body).toBe(false);
+      expect('title' in body).toBe(false);
+      // Nor as an explicit undefined/null, either of which a server could
+      // reasonably read as "clear it".
+      expect(JSON.stringify(body)).not.toContain('summary');
+      expect(JSON.stringify(body)).not.toContain('description');
+      expect(JSON.stringify(body)).not.toContain('title');
+    });
+
+    it('never invents a summary or description it was not given', () => {
+      // A caller that DOES want to change the texts passes them, and then they
+      // must travel -- the fix must not have made the fields unreachable.
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .updateHappeningTexts({
+          spaceID: 's1',
+          happeningID: 'h1',
+          title: 'Thursday guitar',
+          summary: 'Weekly lesson',
+          description: 'Bring your own guitar.',
+        })
+        .subscribe();
+
+      const [, body] = sneatApiServiceMock.post.mock.calls[0];
+      expect(body.summary).toBe('Weekly lesson');
+      expect(body.description).toBe('Bring your own guitar.');
+    });
+
+    it('normalises tags with the same rules the server applies', () => {
+      // A school typing "Guitar " and one typing "guitar" must end up
+      // filterable as the same lesson, and the chips the user saw must be the
+      // chips that get stored.
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .updateHappeningTags({
+          spaceID: 's1',
+          happeningID: 'h1',
+          tags: [' Guitar ', 'GUITAR', 'Beginner-Group', '  '],
+        })
+        .subscribe();
+
+      const [, body] = sneatApiServiceMock.post.mock.calls[0];
+      expect(body.tags).toEqual(['guitar', 'beginner-group']);
+    });
+
+    it('sends an empty list to clear the tags', () => {
+      // Distinct from update_happening_texts WITHOUT a tags key, which leaves
+      // the stored tags alone — that is what stops a deployed client that only
+      // renames a happening from wiping its tags.
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .updateHappeningTags({
+          spaceID: 's1',
+          happeningID: 'h1',
+          tags: [],
+        })
+        .subscribe();
+
+      const [, body] = sneatApiServiceMock.post.mock.calls[0];
+      expect(body.tags).toEqual([]);
+    });
+
+    it('updateHappeningTexts sends no tags key at all when not asked to', () => {
+      sneatApiServiceMock.post.mockReturnValue(of({}));
+
+      service
+        .updateHappeningTexts({
+          spaceID: 's1',
+          happeningID: 'h1',
+          title: 'Renamed',
+        })
+        .subscribe();
+
+      const [, body] = sneatApiServiceMock.post.mock.calls[0];
+      expect('tags' in body).toBe(false);
+    });
+  });
 });

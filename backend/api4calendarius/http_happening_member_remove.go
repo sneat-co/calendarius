@@ -10,7 +10,7 @@ import (
 )
 
 func httpRemoveParticipantsFromHappening(w http.ResponseWriter, r *http.Request) {
-	var request dto4calendarius.HappeningContactsRequest
+	var request dto4calendarius.RemoveHappeningContactsRequest
 	request.HappeningRequest = getHappeningRequestParamsFromURL(r)
 	ctx, err := apicore.VerifyAuthenticatedRequestAndDecodeBody(w, r, verify.DefaultJsonWithAuthRequired, &request)
 	if err != nil {

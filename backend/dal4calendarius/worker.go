@@ -79,20 +79,29 @@ func RunHappeningSpaceWorker(
 			params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring &&
 			(len(params.HappeningUpdates) > 0 || params.Happening.Record.HasChanged()) &&
 			params.SpaceModuleEntry.Data != nil /* Special case when for example we cancel happening on a specific date */ {
-			recurringHappening := params.SpaceModuleEntry.Data.RecurringHappenings[params.Happening.ID]
-			if recurringHappening == nil {
-				recurringHappening = new(dbo4calendarius.CalendarHappeningBrief)
-				if params.SpaceModuleEntry.Data.RecurringHappenings == nil {
-					params.SpaceModuleEntry.Data.RecurringHappenings = make(map[string]*dbo4calendarius.CalendarHappeningBrief)
-				}
-				params.SpaceModuleEntry.Data.RecurringHappenings[params.Happening.ID] = recurringHappening
+			// MB-3: this is the FIFTH full-value brief-write site, and the one
+			// backstage/WINDOW-MODEL.md names as "the one a search for 'where
+			// is the brief written' is most likely to miss" -- the shared
+			// fallback inside RunHappeningSpaceWorker, reached by essentially
+			// every happening mutation that appends no SpaceModuleUpdates of
+			// its own. The other four went through the shared projection; this
+			// one still hand-assembled the brief from two fields, so it wrote a
+			// brief with NO tags whenever one had to be created, and left tags
+			// STALE when one already existed. The comment on
+			// NewCalendarHappeningBriefFromDbo promised that could not happen.
+			//
+			// Rebuilding the whole brief from the record is not just the fix
+			// but the correct shape: the update below is a field-path write
+			// that REPLACES the stored value at
+			// recurringHappenings.{happeningID}, so anything the assembled
+			// value omits is erased -- which is exactly how the participant
+			// wipe (v0.6.14) happened, and how the next field added to
+			// CalendarHappeningBrief would have been lost here silently.
+			recurringHappening := dbo4calendarius.NewCalendarHappeningBriefFromDbo(params.Happening.Data)
+			if params.SpaceModuleEntry.Data.RecurringHappenings == nil {
+				params.SpaceModuleEntry.Data.RecurringHappenings = make(map[string]*dbo4calendarius.CalendarHappeningBrief)
 			}
-			recurringHappening.HappeningBase = params.Happening.Data.HappeningBase
-			recurringHappening.WithRelated = params.Happening.Data.WithRelated
-			// Write the WHOLE brief. A field-path update replaces the stored value
-			// at recurringHappenings.{happeningID}, so writing just HappeningBase
-			// here silently drops `related` — losing every participant of the
-			// happening from the brief that consumers read for member rollups.
+			params.SpaceModuleEntry.Data.RecurringHappenings[params.Happening.ID] = recurringHappening
 			moduleSpaceParams.SpaceModuleUpdates = append(moduleSpaceParams.SpaceModuleUpdates,
 				update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, request.HappeningID},
 					recurringHappening))

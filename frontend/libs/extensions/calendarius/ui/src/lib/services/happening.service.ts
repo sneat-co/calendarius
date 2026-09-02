@@ -11,6 +11,12 @@ import {
 } from 'firebase/firestore';
 import { map, Observable, tap, throwError } from 'rxjs';
 import { ModuleSpaceItemService } from '@sneat/space-services';
+// TODO: import from '@sneat/extension-calendarius-contract' once the pin moves
+//  to >= 0.28.0 — see lib/contract-preview/happening-tags-roles.ts.
+import {
+  IHappeningContactRef,
+  normalizeHappeningTags,
+} from '../contract-preview/happening-tags-roles';
 
 export interface ICreateHappeningRequest {
   readonly spaceID: string;
@@ -23,9 +29,29 @@ export interface IHappeningRequest extends ISpaceRequest {
 }
 
 export interface IUpdateHappeningTextsRequest extends IHappeningRequest {
-  readonly title: string;
+  /**
+   * OMIT to leave the stored title exactly as it is; a value renames. Every
+   * field of this request is optional for the same reason `tags` is: the server
+   * reads absent as "this request does not mention the field", so a request
+   * says only what it MEANS to change.
+   *
+   * `title` was required, and that was its own defect rather than a nuisance: a
+   * tag save had to read the title off the loaded happening and post it back,
+   * which is a last-write-wins rename that silently undoes somebody else's edit
+   * from a stale page — and it made saving a tag impossible at all on a
+   * happening whose title the client had not loaded.
+   */
+  readonly title?: string;
   readonly summary?: string;
   readonly description?: string;
+  /**
+   * OMIT to leave the stored tags exactly as they are; `[]` clears them; a list
+   * replaces them. Mirrors the backend's `*[]string`, and the distinction is
+   * load-bearing: every already-deployed client posts only title/summary/
+   * description, so a request that always carried a `tags` key would wipe the
+   * tags of any happening it renamed.
+   */
+  readonly tags?: readonly string[];
 }
 
 export interface ISpaceModuleDocShortRef {
@@ -33,14 +59,23 @@ export interface ISpaceModuleDocShortRef {
   readonly spaceID?: string;
 }
 
+/**
+ * The two request types below carry `IHappeningContactRef` — a contact plus the
+ * optional role it holds on the happening. It is declared once, in the contract
+ * (mirrored for now in `lib/contract-preview`), rather than a third time here.
+ * It is structurally a superset of `ISpaceModuleDocShortRef`, so every existing
+ * caller passing `{id}` still type-checks, and `role` omitted means
+ * `participant` — the backend resolves it, so a caller that never sets one
+ * sends the byte-identical body it always sent.
+ */
 export interface IHappeningContactRequest extends ISpaceRequest {
   readonly happeningID: string;
-  readonly contact: ISpaceModuleDocShortRef;
+  readonly contact: IHappeningContactRef;
 }
 
 export interface IHappeningContactsRequest extends ISpaceRequest {
   readonly happeningID: string;
-  readonly contacts: readonly ISpaceModuleDocShortRef[];
+  readonly contacts: readonly IHappeningContactRef[];
 }
 
 export interface IHappeningSlotRequest extends IHappeningRequest {
@@ -203,6 +238,31 @@ export class HappeningService {
       request,
     );
   }
+
+  /**
+   * Replaces a happening's tags. There is deliberately no dedicated `set_tags`
+   * route: `update_happening_texts` is one endpoint and one round trip, and the
+   * backend takes tags on it as an optional field.
+   *
+   * The request carries ONLY the tags: no title, no summary, no description.
+   * Anything this method resent would be a value read at page load and written
+   * back blind, clobbering whatever changed in between — which is the defect
+   * this route's pointer fields exist to close, and it would be perverse to
+   * reintroduce it from the client.
+   *
+   * Tags are normalised here, with the same rules the server applies, so the
+   * chips the user just saw are the chips that get stored. Passing `[]` clears
+   * the tags; there is no way to say "leave them alone" through this method —
+   * for that, call `updateHappeningTexts` without a `tags` key.
+   */
+  public readonly updateHappeningTags = (
+    request: IHappeningRequest & { readonly tags: readonly string[] },
+  ): Observable<void> =>
+    this.updateHappeningTexts({
+      spaceID: request.spaceID,
+      happeningID: request.happeningID,
+      tags: normalizeHappeningTags(request.tags),
+    });
 
   public readonly removeParticipant = (
     request: IHappeningContactRequest,

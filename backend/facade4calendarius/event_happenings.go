@@ -503,7 +503,7 @@ func syncRecurringEventBrief(
 	if params.SpaceModuleEntry.Data.RecurringHappenings == nil {
 		params.SpaceModuleEntry.Data.RecurringHappenings = make(map[string]*dbo4calendarius.CalendarHappeningBrief)
 	}
-	brief := &dbo4calendarius.CalendarHappeningBrief{HappeningBase: dbo.HappeningBase, WithRelated: dbo.WithRelated}
+	brief := dbo4calendarius.NewCalendarHappeningBriefFromDbo(dbo)
 	params.SpaceModuleEntry.Data.RecurringHappenings[happeningID] = brief
 	params.AddSpaceModuleUpdates(update.ByFieldPath(
 		[]string{dbo4calendarius.RecurringHappeningsField, happeningID}, brief,

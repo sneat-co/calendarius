@@ -1,0 +1,63 @@
+package dbo4calendarius
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
+
+// TestEveryHappeningParticipantRoleConstIsWellKnown enforces the pairing between
+// the constants and the hand-maintained well-known list. const4contactus learned
+// this the hard way: SpaceMemberRoleOwner was the one constant missing from
+// SpaceMemberWellKnownRoles, and every owner-granting invite raised a permanent
+// false alarm in the detector meant to catch unreviewed roles. Do not delete
+// this test to add a role faster.
+func TestEveryHappeningParticipantRoleConstIsWellKnown(t *testing.T) {
+	declared := []HappeningParticipantRole{
+		HappeningParticipantRoleParticipant,
+		HappeningParticipantRoleTeacher,
+		HappeningParticipantRoleOrganizer,
+		HappeningParticipantRoleAssistant,
+	}
+	for _, role := range declared {
+		if !slices.Contains(HappeningParticipantWellKnownRoles, role) {
+			t.Errorf("role const %q is not in HappeningParticipantWellKnownRoles", role)
+		}
+	}
+	if len(HappeningParticipantWellKnownRoles) != len(declared) {
+		t.Errorf("HappeningParticipantWellKnownRoles has %d entries, %d constants are declared:"+
+			" a role was added to the list without a constant (or this test was not updated)",
+			len(HappeningParticipantWellKnownRoles), len(declared))
+	}
+}
+
+// TestHappeningParticipantRoleValues pins the exact wire values. These are
+// persisted as `rolesOfItem` map KEYS in every space's happening documents, so
+// renaming one is a data migration, not a refactor.
+func TestHappeningParticipantRoleValues(t *testing.T) {
+	want := []string{"participant", "teacher", "organizer", "assistant"}
+	got := []string{
+		HappeningParticipantRoleParticipant,
+		HappeningParticipantRoleTeacher,
+		HappeningParticipantRoleOrganizer,
+		HappeningParticipantRoleAssistant,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("participant role values changed: got %v, want %v (this is stored data)", got, want)
+	}
+}
+
+func TestIsKnownHappeningParticipantRole(t *testing.T) {
+	for _, role := range HappeningParticipantWellKnownRoles {
+		if !IsKnownHappeningParticipantRole(role) {
+			t.Errorf("IsKnownHappeningParticipantRole(%q) = false, want true", role)
+		}
+	}
+	// The empty string must NOT be known: "no role supplied" is resolved to the
+	// default by the request layer, never treated as a valid stored role key.
+	for _, role := range []string{"", "Teacher", "TEACHER", " teacher", "student", "owner", "event-attendee"} {
+		if IsKnownHappeningParticipantRole(role) {
+			t.Errorf("IsKnownHappeningParticipantRole(%q) = true, want false", role)
+		}
+	}
+}

@@ -11,6 +11,10 @@ func validContactRef() dbo4linkage.ShortSpaceModuleItemRef {
 	return dbo4linkage.ShortSpaceModuleItemRef{ID: "contact1"}
 }
 
+func validHappeningContactRef() HappeningContactRef {
+	return HappeningContactRef{ShortSpaceModuleItemRef: validContactRef()}
+}
+
 func TestHappeningContactRequest_Validate(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -50,18 +54,18 @@ func TestHappeningContactsRequest_Validate(t *testing.T) {
 	}{
 		{"valid", HappeningContactsRequest{
 			HappeningRequest: validHappeningRequest(),
-			Contacts:         []dbo4linkage.ShortSpaceModuleItemRef{validContactRef()},
+			Contacts:         []HappeningContactRef{validHappeningContactRef()},
 		}, false},
 		{"invalid_happening_request", HappeningContactsRequest{
 			HappeningRequest: HappeningRequest{},
-			Contacts:         []dbo4linkage.ShortSpaceModuleItemRef{validContactRef()},
+			Contacts:         []HappeningContactRef{validHappeningContactRef()},
 		}, true},
 		{"empty_contacts", HappeningContactsRequest{
 			HappeningRequest: validHappeningRequest(),
 		}, true},
 		{"invalid_contact", HappeningContactsRequest{
 			HappeningRequest: validHappeningRequest(),
-			Contacts:         []dbo4linkage.ShortSpaceModuleItemRef{{}},
+			Contacts:         []HappeningContactRef{{}},
 		}, true},
 	}
 	for _, tt := range tests {

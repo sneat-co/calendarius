@@ -26,7 +26,14 @@ overrides:
   '@sneat/data': 0.27.0
   '@sneat/datagrid': 0.27.0
   '@sneat/dto': 0.27.0
-  '@sneat/extension-calendarius-contract': 0.27.0
+  # '@sneat/extension-calendarius-contract' is DELIBERATELY absent from this
+  # block. It was pinned here, and the reason given for keeping it ("pnpm keeps
+  # resolving the old version otherwise") was circular -- pnpm resolved the old
+  # version BECAUSE the override pinned it. `pnpm why` finds a single copy,
+  # reached from the workspace root and from @sneat/extension-contactus-ui's
+  # caret PEER; a peer does not force a second copy. package.json is the single
+  # source of truth for this package. This block is fleet debt owned by the
+  # override-removal lane: shrink it by one rather than grow it by habit.
   '@sneat/extension-calendarius-internal': 0.27.0
   '@sneat/extension-calendarius-shared': 0.27.0
   '@sneat/grid': 0.27.0

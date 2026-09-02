@@ -81,9 +81,13 @@ func (Service) CreateEvent(ctx context.Context, request convo4calendarius.Create
 		return convo4calendarius.Event{}, err
 	}
 	if len(request.ParticipantIDs) > 0 {
-		contacts := make([]dbo4linkage.ShortSpaceModuleItemRef, 0, len(request.ParticipantIDs))
+		// Role left empty, which resolves to "participant": the bot flow has no
+		// way to ask for a role and must keep producing exactly what it did.
+		contacts := make([]dto4calendarius.HappeningContactRef, 0, len(request.ParticipantIDs))
 		for _, contactID := range request.ParticipantIDs {
-			contacts = append(contacts, dbo4linkage.ShortSpaceModuleItemRef{ID: contactID, SpaceID: spaceID})
+			contacts = append(contacts, dto4calendarius.HappeningContactRef{
+				ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: contactID, SpaceID: spaceID},
+			})
 		}
 		if err = facade4calendarius.AddParticipantsToHappening(userCtx, dto4calendarius.HappeningContactsRequest{
 			HappeningRequest: dto4calendarius.HappeningRequest{
