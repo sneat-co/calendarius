@@ -82,7 +82,14 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 			dbo4linkage.RelationshipItemRolesCommand{
 				ItemRef: contactRef,
 				Add: &dbo4linkage.RolesCommand{
-					RolesOfItem: []string{"participant"},
+					// Was the hardcoded literal "participant". The role is
+					// validated against the closed vocabulary in
+					// HappeningContactRef.Validate, which
+					// AddParticipantsToHappening runs before this worker.
+					// dbo4linkage accepts ANY non-empty role string (see
+					// RelatedItem.validateRelationships), so the DTO layer is
+					// the only place an unknown role can be refused.
+					RolesOfItem: []string{contactShortRef.RoleOrDefault()},
 				},
 			},
 		); err != nil {
@@ -105,20 +112,18 @@ func addContactsToHappeningBriefInSpaceDbo(
 	userID string,
 	calendariusSpace dal4calendarius.CalendariusSpaceEntry,
 	happening dbo4calendarius.HappeningEntry,
-	contactRefs []dbo4linkage.ShortSpaceModuleItemRef,
+	contactRefs []dto4calendarius.HappeningContactRef,
 ) (updates []update.Update, err error) {
 	if len(contactRefs) == 0 {
 		return updates, fmt.Errorf("no contacts to add to happening")
 	}
 	spaceID := coretypes.SpaceID(calendariusSpace.Key.Parent().ID.(string))
 	happeningBriefPointer := calendariusSpace.Data.GetRecurringHappeningBrief(happening.ID)
-	var happeningBase dbo4calendarius.HappeningBase
 	if happeningBriefPointer == nil {
-		happeningBase = happening.Data.HappeningBase // Make copy so we do not affect the DTO object
-		happeningBriefPointer = &dbo4calendarius.CalendarHappeningBrief{
-			HappeningBase: happeningBase,
-			WithRelated:   happening.Data.WithRelated,
-		}
+		// Rebuilt from the record through the ONE shared projection, so adding
+		// a participant to a happening whose brief is missing cannot silently
+		// drop its tags (or the next field added to the brief).
+		happeningBriefPointer = dbo4calendarius.NewCalendarHappeningBriefFromDbo(happening.Data)
 	}
 	for _, contactShortRef := range contactRefs {
 		if contactShortRef.SpaceID == spaceID {
@@ -140,7 +145,10 @@ func addContactsToHappeningBriefInSpaceDbo(
 			dbo4linkage.RelationshipItemRolesCommand{
 				ItemRef: contactRef,
 				Add: &dbo4linkage.RolesCommand{
-					RolesOfItem: []string{"participant"},
+					// Must resolve the role the SAME way the happening record
+					// does, or the brief and the record would disagree about
+					// who the teacher is.
+					RolesOfItem: []string{contactShortRef.RoleOrDefault()},
 				},
 			})
 		if err != nil {

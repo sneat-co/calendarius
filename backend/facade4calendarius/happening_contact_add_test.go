@@ -98,9 +98,9 @@ func TestAddContactsToHappening_AddsEveryContact(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  pricesTestHappeningID,
 		},
-		Contacts: []dbo4linkage.ShortSpaceModuleItemRef{
-			{ID: "contact1"},
-			{ID: "contact2"},
+		Contacts: []dto4calendarius.HappeningContactRef{
+			{ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "contact1"}},
+			{ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "contact2"}},
 		},
 	}
 	if err := AddParticipantsToHappening(ctxWithUser, request); err != nil {

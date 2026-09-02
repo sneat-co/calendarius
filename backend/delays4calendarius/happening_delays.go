@@ -43,15 +43,31 @@ func delayedUpdateHappeningBrief(ctx context.Context, userID string, spaceID cor
 				return err
 			}
 			if params.SpaceItem.Record.Exists() {
-				brief := dbo4calendarius.CalendarHappeningBrief{
-					HappeningBase: params.SpaceItem.Data.HappeningBase,
-					WithRelated:   params.SpaceItem.Data.WithRelated,
+				// This worker REPLACES the whole brief, so anything the
+				// projection forgets is erased -- the participant-wipe bug
+				// class. Build it through the one shared projection so a new
+				// brief field cannot be lost here again.
+				brief := dbo4calendarius.NewCalendarHappeningBriefFromDbo(params.SpaceItem.Data)
+				if params.SpaceModuleEntry.Data.RecurringHappenings == nil {
+					params.SpaceModuleEntry.Data.RecurringHappenings = make(map[string]*dbo4calendarius.CalendarHappeningBrief, 1)
 				}
-				params.SpaceModuleEntry.Data.RecurringHappenings[params.SpaceItem.ID] = &brief
-				params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, params.SpaceItem.ID}, brief))
+				params.SpaceModuleEntry.Data.RecurringHappenings[params.SpaceItem.ID] = brief
+				params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, params.SpaceItem.ID}, *brief))
+				// PRE-EXISTING DEFECT, surfaced by
+				// TestDelayedUpdateHappeningBriefKeepsTags: neither branch here
+				// marked the record as changed, and dal4spaceus refuses to
+				// apply updates to an unmarked record
+				// ("space module record should be marked as changed before
+				// applying updates"), so this worker could never have written
+				// anything. It is latent rather than live -- nothing enqueues
+				// DelayUpdateHappeningBrief today -- but it is the brief write
+				// path tags must survive, so it is fixed here rather than left
+				// as a trap for the first caller.
+				params.SpaceModuleEntry.Record.MarkAsChanged()
 			} else if params.SpaceModuleEntry.Data.RecurringHappenings[params.SpaceItem.ID] != nil {
 				delete(params.SpaceModuleEntry.Data.RecurringHappenings, params.SpaceItem.ID)
 				params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.DeleteByFieldPath(dbo4calendarius.RecurringHappeningsField, happeningID))
+				params.SpaceModuleEntry.Record.MarkAsChanged()
 			}
 			return nil
 		},

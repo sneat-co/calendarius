@@ -2,6 +2,7 @@ package facade4calendarius
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record/update"
@@ -51,13 +52,32 @@ func updateHappeningTextsTxWorker(
 		params.HappeningUpdates = append(params.HappeningUpdates,
 			update.ByFieldName("description", request.Description))
 	}
+	// request.Tags == nil means "this request does not mention tags", which is
+	// what every already-deployed client sends. Only a request that names the
+	// field touches them.
+	tagsChanged := false
+	if request.Tags != nil {
+		tags := request.NormalizedTags()
+		if !slices.Equal(tags, params.Happening.Data.Tags) {
+			params.Happening.Data.Tags = tags
+			params.Happening.Record.MarkAsChanged()
+			var value any = tags
+			if len(tags) == 0 {
+				// Delete rather than write an empty array, so "no tags" reads
+				// back as an absent field exactly as it does on a fresh
+				// happening — one representation, not two.
+				value = update.DeleteField
+			}
+			params.HappeningUpdates = append(params.HappeningUpdates,
+				update.ByFieldName(dbo4calendarius.TagsField, value))
+			tagsChanged = true
+		}
+	}
 	if params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
 		brief := params.SpaceModuleEntry.Data.GetRecurringHappeningBrief(request.HappeningID)
 		if brief == nil {
-			brief = &dbo4calendarius.CalendarHappeningBrief{
-				HappeningBase: params.Happening.Data.HappeningBase,
-				WithRelated:   params.Happening.Data.WithRelated,
-			}
+			// One shared projection -- see NewCalendarHappeningBriefFromDbo.
+			brief = dbo4calendarius.NewCalendarHappeningBriefFromDbo(params.Happening.Data)
 			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, request.HappeningID}, brief))
 		} else {
 			if brief.Title != params.Happening.Data.Title {
@@ -74,6 +94,17 @@ func updateHappeningTextsTxWorker(
 					summary = brief.Summary
 				}
 				params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, request.HappeningID, "summary"}, summary))
+				params.SpaceModuleEntry.Record.MarkAsChanged()
+			}
+			// The brief is what the client READS, so a tag written only to the
+			// record would be invisible in the calendar.
+			if tagsChanged {
+				brief.Tags = params.Happening.Data.Tags
+				var tags any = brief.Tags
+				if len(brief.Tags) == 0 {
+					tags = update.DeleteField
+				}
+				params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, request.HappeningID, dbo4calendarius.TagsField}, tags))
 				params.SpaceModuleEntry.Record.MarkAsChanged()
 			}
 		}

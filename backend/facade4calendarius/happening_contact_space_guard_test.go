@@ -37,9 +37,9 @@ func TestAddParticipantsRefusesForeignSpaceContactRef(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  pricesTestHappeningID,
 		},
-		Contacts: []dbo4linkage.ShortSpaceModuleItemRef{
-			{ID: "contact1"},
-			{ID: "victimcontact", SpaceID: coretypes.SpaceID("otherschool")},
+		Contacts: []dto4calendarius.HappeningContactRef{
+			{ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "contact1"}},
+			{ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "victimcontact", SpaceID: coretypes.SpaceID("otherschool")}},
 		},
 	}
 
@@ -78,8 +78,8 @@ func TestRemoveParticipantsRefusesForeignSpaceContactRef(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  pricesTestHappeningID,
 		},
-		Contacts: []dbo4linkage.ShortSpaceModuleItemRef{
-			{ID: "victimcontact", SpaceID: coretypes.SpaceID("otherschool")},
+		Contacts: []dto4calendarius.HappeningContactRef{
+			{ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "victimcontact", SpaceID: coretypes.SpaceID("otherschool")}},
 		},
 	}
 
@@ -107,8 +107,8 @@ func TestAddParticipantsAllowsExplicitOwnSpaceRef(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  pricesTestHappeningID,
 		},
-		Contacts: []dbo4linkage.ShortSpaceModuleItemRef{
-			{ID: "contact1", SpaceID: pricesTestSpaceID},
+		Contacts: []dto4calendarius.HappeningContactRef{
+			{ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "contact1", SpaceID: pricesTestSpaceID}},
 		},
 	}
 	if err := AddParticipantsToHappening(ctxWithUser, request); err != nil {
@@ -152,8 +152,8 @@ func TestAddParticipantsRefusesSpaceSuffixSmuggledInTheID(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  pricesTestHappeningID,
 		},
-		Contacts: []dbo4linkage.ShortSpaceModuleItemRef{
-			{ID: "victim@otherschool"}, // NB SpaceID deliberately EMPTY
+		Contacts: []dto4calendarius.HappeningContactRef{
+			{ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "victim@otherschool"}}, // NB SpaceID deliberately EMPTY
 		},
 	}
 
@@ -291,8 +291,8 @@ func TestValidateCallerSuppliedContactSpacesRefusesSmuggledIDSuffixWithoutPanick
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			HappeningID:  pricesTestHappeningID,
 		},
-		Contacts: []dbo4linkage.ShortSpaceModuleItemRef{
-			{ID: "victim@otherschool"}, // NB SpaceID deliberately EMPTY
+		Contacts: []dto4calendarius.HappeningContactRef{
+			{ShortSpaceModuleItemRef: dbo4linkage.ShortSpaceModuleItemRef{ID: "victim@otherschool"}}, // NB SpaceID deliberately EMPTY
 		},
 	}
 

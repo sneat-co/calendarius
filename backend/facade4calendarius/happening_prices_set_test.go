@@ -193,3 +193,21 @@ func TestSetHappeningPrices_KeepsRelatedInRecurringBrief(t *testing.T) {
 		t.Errorf("happening record lost participant %q from related", pricesTestContactID)
 	}
 }
+
+// readRecurringBriefByID reads one recurring happening brief from the
+// calendarius space-module record. readRecurringBrief above is the fixed-ID
+// convenience over it, kept for the tests that predate created-ID happenings.
+func readRecurringBriefByID(t *testing.T, ctx context.Context, db dal.DB, happeningID string) *dbo4calendarius.CalendarHappeningBrief {
+	t.Helper()
+	moduleDbo := new(dbo4calendarius.CalendariusSpaceDbo)
+	rec := dalrecord.NewRecordWithData(
+		dbo4spaceus.NewSpaceModuleKey(pricesTestSpaceID, const4calendarius.ExtensionID), moduleDbo)
+	if err := db.Get(ctx, rec); err != nil {
+		t.Fatalf("read calendarius space module record: %v", err)
+	}
+	brief := moduleDbo.GetRecurringHappeningBrief(happeningID)
+	if brief == nil {
+		t.Fatalf("recurring happening brief %q is missing from the space module record", happeningID)
+	}
+	return brief
+}
