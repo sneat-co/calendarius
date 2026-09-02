@@ -188,6 +188,9 @@ export class HappeningPricesComponent {
       prices: [{ ...price, expenseQuantity }],
     };
     this.happeningService.setHappeningPrices(request).subscribe({
+      error: this.errorLogger.logErrorHandler(
+        `Failed to update happening price with ID=${price.id}`,
+      ),
       complete: () => {
         this.updatingPriceIDs.set(
           this.updatingPriceIDs().filter((id) => id !== price.id),

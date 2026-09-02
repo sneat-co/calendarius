@@ -25,15 +25,19 @@ vi.mock('firebase/firestore');
 describe('HappeningParticipantsComponent', () => {
   let component: HappeningParticipantsComponent;
   let fixture: ComponentFixture<HappeningParticipantsComponent>;
+  let logError: ReturnType<typeof vi.fn>;
+  let selectMultipleContacts: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
+    logError = vi.fn();
+    selectMultipleContacts = vi.fn();
     await TestBed.configureTestingModule({
       imports: [HappeningParticipantsComponent],
       providers: [
         { provide: ClassName, useValue: 'HappeningParticipantsComponent' },
         {
           provide: ErrorLogger,
-          useValue: { logError: vi.fn(), logErrorHandler: () => vi.fn() },
+          useValue: { logError, logErrorHandler: () => vi.fn() },
         },
         {
           provide: ActivatedRoute,
@@ -80,7 +84,10 @@ describe('HappeningParticipantsComponent', () => {
           useValue: { post: vi.fn(() => of({})), get: vi.fn(() => of({})) },
         },
         { provide: HappeningService, useValue: {} },
-        { provide: ContactsSelectorService, useValue: {} },
+        {
+          provide: ContactsSelectorService,
+          useValue: { selectMultipleContacts },
+        },
         SpaceComponentBaseParams,
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -103,5 +110,30 @@ describe('HappeningParticipantsComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('logs a failed add-participants through errorLogger instead of alert()', async () => {
+    // This environment (happy-dom) has no window.alert to spy on - stub one
+    // directly so a regression back to alert(err) still fails the assertion.
+    const alertSpy = vi.fn();
+    (globalThis as unknown as { alert: typeof alertSpy }).alert = alertSpy;
+    const boom = new Error('boom');
+    selectMultipleContacts.mockReturnValue(Promise.reject(boom));
+
+    (
+      component as unknown as {
+        addContact(event: Event, source: string): void;
+      }
+    ).addContact(new Event('click'), 'test');
+    // addContact()'s .then()/.catch() chain is plain-promise, not tracked by
+    // Angular's zoneless PendingTasks - whenStable() won't wait for it, so
+    // poll instead.
+    await vi.waitFor(() =>
+      expect(logError).toHaveBeenCalledWith(
+        boom,
+        'Failed to add participants',
+      ),
+    );
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 });
