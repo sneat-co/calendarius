@@ -9,6 +9,7 @@ describe('ResponsibilityService', () => {
     const api = { post: vi.fn(() => of({})), get: vi.fn(() => of([])) };
     TestBed.configureTestingModule({
       providers: [
+        ResponsibilityService,
         { provide: SneatApiService, useValue: api },
       ],
     });

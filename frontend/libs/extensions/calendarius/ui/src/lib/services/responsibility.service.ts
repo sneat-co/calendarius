@@ -1,4 +1,4 @@
-import { InjectionToken, inject } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { SneatApiService } from '@sneat/api';
 import {
   ICompleteResponsibilityOccurrenceRequest,
@@ -9,23 +9,9 @@ import {
 } from '@sneat/extension-calendarius-contract';
 import { Observable } from 'rxjs';
 
-export interface ResponsibilityService {
-  createScheduledResponsibility(
-    request: ICreateScheduledResponsibilityRequest,
-  ): Observable<IScheduledResponsibilityMutation>;
-  listResponsibilityOccurrences(
-    spaceID: string,
-    happeningID: string,
-    from: string,
-    to: string,
-  ): Observable<IResponsibilityOccurrence[]>;
-  completeResponsibilityOccurrence(
-    request: ICompleteResponsibilityOccurrenceRequest,
-  ): Observable<IResponsibilityCompletionMutation>;
-}
-
-class ResponsibilityServiceImpl implements ResponsibilityService {
-  constructor(private readonly sneatApiService: SneatApiService) {}
+@Injectable({ providedIn: 'root' })
+export class ResponsibilityService {
+  private readonly sneatApiService = inject(SneatApiService);
 
   createScheduledResponsibility(
     request: ICreateScheduledResponsibilityRequest,
@@ -57,11 +43,3 @@ class ResponsibilityServiceImpl implements ResponsibilityService {
     );
   }
 }
-
-export const ResponsibilityService = new InjectionToken<ResponsibilityService>(
-  'ResponsibilityService',
-  {
-    providedIn: 'root',
-    factory: () => new ResponsibilityServiceImpl(inject(SneatApiService)),
-  },
-);
