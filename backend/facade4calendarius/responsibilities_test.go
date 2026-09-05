@@ -2,6 +2,7 @@ package facade4calendarius
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -20,6 +21,39 @@ import (
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
+
+func TestScheduledResponsibilityPersistsGenericHappeningFieldsAndRejectsCrossSpaceRefs(t *testing.T) {
+	ctx, db, f := newResponsibilityFacade(t)
+	linked := calendariusmodels.CreateScheduledResponsibilityRequest{
+		RequestID: "linked-cleaning",
+		Spec:      responsibilitySpec(),
+		HappeningFields: &calendariusmodels.ResponsibilityHappeningFields{
+			Ext:     map[string]json.RawMessage{"listus": json.RawMessage(`{"listTemplate":{"sourceListID":"do!regular","destinationListID":"do!tasks"}}`)},
+			Related: json.RawMessage(`{"listus":{"lists":{"do!regular":{},"do!tasks":{}}}}`),
+		},
+	}
+	created, err := f.CreateScheduledResponsibility(ctx, "alice", string(responsibilityTestSpace), linked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbo := new(dbo4calendarius.HappeningDbo)
+	if err = db.Get(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(responsibilityTestSpace, created.Responsibility.ID), dbo)); err != nil {
+		t.Fatal(err)
+	}
+	if string(dbo.Ext["listus"]) != string(linked.HappeningFields.Ext["listus"]) || len(dbo.Related["listus"]["lists"]) != 2 {
+		t.Fatalf("happening composition not persisted: ext=%s related=%+v", dbo.Ext["listus"], dbo.Related)
+	}
+	if dbo.Responsibility == nil || dbo.Slots[responsibilitySlotID] == nil {
+		t.Fatal("generic happening fields overwrote reserved responsibility schedule")
+	}
+
+	foreign := linked
+	foreign.RequestID = "foreign-link"
+	foreign.HappeningFields = &calendariusmodels.ResponsibilityHappeningFields{Related: json.RawMessage(`{"listus":{"lists":{"do!regular@another_home":{}}}}`)}
+	if _, err = f.CreateScheduledResponsibility(ctx, "alice", string(responsibilityTestSpace), foreign); !errors.Is(err, contract4calendarius.ErrResponsibilityInvalid) {
+		t.Fatalf("cross-Space related ref error=%v", err)
+	}
+}
 
 const responsibilityTestSpace = coretypes.SpaceID("shared_home")
 

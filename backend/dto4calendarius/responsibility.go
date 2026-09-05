@@ -8,9 +8,10 @@ import (
 )
 
 type CreateScheduledResponsibilityRequest struct {
-	SpaceID   coretypes.SpaceID                             `json:"spaceID"`
-	RequestID string                                        `json:"requestID"`
-	Spec      calendariusmodels.ScheduledResponsibilitySpec `json:"spec"`
+	SpaceID         coretypes.SpaceID                                `json:"spaceID"`
+	RequestID       string                                           `json:"requestID"`
+	Spec            calendariusmodels.ScheduledResponsibilitySpec    `json:"spec"`
+	HappeningFields *calendariusmodels.ResponsibilityHappeningFields `json:"happeningFields,omitempty"`
 }
 
 func (v CreateScheduledResponsibilityRequest) Validate() error {
@@ -21,7 +22,7 @@ func (v CreateScheduledResponsibilityRequest) Validate() error {
 }
 
 func (v CreateScheduledResponsibilityRequest) Contract() calendariusmodels.CreateScheduledResponsibilityRequest {
-	return calendariusmodels.CreateScheduledResponsibilityRequest{RequestID: v.RequestID, Spec: v.Spec}
+	return calendariusmodels.CreateScheduledResponsibilityRequest{RequestID: v.RequestID, Spec: v.Spec, HappeningFields: v.HappeningFields}
 }
 
 type CompleteResponsibilityOccurrenceRequest struct {

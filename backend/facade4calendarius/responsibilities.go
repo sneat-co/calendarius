@@ -16,6 +16,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
 	dal4spaceus "github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
@@ -77,6 +78,10 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 		if err := validateRoster(request.Spec.Assignment.RosterContactIDs, contacts); err != nil {
 			return err
 		}
+		ext, related, err := responsibilityHappeningFields(space, request.HappeningFields)
+		if err != nil {
+			return err
+		}
 		happeningID := responsibilityHappeningID(userID, spaceID, request.RequestID)
 		duration := request.Spec.DurationMinutes
 		if duration == 0 {
@@ -85,9 +90,9 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 		startClock, _ := time.Parse("15:04", request.Spec.StartTime)
 		endClock := startClock.Add(time.Duration(duration) * time.Minute)
 		slot := &dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{Timing: dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Date: request.Spec.FirstDate, Time: request.Spec.StartTime}, End: dbo4calendarius.DateTime{Time: endClock.Format("15:04")}, DurationInMinutes: duration, TimeZone: request.Spec.TimeZone}, Repeats: dbo4calendarius.RepeatPeriodWeekly, Weekdays: []dbo4calendarius.WeekdayCode{request.Spec.Weekday}}}
-		dbo := &dbo4calendarius.HappeningDbo{HappeningBase: dbo4calendarius.HappeningBase{Type: dbo4calendarius.HappeningTypeRecurring, Kind: dbo4calendarius.HappeningKindTask, Status: dbo4calendarius.HappeningStatusActive, Title: request.Spec.Title, Slots: map[string]*dbo4calendarius.HappeningSlot{responsibilitySlotID: slot}, Responsibility: &request.Spec}, Description: request.Spec.Description, CreatedFields: with.CreatedFields{CreatedByField: with.CreatedByField{CreatedBy: userID}, CreatedAtField: with.CreatedAtField{CreatedAt: params.Started.UTC()}}}
+		dbo := &dbo4calendarius.HappeningDbo{HappeningBase: dbo4calendarius.HappeningBase{Type: dbo4calendarius.HappeningTypeRecurring, Kind: dbo4calendarius.HappeningKindTask, Status: dbo4calendarius.HappeningStatusActive, Title: request.Spec.Title, Slots: map[string]*dbo4calendarius.HappeningSlot{responsibilitySlotID: slot}, Responsibility: &request.Spec, Ext: ext}, WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{WithRelated: dbo4linkage.WithRelated{Related: related}}, Description: request.Spec.Description, CreatedFields: with.CreatedFields{CreatedByField: with.CreatedByField{CreatedBy: userID}, CreatedAtField: with.CreatedAtField{CreatedAt: params.Started.UTC()}}}
 		dbo.UserIDs = append([]string(nil), params.Space.Data.UserIDs...)
-		dbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+		_ = dbo4linkage.UpdateRelatedIDs(space, &dbo.WithRelated, &dbo.WithRelatedIDs)
 		if err := dbo.Validate(); err != nil {
 			return fmt.Errorf("%w: %v", contract4calendarius.ErrResponsibilityInvalid, err)
 		}
@@ -109,6 +114,26 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 		return calendariusmodels.ScheduledResponsibilityMutation{}, mapResponsibilityError(err)
 	}
 	return result, nil
+}
+
+func responsibilityHappeningFields(space coretypes.SpaceID, fields *calendariusmodels.ResponsibilityHappeningFields) (map[coretypes.ExtID]json.RawMessage, dbo4linkage.RelatedModules, error) {
+	if fields == nil {
+		return nil, nil, nil
+	}
+	ext := make(map[coretypes.ExtID]json.RawMessage, len(fields.Ext))
+	for id, payload := range fields.Ext {
+		ext[coretypes.ExtID(id)] = append(json.RawMessage(nil), payload...)
+	}
+	var related dbo4linkage.RelatedModules
+	if len(fields.Related) > 0 {
+		if err := json.Unmarshal(fields.Related, &related); err != nil {
+			return nil, nil, fmt.Errorf("%w: invalid happeningFields.related: %v", contract4calendarius.ErrResponsibilityInvalid, err)
+		}
+		if err := facade4linkage.ValidateCallerSuppliedRelatedRefs(space, related); err != nil {
+			return nil, nil, fmt.Errorf("%w: %v", contract4calendarius.ErrResponsibilityInvalid, err)
+		}
+	}
+	return ext, related, nil
 }
 
 func (v *ScheduledResponsibilitiesFacade) ListResponsibilityOccurrences(ctx context.Context, userID, spaceID, happeningID string, from, to time.Time) (result []calendariusmodels.ResponsibilityOccurrence, err error) {
