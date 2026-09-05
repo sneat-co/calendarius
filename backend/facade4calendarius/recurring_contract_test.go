@@ -27,7 +27,9 @@ func TestRecurringFacadeProjectsUpdatesAndExpands(t *testing.T) {
 	// A record with no related items yet must carry the canonical
 	// placeholder relatedIDs=['-'] rather than an empty/nil slice.
 	dbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}
-	dbo.Ext = map[coretypes.ExtID]json.RawMessage{"consumer": json.RawMessage(`{"v":1}`)}
+	// Reproduce the actual arrayValue integer representation Firestore used for
+	// json.RawMessage before extension values became native Firestore values.
+	dbo.Ext = map[coretypes.ExtID]any{"consumer": []any{int64('{'), int64('"'), int64('v'), int64('"'), int64(':'), int64('1'), int64('}')}}
 	dbo.Slots = map[string]*dbo4calendarius.HappeningSlot{
 		"weekly": {HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
 			Timing: dbo4calendarius.Timing{
@@ -51,6 +53,13 @@ func TestRecurringFacadeProjectsUpdatesAndExpands(t *testing.T) {
 	}
 	if err = facade.SetExtensionData(ctx, "spot~one", "h1", "consumer", json.RawMessage(`{"v":2}`)); err != nil {
 		t.Fatal(err)
+	}
+	stored := new(dbo4calendarius.HappeningDbo)
+	if err = db.Get(ctx, dalrecord.NewRecordWithData(recurringHappeningKey("spot~one", "h1"), stored)); err != nil {
+		t.Fatal(err)
+	}
+	if object, ok := stored.Ext["consumer"].(map[string]any); !ok || object["v"] != float64(2) {
+		t.Fatalf("extension data stored as %#v, want native object", stored.Ext["consumer"])
 	}
 	got, err = facade.GetRecurring(ctx, "spot~one", "h1")
 	if err != nil || string(got.Extensions["consumer"]) != `{"v":2}` {

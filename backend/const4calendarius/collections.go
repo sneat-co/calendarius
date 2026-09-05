@@ -6,4 +6,6 @@ const (
 	EventHappeningReceiptsCollection      = "eventHappeningReceipts"
 	EventHappeningAuditsCollection        = "eventHappeningAudits"
 	HierarchyAttachmentReceiptsCollection = "hierarchyAttachmentReceipts"
+	ResponsibilityCompletionCollection    = "responsibilityCompletions"
+	ResponsibilityReceiptCollection       = "responsibilityReceipts"
 )

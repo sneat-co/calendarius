@@ -36,13 +36,63 @@ func recurringHappeningKey(spaceID, happeningID string) *dalrecord.Key {
 func recurringProjection(id string, dbo *dbo4calendarius.HappeningDbo) calendariusmodels.RecurringHappening {
 	extensions := make(map[string]json.RawMessage, len(dbo.Ext))
 	for extensionID, data := range dbo.Ext {
-		extensions[string(extensionID)] = data
+		switch data := data.(type) {
+		case json.RawMessage: // Compatibility with records written before object storage.
+			extensions[string(extensionID)] = append(json.RawMessage(nil), data...)
+		case []byte: // Firestore decoders may expose the legacy RawMessage as bytes.
+			extensions[string(extensionID)] = append(json.RawMessage(nil), data...)
+		case []any:
+			// Firestore encoded the old json.RawMessage alias as an arrayValue of
+			// integer codepoints. Decode that exact legacy representation while
+			// retaining ordinary JSON arrays as arrays.
+			if legacy, ok := legacyRawMessage(data); ok {
+				extensions[string(extensionID)] = legacy
+				break
+			}
+			encoded, err := json.Marshal(data)
+			if err == nil {
+				extensions[string(extensionID)] = encoded
+			}
+		default:
+			encoded, err := json.Marshal(data)
+			if err == nil {
+				extensions[string(extensionID)] = encoded
+			}
+		}
 	}
 	return calendariusmodels.RecurringHappening{
 		ID:         id,
 		Active:     dbo.Status == dbo4calendarius.HappeningStatusActive,
 		Extensions: extensions,
 	}
+}
+
+func legacyRawMessage(values []any) (json.RawMessage, bool) {
+	data := make([]byte, len(values))
+	for i, value := range values {
+		var codepoint int64
+		switch value := value.(type) {
+		case int:
+			codepoint = int64(value)
+		case int64:
+			codepoint = value
+		case float64:
+			codepoint = int64(value)
+			if float64(codepoint) != value {
+				return nil, false
+			}
+		default:
+			return nil, false
+		}
+		if codepoint < 0 || codepoint > 255 {
+			return nil, false
+		}
+		data[i] = byte(codepoint)
+	}
+	if !json.Valid(data) {
+		return nil, false
+	}
+	return json.RawMessage(data), true
 }
 
 // ListActiveRecurring returns active recurring happenings of the requested kind.
@@ -88,6 +138,10 @@ func (f *RecurringFacade) GetRecurring(ctx context.Context, spaceID, happeningID
 
 // SetExtensionData updates one extension-owned blob without changing calendar fields.
 func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeningID, extensionID string, data json.RawMessage) error {
+	var decoded any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return fmt.Errorf("invalid extension JSON: %w", err)
+	}
 	return f.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		dbo := new(dbo4calendarius.HappeningDbo)
 		record := dalrecord.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
@@ -95,9 +149,9 @@ func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeni
 			return err
 		}
 		if dbo.Ext == nil {
-			dbo.Ext = make(map[coretypes.ExtID]json.RawMessage)
+			dbo.Ext = make(map[coretypes.ExtID]any)
 		}
-		dbo.Ext[coretypes.ExtID(extensionID)] = data
+		dbo.Ext[coretypes.ExtID(extensionID)] = decoded
 		return tx.Set(ctx, record)
 	})
 }

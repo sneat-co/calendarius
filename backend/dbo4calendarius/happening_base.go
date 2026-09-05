@@ -1,11 +1,11 @@
 package dbo4calendarius
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/dal-go/record/update"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/strongo/validation"
@@ -24,7 +24,13 @@ type HappeningBase struct {
 	// extension id (e.g. "eventus"). It lets a hosting module store its own
 	// fields on the happening instead of in a separate overlay document, while
 	// calendarius stays agnostic to the blob shapes.
-	Ext map[coretypes.ExtID]json.RawMessage `json:"ext,omitempty" firestore:"ext,omitempty"`
+	// Values are decoded JSON objects rather than json.RawMessage byte slices.
+	// Firestore otherwise persists RawMessage as an array of integer codepoints,
+	// which browser clients cannot consume as extension data.
+	Ext map[coretypes.ExtID]any `json:"ext,omitempty" firestore:"ext,omitempty"`
+	// Responsibility is a generic scheduled-assignment policy. Product verticals
+	// may present it as chores, duties, or another user-facing concept.
+	Responsibility *calendariusmodels.ScheduledResponsibilitySpec `json:"responsibility,omitempty" firestore:"responsibility,omitempty"`
 	WithHappeningPrices
 }
 
@@ -131,6 +137,14 @@ func (v *HappeningBase) Validate() error {
 	}
 	if err := v.WithHappeningPrices.Validate(); err != nil {
 		return err // No need for field name as it reported by WithHappeningPrices.Validate()
+	}
+	if v.Responsibility != nil {
+		if v.Kind != HappeningKindTask || v.Type != HappeningTypeRecurring {
+			return validation.NewErrBadRecordFieldValue("responsibility", "requires a recurring task happening")
+		}
+		if err := v.Responsibility.Validate(); err != nil {
+			return validation.NewErrBadRecordFieldValue("responsibility", err.Error())
+		}
 	}
 	for i, price := range v.Prices {
 		if price.ID == "" {
