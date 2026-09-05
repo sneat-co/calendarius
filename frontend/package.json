@@ -28,7 +28,7 @@
     "@sneat/core": "0.27.8",
     "@sneat/dto": "0.27.8",
     "@sneat/extension-assetus-contract": "^0.2.0",
-    "@sneat/extension-calendarius-contract": "^0.27.4",
+    "@sneat/extension-calendarius-contract": "^0.27.6",
     "@sneat/extension-contactus-contract": "0.12.8",
     "@sneat/extension-contactus-ui": "0.14.12",
     "@sneat/random": "0.0.4",
