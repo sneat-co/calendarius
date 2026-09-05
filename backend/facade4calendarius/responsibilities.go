@@ -116,13 +116,17 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 	return result, nil
 }
 
-func responsibilityHappeningFields(space coretypes.SpaceID, fields *calendariusmodels.ResponsibilityHappeningFields) (map[coretypes.ExtID]json.RawMessage, dbo4linkage.RelatedModules, error) {
+func responsibilityHappeningFields(space coretypes.SpaceID, fields *calendariusmodels.ResponsibilityHappeningFields) (map[coretypes.ExtID]any, dbo4linkage.RelatedModules, error) {
 	if fields == nil {
 		return nil, nil, nil
 	}
-	ext := make(map[coretypes.ExtID]json.RawMessage, len(fields.Ext))
+	ext := make(map[coretypes.ExtID]any, len(fields.Ext))
 	for id, payload := range fields.Ext {
-		ext[coretypes.ExtID(id)] = append(json.RawMessage(nil), payload...)
+		var object map[string]any
+		if err := json.Unmarshal(payload, &object); err != nil {
+			return nil, nil, fmt.Errorf("%w: invalid happeningFields.ext[%s]: %v", contract4calendarius.ErrResponsibilityInvalid, id, err)
+		}
+		ext[coretypes.ExtID(id)] = object
 	}
 	var related dbo4linkage.RelatedModules
 	if len(fields.Related) > 0 {

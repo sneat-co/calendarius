@@ -1,7 +1,6 @@
 package dbo4calendarius
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -25,7 +24,10 @@ type HappeningBase struct {
 	// extension id (e.g. "eventus"). It lets a hosting module store its own
 	// fields on the happening instead of in a separate overlay document, while
 	// calendarius stays agnostic to the blob shapes.
-	Ext map[coretypes.ExtID]json.RawMessage `json:"ext,omitempty" firestore:"ext,omitempty"`
+	// Values are decoded JSON objects rather than json.RawMessage byte slices.
+	// Firestore otherwise persists RawMessage as an array of integer codepoints,
+	// which browser clients cannot consume as extension data.
+	Ext map[coretypes.ExtID]any `json:"ext,omitempty" firestore:"ext,omitempty"`
 	// Responsibility is a generic scheduled-assignment policy. Product verticals
 	// may present it as chores, duties, or another user-facing concept.
 	Responsibility *calendariusmodels.ScheduledResponsibilitySpec `json:"responsibility,omitempty" firestore:"responsibility,omitempty"`
