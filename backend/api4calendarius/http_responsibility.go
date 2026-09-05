@@ -1,15 +1,30 @@
 package api4calendarius
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/calendarius/backend/facade4calendarius"
+	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-go-core/apicore"
 	"github.com/sneat-co/sneat-go-core/apicore/verify"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/strongo/validation"
 )
+
+func responsibilityHTTPError(err error) error {
+	switch {
+	case errors.Is(err, contract4calendarius.ErrResponsibilityUnauthorized):
+		return fmt.Errorf("%w: %w", facade.ErrForbidden, err)
+	case errors.Is(err, contract4calendarius.ErrResponsibilityInvalid):
+		return validation.NewBadRequestError(err)
+	default:
+		return err
+	}
+}
 
 func responsibilityFacade(ctx facade.ContextWithUser) (*facade4calendarius.ScheduledResponsibilitiesFacade, error) {
 	db, err := facade.GetSneatDB(ctx)
@@ -31,7 +46,7 @@ func httpCreateScheduledResponsibility(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := f.CreateScheduledResponsibility(ctx, ctx.User().GetUserID(), string(request.SpaceID), request.Contract())
-	apicore.ReturnJSON(ctx, w, r, http.StatusCreated, err, &result)
+	apicore.ReturnJSON(ctx, w, r, http.StatusCreated, responsibilityHTTPError(err), &result)
 }
 
 func httpCompleteResponsibilityOccurrence(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +61,7 @@ func httpCompleteResponsibilityOccurrence(w http.ResponseWriter, r *http.Request
 		return
 	}
 	result, err := f.CompleteResponsibilityOccurrence(ctx, ctx.User().GetUserID(), string(request.SpaceID), request.Contract())
-	apicore.ReturnJSON(ctx, w, r, http.StatusOK, err, &result)
+	apicore.ReturnJSON(ctx, w, r, http.StatusOK, responsibilityHTTPError(err), &result)
 }
 
 func httpListResponsibilityOccurrences(w http.ResponseWriter, r *http.Request) {
@@ -71,5 +86,5 @@ func httpListResponsibilityOccurrences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := f.ListResponsibilityOccurrences(ctx, ctx.User().GetUserID(), q.Get("spaceID"), q.Get("happeningID"), from, to)
-	apicore.ReturnJSON(ctx, w, r, http.StatusOK, err, &result)
+	apicore.ReturnJSON(ctx, w, r, http.StatusOK, responsibilityHTTPError(err), &result)
 }
