@@ -2,6 +2,7 @@ package dbo4calendarius
 
 import (
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -148,7 +149,9 @@ func Occurrences(
 			}
 		}
 
-		// Walk every day in [from, to) in the target location.
+		// Walk every day in [from, to) in the target location. A recurring
+		// slot's optional start date is its lower bound; this is required for
+		// stable scheduled-order assignment anchored to a first occurrence.
 		// We step by wall-clock days to honour DST (a wall-clock day in a
 		// DST-shifting zone is 23h or 25h long).
 		fromLocal := from.In(loc)
@@ -157,6 +160,11 @@ func Occurrences(
 		// Start at midnight of the from-day.
 		y, m, d := fromLocal.Date()
 		cursor := time.Date(y, m, d, 0, 0, 0, 0, loc)
+		if slot.Start.Date != "" {
+			if anchor, err := time.ParseInLocation(time.DateOnly, slot.Start.Date, loc); err == nil && cursor.Before(anchor) {
+				cursor = anchor
+			}
+		}
 
 		for cursor.Before(toLocal) {
 			cw := cursor.Weekday()
@@ -198,5 +206,11 @@ func Occurrences(
 		}
 	}
 
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].Start.Equal(results[j].Start) {
+			return results[i].SlotID < results[j].SlotID
+		}
+		return results[i].Start.Before(results[j].Start)
+	})
 	return results
 }

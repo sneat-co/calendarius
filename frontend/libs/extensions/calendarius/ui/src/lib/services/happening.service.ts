@@ -1,7 +1,7 @@
 import { Injectable, NgModule, inject, Injector } from '@angular/core';
 import { IFilter, SneatApiService } from '@sneat/api';
 import { dateToIso } from '@sneat/core';
-import { HappeningStatus, IHappeningBrief, IHappeningDbo, validateHappeningDto, WeekdayCode2, IHappeningContext, IHappeningPrice, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
+import { HappeningStatus, IHappeningBrief, IHappeningDbo, validateHappeningDto, WeekdayCode2, IHappeningContext, IHappeningPrice, IHappeningSlotWithID, ICreateScheduledResponsibilityRequest, IScheduledResponsibilityMutation, IResponsibilityOccurrence, ICompleteResponsibilityOccurrenceRequest, IResponsibilityCompletionMutation } from '@sneat/extension-calendarius-contract';
 import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import { ISpaceContext, ISpaceRequest } from '@sneat/space-models';
 import {
@@ -160,6 +160,36 @@ export class HappeningService {
       IHappeningBrief,
       IHappeningDbo
     >(inject(Injector), 'calendarius', 'happenings', afs, sneatApiService);
+  }
+
+  public createScheduledResponsibility(
+    request: ICreateScheduledResponsibilityRequest,
+  ): Observable<IScheduledResponsibilityMutation> {
+    return this.sneatApiService.post<IScheduledResponsibilityMutation>(
+      'responsibilities/create',
+      request,
+    );
+  }
+
+  public listResponsibilityOccurrences(
+    spaceID: string,
+    happeningID: string,
+    from: string,
+    to: string,
+  ): Observable<IResponsibilityOccurrence[]> {
+    const query = new URLSearchParams({ spaceID, happeningID, from, to });
+    return this.sneatApiService.get<IResponsibilityOccurrence[]>(
+      `responsibilities/occurrences?${query.toString()}`,
+    );
+  }
+
+  public completeResponsibilityOccurrence(
+    request: ICompleteResponsibilityOccurrenceRequest,
+  ): Observable<IResponsibilityCompletionMutation> {
+    return this.sneatApiService.post<IResponsibilityCompletionMutation>(
+      'responsibilities/complete',
+      request,
+    );
   }
 
   public createHappening(
