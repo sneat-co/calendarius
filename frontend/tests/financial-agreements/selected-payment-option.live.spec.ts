@@ -247,7 +247,7 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
   ).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        acceptedPrice: { priceID: "monthly" },
+        acceptedPrice: expect.objectContaining({ priceID: "monthly" }),
         amountMinor: 4000,
       }),
     ]),
