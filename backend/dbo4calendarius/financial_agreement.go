@@ -16,6 +16,7 @@ const (
 	FinancialAgreementOperationsCollection  = "operations"
 	FinancialAgreementGrantsCollection      = "financialAgreementGrants"
 	FinancialAgreementEnrollmentsCollection = "financialAgreementEnrollments"
+	FinancialEnrollmentOperationsCollection = "financialEnrollmentOperations"
 )
 
 type FinancialAgreementEnrollmentSelectionDbo struct {
@@ -24,8 +25,25 @@ type FinancialAgreementEnrollmentSelectionDbo struct {
 	EffectiveToISO   string `json:"effectiveToISO,omitempty" firestore:"effectiveToISO,omitempty"`
 }
 type FinancialAgreementEnrollmentDbo struct {
-	HappeningID string                                     `json:"happeningID" firestore:"happeningID"`
-	Selections  []FinancialAgreementEnrollmentSelectionDbo `json:"selections" firestore:"selections"`
+	HappeningID    string                                     `json:"happeningID" firestore:"happeningID"`
+	ScopeKind      string                                     `json:"scopeKind,omitempty" firestore:"scopeKind,omitempty"`
+	SubjectRefs    []FinancialEnrollmentSubjectRefDbo         `json:"subjectRefs,omitempty" firestore:"subjectRefs,omitempty"`
+	IdentityStatus string                                     `json:"identityStatus,omitempty" firestore:"identityStatus,omitempty"`
+	CreatedAt      time.Time                                  `json:"createdAt,omitempty" firestore:"createdAt,omitempty"`
+	CreatedBy      string                                     `json:"createdBy,omitempty" firestore:"createdBy,omitempty"`
+	Selections     []FinancialAgreementEnrollmentSelectionDbo `json:"selections" firestore:"selections"`
+}
+
+type FinancialEnrollmentSubjectRefDbo struct {
+	ExtensionID string `json:"extensionID" firestore:"extensionID"`
+	EntityID    string `json:"entityID" firestore:"entityID"`
+}
+
+type FinancialEnrollmentOperationDbo struct {
+	CommandVersion int       `json:"commandVersion" firestore:"commandVersion"`
+	Fingerprint    string    `json:"fingerprint" firestore:"fingerprint"`
+	EnrollmentID   string    `json:"enrollmentID" firestore:"enrollmentID"`
+	CreatedAt      time.Time `json:"createdAt" firestore:"createdAt"`
 }
 
 type FinancialPartyRefDbo struct {
@@ -142,4 +160,8 @@ func NewFinancialAgreementGrantKey(reportingSpaceID coretypes.SpaceID, ownerSpac
 
 func NewFinancialAgreementEnrollmentRecord(spaceID coretypes.SpaceID, enrollmentID string, data *FinancialAgreementEnrollmentDbo) record.Record {
 	return record.NewRecordWithData(dbo4spaceus.NewSpaceModuleItemKey(spaceID, const4calendarius.ExtensionID, FinancialAgreementEnrollmentsCollection, enrollmentID), data)
+}
+
+func NewFinancialEnrollmentOperationRecord(spaceID coretypes.SpaceID, operationID string, data *FinancialEnrollmentOperationDbo) record.Record {
+	return record.NewRecordWithData(dbo4spaceus.NewSpaceModuleItemKey(spaceID, const4calendarius.ExtensionID, FinancialEnrollmentOperationsCollection, operationID), data)
 }

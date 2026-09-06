@@ -9,7 +9,7 @@ require (
 	github.com/dal-go/dalgo v0.79.3
 	github.com/dal-go/record v0.1.3
 	github.com/sneat-co/sneat-core-modules v0.70.7
-	github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8-0.20260906160105-81cef146fe98
+	github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8-0.20260906170832-3d8211c889f8
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.8
 	github.com/sneat-co/sneat-go-core v0.67.10-0.20260906165239-201544baf4e1
 	github.com/stretchr/testify v1.12.1

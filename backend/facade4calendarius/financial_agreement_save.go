@@ -99,6 +99,9 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 		if currentRecord.Exists() && (current.EnrollmentID != request.EnrollmentID || current.HappeningID != request.HappeningID || current.OwnerSpaceID != request.OwnerSpaceID) {
 			return ErrFinancialAgreementConflict
 		}
+		if !enrollmentRecord.Exists() || enrollment.IdentityStatus != financialEnrollmentIdentityVerified || enrollment.HappeningID != request.HappeningID {
+			return fmt.Errorf("%w: agreement requires a verified enrollment", ErrFinancialAgreementInvalidRequest)
+		}
 		if err = s.validateAgreementReferences(txCtx, tx, request); err != nil {
 			return err
 		}

@@ -20,6 +20,7 @@ func TestSaveFinancialAgreementIsAuditedCASAndReplaySafe(t *testing.T) {
 	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
 	seedSpaceForPrices(t, ctx, db)
 	seedRecurringHappeningWithParticipant(t, ctx, db)
+	resolveTestFinancialEnrollment(t, ctx, db)
 	priceRequest := priceRequest(4000)
 	priceRequest.Prices[0].ID = ""
 	if err := SetHappeningPrices(facade.NewContextWithUserID(ctx, pricesTestUserID), priceRequest); err != nil {
@@ -114,6 +115,7 @@ func TestConcurrentFinancialAgreementSelectionAllowsOneOverlappingWinner(t *test
 	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
 	seedSpaceForPrices(t, ctx, db)
 	seedRecurringHappeningWithParticipant(t, ctx, db)
+	resolveTestFinancialEnrollment(t, ctx, db)
 	priceRequest := priceRequest(4000)
 	priceRequest.Prices[0].ID = ""
 	if err := SetHappeningPrices(facade.NewContextWithUserID(ctx, pricesTestUserID), priceRequest); err != nil {
@@ -124,7 +126,6 @@ func TestConcurrentFinancialAgreementSelectionAllowsOneOverlappingWinner(t *test
 		t.Fatal(err)
 	}
 	base := validAgreementSaveRequest(happening.Data.Prices[0].ID, happening.Data.PriceRevision)
-	base.EnrollmentID = "concurrent-enrolment"
 	requests := []calendariusmodels.SaveFinancialAgreementRequest{base, base}
 	requests[0].AgreementID, requests[0].OperationID = "agreement-a", "operation-a"
 	requests[1].AgreementID, requests[1].OperationID = "agreement-b", "operation-b"
@@ -197,6 +198,7 @@ func TestSaveFinancialAgreementRequiresOwnerReferenceProof(t *testing.T) {
 	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
 	seedSpaceForPrices(t, ctx, db)
 	seedRecurringHappeningWithParticipant(t, ctx, db)
+	resolveTestFinancialEnrollment(t, ctx, db)
 	priceRequest := priceRequest(4000)
 	priceRequest.Prices[0].ID = ""
 	if err := SetHappeningPrices(facade.NewContextWithUserID(ctx, pricesTestUserID), priceRequest); err != nil {
@@ -217,14 +219,49 @@ func TestSaveFinancialAgreementRequiresOwnerReferenceProof(t *testing.T) {
 	}
 }
 
+func TestSaveFinancialAgreementRejectsUnissuedEnrollmentAlias(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedRecurringHappeningWithParticipant(t, ctx, db)
+	priceRequest := priceRequest(4000)
+	priceRequest.Prices[0].ID = ""
+	if err := SetHappeningPrices(facade.NewContextWithUserID(ctx, pricesTestUserID), priceRequest); err != nil {
+		t.Fatal(err)
+	}
+	happening := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID)
+	if err := db.Get(ctx, happening.Record); err != nil {
+		t.Fatal(err)
+	}
+	request := validAgreementSaveRequest(happening.Data.Prices[0].ID, happening.Data.PriceRevision)
+	request.EnrollmentID = "caller-invented-alias"
+	if _, err := newTestFinancialAgreementService(db).Save(ctx, pricesTestUserID, request); !errors.Is(err, ErrFinancialAgreementInvalidRequest) {
+		t.Fatalf("err=%v", err)
+	}
+}
+
 func validAgreementSaveRequest(priceID string, priceRevision int64) calendariusmodels.SaveFinancialAgreementRequest {
+	_, enrollmentID, err := financialEnrollmentFingerprints(validFinancialEnrollmentRequest("enrollment-operation"))
+	if err != nil {
+		panic(err)
+	}
 	return calendariusmodels.SaveFinancialAgreementRequest{
-		OwnerSpaceID: string(pricesTestSpaceID), ReportingSpaceID: string(pricesTestSpaceID), AgreementID: "agreement-1", EnrollmentID: "child-enrolment", HappeningID: pricesTestHappeningID,
+		OwnerSpaceID: string(pricesTestSpaceID), ReportingSpaceID: string(pricesTestSpaceID), AgreementID: "agreement-1", EnrollmentID: enrollmentID, HappeningID: pricesTestHappeningID,
 		PriceID: priceID, ExpectedPriceRevision: priceRevision, Quantity: 1, OperationID: "operation-create", ExpectedRevision: 0,
 		State: calendariusmodels.FinancialAgreementStateRecordedExternal, ReportingSpaceSide: calendariusmodels.FinancialAgreementSidePayer,
 		Payers:              []calendariusmodels.FinancialPartyWeight{{Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(pricesTestSpaceID)}, Shares: 1}},
 		Receivers:           []calendariusmodels.FinancialPartyWeight{{Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: string(pricesTestSpaceID), ContactID: pricesTestContactID}, Shares: 1}},
 		ContactAttributions: []calendariusmodels.FinancialAttributionWeight{{ID: pricesTestContactID, Shares: 1}}, AssetAttributions: []calendariusmodels.FinancialAttributionWeight{}, EffectiveFromISO: "2026-09-01",
+	}
+}
+
+func validFinancialEnrollmentRequest(operationID string) calendariusmodels.ResolveFinancialEnrollmentRequest {
+	return calendariusmodels.ResolveFinancialEnrollmentRequest{OwnerSpaceID: string(pricesTestSpaceID), HappeningID: pricesTestHappeningID, OperationID: operationID, Scope: calendariusmodels.FinancialEnrollmentScope{Kind: calendariusmodels.FinancialEnrollmentScopeWholeHappening, Subjects: []calendariusmodels.FinancialEnrollmentSubjectRef{}}}
+}
+
+func resolveTestFinancialEnrollment(t *testing.T, ctx context.Context, db dal.DB) {
+	t.Helper()
+	if _, err := newTestFinancialAgreementService(db).ResolveEnrollment(ctx, pricesTestUserID, validFinancialEnrollmentRequest("enrollment-operation")); err != nil {
+		t.Fatal(err)
 	}
 }
 
