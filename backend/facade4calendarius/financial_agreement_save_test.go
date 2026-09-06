@@ -82,8 +82,12 @@ func TestSaveFinancialAgreementIsAuditedCASAndReplaySafe(t *testing.T) {
 		t.Fatalf("read=%+v err=%v", read, err)
 	}
 	limited, err := service.Read(ctx, pricesTestUserID, FinancialAgreementReadRequest{OwnerSpaceID: string(pricesTestSpaceID), AgreementID: request.AgreementID, HistoryLimit: 1})
-	if err != nil || limited.HistoryComplete || len(limited.Revisions) != 1 || limited.Revisions[0].Revision != 2 {
+	if err != nil || limited.HistoryComplete || len(limited.Revisions) != 1 || limited.Revisions[0].Revision != 2 || limited.NextBeforeRevision != 2 {
 		t.Fatalf("limited=%+v err=%v", limited, err)
+	}
+	older, err := service.Read(ctx, pricesTestUserID, FinancialAgreementReadRequest{OwnerSpaceID: string(pricesTestSpaceID), AgreementID: request.AgreementID, HistoryLimit: 1, BeforeRevision: limited.NextBeforeRevision})
+	if err != nil || !older.HistoryComplete || len(older.Revisions) != 1 || older.Revisions[0].Revision != 1 || older.NextBeforeRevision != 0 {
+		t.Fatalf("older=%+v err=%v", older, err)
 	}
 	overlap := validAgreementSaveRequest(priceID, happening.Data.PriceRevision)
 	overlap.AgreementID, overlap.OperationID = "agreement-2", "operation-overlap"

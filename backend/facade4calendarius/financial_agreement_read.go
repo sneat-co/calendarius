@@ -12,19 +12,24 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/entityreferences"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
 const MaxFinancialAgreementHistory = 100
 
 type FinancialAgreementReadRequest struct {
-	OwnerSpaceID string `json:"ownerSpaceID"`
-	AgreementID  string `json:"agreementID"`
-	HistoryLimit int    `json:"historyLimit"`
+	OwnerSpaceID   string `json:"ownerSpaceID"`
+	AgreementID    string `json:"agreementID"`
+	HistoryLimit   int    `json:"historyLimit"`
+	BeforeRevision int64  `json:"beforeRevision,omitempty"`
 }
 
 func (r FinancialAgreementReadRequest) Validate() error {
-	if r.OwnerSpaceID == "" || r.AgreementID == "" || r.HistoryLimit < 1 || r.HistoryLimit > MaxFinancialAgreementHistory {
+	if err := (entityreferences.ValidationRequest{SpaceID: coretypes.SpaceID(r.OwnerSpaceID), IDs: []string{r.AgreementID}}).Validate(); err != nil {
+		return err
+	}
+	if r.HistoryLimit < 1 || r.HistoryLimit > MaxFinancialAgreementHistory || r.BeforeRevision < 0 || r.BeforeRevision > calendariusmodels.MaxJavaScriptSafeInteger {
 		return fmt.Errorf("invalid financial agreement read request")
 	}
 	return nil
@@ -40,9 +45,10 @@ type FinancialAgreementRevisionView struct {
 	OperationID string                                    `json:"operationID"`
 }
 type FinancialAgreementReadResponse struct {
-	Agreement       calendariusmodels.FinancialAgreementFact `json:"agreement"`
-	Revisions       []FinancialAgreementRevisionView         `json:"revisions"`
-	HistoryComplete bool                                     `json:"historyComplete"`
+	Agreement          calendariusmodels.FinancialAgreementFact `json:"agreement"`
+	Revisions          []FinancialAgreementRevisionView         `json:"revisions"`
+	HistoryComplete    bool                                     `json:"historyComplete"`
+	NextBeforeRevision int64                                    `json:"nextBeforeRevision,omitempty"`
 }
 
 func (s *FinancialAgreementService) Read(ctx context.Context, userID string, request FinancialAgreementReadRequest) (result FinancialAgreementReadResponse, err error) {
@@ -63,9 +69,16 @@ func (s *FinancialAgreementService) Read(ctx context.Context, userID string, req
 			return ErrFinancialAgreementNotFound
 		}
 		result.Agreement = financialAgreementFact(request.AgreementID, *current)
+		if err := result.Agreement.Validate(); err != nil {
+			return fmt.Errorf("invalid persisted financial agreement: %w", err)
+		}
 		parent := dbo4calendarius.NewFinancialAgreementKey(coretypes.SpaceID(request.OwnerSpaceID), request.AgreementID)
 		collection := dal.NewCollectionRef(dbo4calendarius.FinancialAgreementRevisionsCollection, "", parent)
-		query := dal.From(collection).NewQuery().OrderBy(dal.Descending(dal.Field("revision"))).Limit(request.HistoryLimit + 1).SelectIntoRecord(func() dalrecord.Record {
+		queryBuilder := dal.From(collection).NewQuery().OrderBy(dal.Descending(dal.Field("revision"))).Limit(request.HistoryLimit + 1)
+		if request.BeforeRevision > 0 {
+			queryBuilder = queryBuilder.WhereField("revision", dal.LessThen, request.BeforeRevision)
+		}
+		query := queryBuilder.SelectIntoRecord(func() dalrecord.Record {
 			return dalrecord.NewRecordWithIncompleteKey(dbo4calendarius.FinancialAgreementRevisionsCollection, reflect.String, new(dbo4calendarius.FinancialAgreementRevisionDbo))
 		})
 		records, queryErr := dal.ExecuteQueryAndReadAllToRecords(txCtx, query, tx)
@@ -75,11 +88,22 @@ func (s *FinancialAgreementService) Read(ctx context.Context, userID string, req
 		result.HistoryComplete = len(records) <= request.HistoryLimit
 		if len(records) > request.HistoryLimit {
 			records = records[:request.HistoryLimit]
+			result.NextBeforeRevision = records[len(records)-1].Data().(*dbo4calendarius.FinancialAgreementRevisionDbo).Revision
 		}
 		result.Revisions = make([]FinancialAgreementRevisionView, len(records))
 		for i, record := range records {
 			revision := record.Data().(*dbo4calendarius.FinancialAgreementRevisionDbo)
 			result.Revisions[i] = financialAgreementRevisionView(request, revision)
+			if result.Revisions[i].Before != nil {
+				if err := result.Revisions[i].Before.Validate(); err != nil {
+					return fmt.Errorf("invalid financial agreement history before snapshot: %w", err)
+				}
+			}
+			if result.Revisions[i].After != nil {
+				if err := result.Revisions[i].After.Validate(); err != nil {
+					return fmt.Errorf("invalid financial agreement history after snapshot: %w", err)
+				}
+			}
 		}
 		return nil
 	})
