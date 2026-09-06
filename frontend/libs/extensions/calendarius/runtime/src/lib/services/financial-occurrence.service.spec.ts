@@ -47,4 +47,36 @@ describe('FinancialOccurrenceService', () => {
     );
     expect(result.occurrences[0]?.occurrenceID).toBe('month:2026-09');
   });
+
+  it('posts the selected-agreement charge query through the shared contract service', async () => {
+    const response = {
+      charges: [],
+      coverages: [],
+      hasMore: false,
+      snapshotConsistent: true,
+      snapshotDigest: 'empty-source-digest',
+    };
+    const api = { post: vi.fn(() => of(response)) };
+    TestBed.configureTestingModule({
+      providers: [
+        FinancialOccurrenceService,
+        { provide: SneatApiService, useValue: api },
+      ],
+    });
+    const service = TestBed.inject(FinancialOccurrenceService);
+    const query = {
+      reportingSpaceID: 'space-1',
+      fromMonthISO: '2026-09',
+      months: 2,
+      pageSize: 64,
+    };
+
+    await expect(
+      firstValueFrom(service.listFinancialAgreementCharges(query)),
+    ).resolves.toEqual(response);
+    expect(api.post).toHaveBeenCalledWith(
+      'happenings/financial_agreement_charges',
+      query,
+    );
+  });
 });
