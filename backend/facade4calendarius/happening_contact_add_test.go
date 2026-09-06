@@ -2,10 +2,13 @@ package facade4calendarius
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
@@ -16,6 +19,32 @@ import (
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
+
+type rejectDuplicateUpdateFieldsDB struct{ dal.DB }
+
+func (db rejectDuplicateUpdateFieldsDB) RunReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker, options ...dal.TransactionOption) error {
+	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return worker(ctx, rejectDuplicateUpdateFieldsTx{ReadwriteTransaction: tx})
+	}, options...)
+}
+
+type rejectDuplicateUpdateFieldsTx struct{ dal.ReadwriteTransaction }
+
+func (tx rejectDuplicateUpdateFieldsTx) Update(ctx context.Context, key *dalrecord.Key, updates []update.Update, options ...dal.Precondition) error {
+	seen := make(map[string]struct{}, len(updates))
+	for _, u := range updates {
+		path := u.FieldPath()
+		if len(path) == 0 {
+			path = []string{u.FieldName()}
+		}
+		field := strings.Join(path, ".")
+		if _, duplicate := seen[field]; duplicate {
+			return fmt.Errorf("duplicate update field path: %s", field)
+		}
+		seen[field] = struct{}{}
+	}
+	return tx.ReadwriteTransaction.Update(ctx, key, updates, options...)
+}
 
 // seedRecurringHappeningNoParticipants writes a recurring happening plus its
 // brief, with no participants yet.
@@ -92,7 +121,8 @@ func TestAddContactsToHappening_AddsEveryContact(t *testing.T) {
 	seedRecurringHappeningNoParticipants(t, ctx, db)
 	seedContacts(t, ctx, db, "contact1", "contact2")
 
-	ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	strictCtx := facade.WithSneatDB(ctx, rejectDuplicateUpdateFieldsDB{DB: db})
+	ctxWithUser := facade.NewContextWithUserID(strictCtx, pricesTestUserID)
 	request := dto4calendarius.HappeningContactsRequest{
 		HappeningRequest: dto4calendarius.HappeningRequest{
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
