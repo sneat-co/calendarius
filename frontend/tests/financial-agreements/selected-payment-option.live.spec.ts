@@ -13,17 +13,38 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
 }) => {
   test.skip(process.env["CALENDARIUS_E2E_FINANCIAL_AGREEMENT"] !== "1");
   const browserErrorSignals = new Set<string>();
+  const browserErrorDetails = new Set<string>();
   const recordBrowserError = (message: string): void => {
     const angularCode = message.match(/NG\d+/)?.[0];
     if (angularCode) browserErrorSignals.add(angularCode);
     for (const token of [
       "ContactsSelectorService",
+      "ContactsSelectorComponent",
       "ModalController",
       "CONTACTUS_SPACE_SERVICE",
       "ErrorLogger",
       "EnvironmentInjector",
+      "NG0950",
+      "Cannot assign to read only property",
+      "Cannot read properties",
+      "selectMode",
+      "watchContactBriefs",
+      "failed to present",
+      "failed to create",
     ]) {
       if (message.includes(token)) browserErrorSignals.add(token);
+    }
+    if (
+      message.includes("ContactsSelectorComponent") ||
+      message.includes("ErrorLoggerService.logError")
+    ) {
+      browserErrorDetails.add(
+        message
+          .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+          .replace(/[\w.+-]+@[\w.-]+/g, "[email-redacted]")
+          .replace(/https?:\/\/\S+/g, "[url-redacted]")
+          .slice(0, 500),
+      );
     }
   };
   page.on("pageerror", (error) => recordBrowserError(error.message));
@@ -142,9 +163,16 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
     console.error(
       `allowlisted-browser-errors=${JSON.stringify([...browserErrorSignals].sort())}`,
     );
+    console.error(
+      `allowlisted-browser-error-details=${JSON.stringify([...browserErrorDetails])}`,
+    );
     throw error;
   }
-  await page.getByText(counterpartyTitle, { exact: true }).last().click();
+  await page
+    .getByRole("button", {
+      name: new RegExp(`^${counterpartyTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    })
+    .click({ timeout: 10_000 });
   const modal = page.locator("ion-modal");
   if (await modal.getByRole("button", { name: /Choose|OK|Done/ }).count()) {
     await modal
@@ -184,10 +212,9 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
       revision: number;
       acceptedPrice: { priceID: string; amount: { value: number } };
     }[];
-  }>("happenings/financial_agreements_read", {
-    reportingSpaceID: spaceID,
-    fromMonthISO: month,
-    months: 2,
+  }>("happenings/financial_agreements_list", {
+    ownerSpaceID: spaceID,
+    happeningID,
     pageSize: 64,
   });
   const selected = agreements.agreements.find(
@@ -207,6 +234,9 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
     },
   );
   expect(history.revisions.map((item) => item.revision)).toEqual([3, 2, 1]);
+  await expect(page.getByText("Revision 3", { exact: true })).toBeVisible();
+  await expect(page.getByText("Revision 2", { exact: true })).toBeVisible();
+  await expect(page.getByText("Revision 1", { exact: true })).toBeVisible();
   const charges = await post<{
     charges: {
       agreementID: string;

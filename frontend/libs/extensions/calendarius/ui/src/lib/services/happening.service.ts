@@ -3,7 +3,9 @@ import { IFilter, SneatApiService } from "@sneat/api";
 import { dateToIso } from "@sneat/core";
 import {
   HappeningStatus,
-  IFinancialAgreementQuery,
+  IFinancialAgreementListRequest,
+  IFinancialAgreementReadRequest,
+  IFinancialAgreementReadResponse,
   IFinancialAgreementResult,
   IResolveFinancialEnrollmentRequest,
   IResolveFinancialEnrollmentResponse,
@@ -362,10 +364,19 @@ export class HappeningService {
   }
 
   public readFinancialAgreements(
-    request: IFinancialAgreementQuery,
-  ): Observable<IFinancialAgreementResult> {
+    request: IFinancialAgreementReadRequest,
+  ): Observable<IFinancialAgreementReadResponse> {
     return this.sneatApiService.post(
       "happenings/financial_agreements_read",
+      request,
+    );
+  }
+
+  public listFinancialAgreements(
+    request: IFinancialAgreementListRequest,
+  ): Observable<IFinancialAgreementResult> {
+    return this.sneatApiService.post(
+      "happenings/financial_agreements_list",
       request,
     );
   }

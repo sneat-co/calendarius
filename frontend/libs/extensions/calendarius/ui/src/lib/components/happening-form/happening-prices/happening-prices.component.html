@@ -45,6 +45,9 @@
     <ion-item-divider color="light">
       <ion-label>Choose payment option</ion-label>
     </ion-item-divider>
+    @if (agreementLoadIssue(); as issue) {
+      <ion-item color="warning"><ion-label>{{ issue }}</ion-label></ion-item>
+    }
     <ion-item>
       <ion-select
         label="Price"
@@ -136,6 +139,20 @@
       <ion-item color="success"
         ><ion-label>Payment option saved</ion-label></ion-item
       >
+      @for (revision of agreementHistory(); track revision.revision) {
+        <ion-item>
+          <ion-label>
+            <b>Revision {{ revision.revision }}</b>
+            @if (revision.after; as agreement) {
+              — {{ agreement.acceptedPrice.amountMinor | decimal64p2 |
+              currency: agreement.acceptedPrice.currency }}, quantity
+              {{ agreement.acceptedPrice.quantity }}
+            }
+            <p>{{ revision.at }} · {{ revision.actorUserID }}</p>
+            @if (revision.reason) { <p>{{ revision.reason }}</p> }
+          </ion-label>
+        </ion-item>
+      }
     }
   }
 </ion-card>

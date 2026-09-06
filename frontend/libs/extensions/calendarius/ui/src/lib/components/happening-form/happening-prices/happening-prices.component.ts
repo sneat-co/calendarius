@@ -32,6 +32,7 @@ import {
   IHappeningContext,
   IHappeningPrice,
   IFinancialAgreementFact,
+  IFinancialAgreementRevisionView,
 } from "@sneat/extension-calendarius-contract";
 import { IContactWithBriefAndSpace } from "@sneat/extension-contactus-contract";
 import {
@@ -176,6 +177,10 @@ export class HappeningPricesComponent {
   protected readonly savedAgreement = signal<
     { agreementID: string; revision: number } | undefined
   >(undefined);
+  protected readonly agreementLoadIssue = signal<string | undefined>(undefined);
+  protected readonly agreementHistory = signal<
+    readonly IFinancialAgreementRevisionView[]
+  >([]);
   private loadedAgreementKey = "";
   private pendingIDs?: { agreementID: string; operationID: string };
   private readonly loadAgreement = effect(() => {
@@ -191,10 +196,9 @@ export class HappeningPricesComponent {
     }
     this.loadedAgreementKey = key;
     this.happeningService
-      .readFinancialAgreements({
-        reportingSpaceID: ownerSpaceID,
-        fromMonthISO: localMonthISO(new Date()),
-        months: 12,
+      .listFinancialAgreements({
+        ownerSpaceID,
+        happeningID,
         pageSize: 64,
       })
       .subscribe({
@@ -206,17 +210,21 @@ export class HappeningPricesComponent {
           ) {
             return;
           }
-          const agreement = [...result.agreements]
-            .filter(
-              (item) =>
-                item.ownerSpaceID === ownerSpaceID &&
-                item.happeningID === happeningID &&
-                item.state !== "ended" &&
-                item.state !== "cancelled",
-            )
-            .sort((a, b) => b.revision - a.revision)[0];
+          const agreements = result.agreements.filter(
+            (item) => item.state !== "ended" && item.state !== "cancelled",
+          );
+          if (result.hasMore || agreements.length > 1) {
+            this.clearLoadedAgreement();
+            this.agreementLoadIssue.set(
+              "More than one active payment agreement exists. Choose the agreement explicitly before editing it.",
+            );
+            return;
+          }
+          this.agreementLoadIssue.set(undefined);
+          const agreement = agreements[0];
           if (agreement) {
             this.applyAgreement(agreement);
+            this.loadAgreementHistory(ownerSpaceID, agreement.agreementID);
           }
         },
         error: this.errorLogger.logErrorHandler(
@@ -224,6 +232,24 @@ export class HappeningPricesComponent {
         ),
       });
   });
+
+  private clearLoadedAgreement(): void {
+    this.selectedPriceID.set("");
+    this.counterparty.set(undefined);
+    this.savedAgreement.set(undefined);
+    this.agreementHistory.set([]);
+  }
+
+  private loadAgreementHistory(ownerSpaceID: string, agreementID: string): void {
+    this.happeningService
+      .readFinancialAgreements({ ownerSpaceID, agreementID, historyLimit: 10 })
+      .subscribe({
+        next: (result) => this.agreementHistory.set(result.revisions),
+        error: this.errorLogger.logErrorHandler(
+          "Failed to load the payment option history",
+        ),
+      });
+  }
 
   private applyAgreement(agreement: IFinancialAgreementFact): void {
     this.selectedPriceID.set(agreement.acceptedPrice.priceID);
@@ -385,6 +411,7 @@ export class HappeningPricesComponent {
             agreementID: saved.agreementID,
             revision: saved.revision,
           });
+          this.loadAgreementHistory(spaceID, saved.agreementID);
           this.pendingIDs = undefined;
         },
         error: (error) => {

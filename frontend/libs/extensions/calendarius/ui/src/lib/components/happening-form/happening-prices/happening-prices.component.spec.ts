@@ -24,6 +24,7 @@ describe("HappeningPricesComponent", () => {
   let fixture: ComponentFixture<HappeningPricesComponent>;
   let resolveFinancialEnrollment: ReturnType<typeof vi.fn>;
   let saveFinancialAgreement: ReturnType<typeof vi.fn>;
+  let listFinancialAgreements: ReturnType<typeof vi.fn>;
   let readFinancialAgreements: ReturnType<typeof vi.fn>;
   let logErrorHandler: ReturnType<typeof vi.fn>;
 
@@ -60,12 +61,15 @@ describe("HappeningPricesComponent", () => {
         updatedAt: "2026-09-06T10:00:00Z",
       }),
     );
-    readFinancialAgreements = vi.fn(() =>
+    listFinancialAgreements = vi.fn(() =>
       of({
         agreements: [],
         hasMore: false,
         snapshotConsistent: true,
       }),
+    );
+    readFinancialAgreements = vi.fn(() =>
+      of({ agreement: undefined, revisions: [], historyComplete: true }),
     );
     logErrorHandler = vi.fn(() => vi.fn());
     await TestBed.configureTestingModule({
@@ -85,6 +89,7 @@ describe("HappeningPricesComponent", () => {
           useValue: {
             resolveFinancialEnrollment,
             saveFinancialAgreement,
+            listFinancialAgreements,
             readFinancialAgreements,
           },
         },
@@ -203,7 +208,7 @@ describe("HappeningPricesComponent", () => {
 
   it("restores an existing selected option on a cold visit", async () => {
     fixture.destroy();
-    readFinancialAgreements.mockReturnValue(
+    listFinancialAgreements.mockReturnValue(
       of({
         agreements: [
           {
@@ -260,6 +265,16 @@ describe("HappeningPricesComponent", () => {
 
     expect(editable().selectedPriceID()).toBe("price-monthly");
     expect(editable().quantity()).toBe(2);
+    expect(listFinancialAgreements).toHaveBeenCalledWith({
+      ownerSpaceID: "space-1",
+      happeningID: "happening-1",
+      pageSize: 64,
+    });
+    expect(readFinancialAgreements).toHaveBeenCalledWith({
+      ownerSpaceID: "space-1",
+      agreementID: "agreement-existing",
+      historyLimit: 10,
+    });
 
     editable().saveAgreement();
     expect(saveFinancialAgreement).toHaveBeenCalledWith(
@@ -268,5 +283,27 @@ describe("HappeningPricesComponent", () => {
         expectedRevision: 4,
       }),
     );
+  });
+
+  it("does not silently choose among multiple active agreements", async () => {
+    fixture.destroy();
+    const agreement = {
+      ownerSpaceID: "space-1",
+      reportingSpaceID: "space-1",
+      agreementID: "agreement-a",
+      happeningID: "happening-1",
+      revision: 1,
+      state: "recorded_external",
+    };
+    listFinancialAgreements.mockReturnValue(
+      of({ agreements: [agreement, { ...agreement, agreementID: "agreement-b" }], hasMore: false, snapshotConsistent: true }),
+    );
+    fixture = TestBed.createComponent(HappeningPricesComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput("happening", happening);
+    fixture.componentRef.setInput("space", space);
+    await fixture.whenStable();
+
+    expect(editable().selectedPriceID()).toBe("");
   });
 });
