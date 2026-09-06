@@ -111,6 +111,10 @@ func TestSourceLinkedDateTaskCreateReplayRescheduleAndComplete(t *testing.T) {
 	if len(dbo.Dates) != 1 || dbo.Dates[0] != "2026-10-05" || dbo.Slots[dbo4calendarius.SourceLinkedDateTaskSlotID].Start.Time != "" || dbo.Related["contactus"]["contacts"]["friend"] == nil {
 		t.Fatalf("stored=%+v", dbo)
 	}
+	sourceLink := dbo.Related["debtus"]["sourceObligations"]["bill1"]
+	if sourceLink.RolesOfItem["source"] == nil || sourceLink.RolesToItem["date-task"] == nil || sourceLink.RolesToItem["source"] != nil {
+		t.Fatalf("source relationship direction is incorrect: %+v", sourceLink)
+	}
 	completed := apply(linkedDateTaskRequest("due-complete", "", 2, calendariusmodels.SourceLinkedDateTaskCompleted))
 	if completed.Task.Revision != 3 {
 		t.Fatalf("completed=%+v", completed)

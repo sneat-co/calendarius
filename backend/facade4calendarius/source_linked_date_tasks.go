@@ -223,13 +223,13 @@ func buildSourceLinkedDateTaskDbo(params *dal4spaceus.ModuleSpaceWorkerParams[*d
 	next.DatesFields = with.DatesFields{Dates: dates}
 	next.UserIDs = params.Space.Data.UserIDs
 	for _, ref := range oldManagedRelated {
-		cmd := dbo4linkage.RelationshipItemRolesCommand{ItemRef: ref.ItemRef, Remove: &dbo4linkage.RolesCommand{RolesToItem: []string{ref.Role}}}
+		cmd := dbo4linkage.RelationshipItemRolesCommand{ItemRef: ref.ItemRef, Remove: &dbo4linkage.RolesCommand{RolesOfItem: []string{ref.Role}, RolesToItem: []string{"date-task"}}}
 		if _, err := next.AddRelationshipAndID(now, actorUserID, coretypes.SpaceID(task.Source.OwnerSpaceID), cmd); err != nil {
 			return nil, err
 		}
 	}
 	for _, ref := range related {
-		cmd := dbo4linkage.RelationshipItemRolesCommand{ItemRef: ref.ItemRef, Add: &dbo4linkage.RolesCommand{RolesToItem: []string{ref.Role}}}
+		cmd := dbo4linkage.RelationshipItemRolesCommand{ItemRef: ref.ItemRef, Add: &dbo4linkage.RolesCommand{RolesOfItem: []string{ref.Role}, RolesToItem: []string{"date-task"}}}
 		if _, err := next.AddRelationshipAndID(now, actorUserID, coretypes.SpaceID(task.Source.OwnerSpaceID), cmd); err != nil {
 			return nil, err
 		}
