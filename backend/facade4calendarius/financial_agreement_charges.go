@@ -18,6 +18,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -35,6 +36,59 @@ type financialAgreementChargeCursor struct {
 	Months           int    `json:"months"`
 	Offset           int    `json:"offset"`
 	SourceDigest     string `json:"sourceDigest"`
+}
+
+// ResolveFinancialAgreementCharge resolves one owner-issued charge inside the
+// caller's DALgo transaction. Splitus uses it before inserting an actual bill,
+// so source validation and the captured immutable source identity are atomic.
+func (p *FinancialOccurrenceProvider) ResolveFinancialAgreementCharge(ctx context.Context, tx dal.ReadwriteTransaction, actorUserID string, query calendariusmodels.FinancialAgreementChargeQuery, happeningID, occurrenceID string) (charge calendariusmodels.FinancialAgreementChargeFact, err error) {
+	if p == nil || p.db == nil || tx == nil {
+		return charge, errors.New("calendarius database and transaction are required")
+	}
+	if err = query.Validate(); err != nil {
+		return charge, err
+	}
+	if err = coretypes.ValidateSpaceID(coretypes.SpaceID(query.ReportingSpaceID)); err != nil {
+		return charge, err
+	}
+	if err = calendariusmodels.ValidateFinancialOccurrenceID(occurrenceID); err != nil {
+		return charge, err
+	}
+	if happeningID == "" {
+		return charge, errors.New("happeningID is required")
+	}
+	userCtx := facade.NewContextWithUser(ctx, facade.NewUserContext(actorUserID))
+	err = dal4spaceus.RunModuleSpaceWorkerTx(userCtx, tx, coretypes.SpaceID(query.ReportingSpaceID), const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, moduleParams *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+		sources, loadErr := loadFinancialAgreementChargeSources(txCtx, tx, coretypes.SpaceID(query.ReportingSpaceID))
+		if loadErr != nil {
+			return loadErr
+		}
+		if len(sources) > maxFinancialAgreementChargeSources {
+			return calendariusmodels.ErrFinancialOccurrenceQueryTooBroad
+		}
+		charges, projectionErr := projectFinancialAgreementCharges(txCtx, tx, moduleParams, query, sources)
+		if projectionErr != nil {
+			return projectionErr
+		}
+		matches := 0
+		for _, candidate := range charges {
+			if candidate.HappeningID == happeningID && candidate.OccurrenceID == occurrenceID {
+				charge = candidate
+				matches++
+			}
+		}
+		if matches == 0 {
+			return calendariusmodels.ErrFinancialOccurrenceNotFound
+		}
+		if matches != 1 {
+			return calendariusmodels.ErrFinancialOccurrenceQueryTooBroad
+		}
+		return charge.Validate()
+	})
+	if errors.Is(err, facade.ErrUnauthorized) {
+		return charge, calendariusmodels.ErrFinancialOccurrenceUnauthorized
+	}
+	return charge, err
 }
 
 func (p *FinancialOccurrenceProvider) ListFinancialAgreementCharges(ctx context.Context, actorUserID string, query calendariusmodels.FinancialAgreementChargeQuery) (page calendariusmodels.FinancialAgreementChargePage, err error) {

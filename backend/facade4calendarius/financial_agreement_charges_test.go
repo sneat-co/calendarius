@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/crediterra/money"
+	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -61,6 +62,13 @@ func TestListFinancialAgreementChargesUsesSelectedMonthlyAgreement(t *testing.T)
 	}
 	if page.Charges[0].OccurrenceID != "month:2026-09" || page.Charges[1].OccurrenceID != "month:2026-10" || page.Charges[0].ChargeID == page.Charges[1].ChargeID {
 		t.Fatalf("charge identities=%+v", page.Charges)
+	}
+	var resolved calendariusmodels.FinancialAgreementChargeFact
+	if err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		resolved, err = NewFinancialOccurrenceProvider(db).ResolveFinancialAgreementCharge(ctx, tx, pricesTestUserID, calendariusmodels.FinancialAgreementChargeQuery{ReportingSpaceID: string(pricesTestSpaceID), FromMonthISO: "2026-09", Months: 1, PageSize: 10}, pricesTestHappeningID, "month:2026-09")
+		return err
+	}); err != nil || resolved.ChargeID != page.Charges[0].ChargeID || resolved.AcceptedPrice.PriceID != "month1" {
+		t.Fatalf("resolved=%+v err=%v", resolved, err)
 	}
 	firstPage, err := NewFinancialOccurrenceProvider(db).ListFinancialAgreementCharges(ctx, pricesTestUserID, calendariusmodels.FinancialAgreementChargeQuery{ReportingSpaceID: string(pricesTestSpaceID), FromMonthISO: "2026-09", Months: 2, PageSize: 1})
 	if err != nil || len(firstPage.Charges) != 1 || !firstPage.HasMore || !firstPage.SnapshotConsistent || firstPage.SnapshotDigest == "" || firstPage.NextCursor == "" {
