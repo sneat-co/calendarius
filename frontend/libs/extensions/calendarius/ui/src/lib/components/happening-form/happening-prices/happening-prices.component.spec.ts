@@ -1,75 +1,272 @@
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ModalController } from '@ionic/angular';
-import { ErrorLogger } from '@sneat/core';
-import {
-  IHappeningContext,
-  IHappeningPrice,
-} from '@sneat/extension-calendarius-contract';
-import { throwError } from 'rxjs';
-import { HappeningService } from '../../../services/happening.service';
-import { HappeningPricesComponent } from './happening-prices.component';
+import { CUSTOM_ELEMENTS_SCHEMA } from "@angular/core";
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { ModalController } from "@ionic/angular";
+import { ErrorLogger } from "@sneat/core";
+import { IHappeningContext } from "@sneat/extension-calendarius-contract";
+import { ContactsSelectorService } from "@sneat/extension-contactus-ui";
+import { ISpaceContext } from "@sneat/space-models";
+import { of, throwError } from "rxjs";
+import { HappeningService } from "../../../services/happening.service";
+import { HappeningPricesComponent } from "./happening-prices.component";
 
-describe('HappeningPricesComponent', () => {
+type TestComponent = {
+  selectedPriceID: { (): string; set(value: string): void };
+  counterparty: { set(value: unknown): void };
+  effectiveFromISO: { set(value: string): void };
+  reportingSide: { set(value: "payer" | "receiver"): void };
+  quantity: { (): number; set(value: number): void };
+  savingAgreement(): boolean;
+  saveAgreement(): void;
+};
+
+describe("HappeningPricesComponent", () => {
   let component: HappeningPricesComponent;
   let fixture: ComponentFixture<HappeningPricesComponent>;
-  let setHappeningPrices: ReturnType<typeof vi.fn>;
-  let logError: ReturnType<typeof vi.fn>;
+  let resolveFinancialEnrollment: ReturnType<typeof vi.fn>;
+  let saveFinancialAgreement: ReturnType<typeof vi.fn>;
+  let readFinancialAgreements: ReturnType<typeof vi.fn>;
   let logErrorHandler: ReturnType<typeof vi.fn>;
 
+  const happening = {
+    id: "happening-1",
+    space: { id: "space-1" },
+    dbo: {
+      title: "Basketball",
+      priceRevision: 3,
+      prices: [
+        {
+          id: "price-monthly",
+          amount: { value: 4000, currency: "EUR" },
+          term: { unit: "month", length: 1 },
+        },
+      ],
+    },
+  } as unknown as IHappeningContext;
+  const space = { id: "space-1" } as ISpaceContext;
+
   beforeEach(async () => {
-    setHappeningPrices = vi.fn();
-    logError = vi.fn();
+    resolveFinancialEnrollment = vi.fn(() =>
+      of({
+        enrollmentID: "enrollment-1",
+        scope: { kind: "whole_happening", subjects: [] },
+        identityStatus: "verified",
+        createdAt: "2026-09-06T10:00:00Z",
+      }),
+    );
+    saveFinancialAgreement = vi.fn((request) =>
+      of({
+        agreementID: request.agreementID,
+        revision: request.expectedRevision + 1,
+        updatedAt: "2026-09-06T10:00:00Z",
+      }),
+    );
+    readFinancialAgreements = vi.fn(() =>
+      of({
+        agreements: [],
+        hasMore: false,
+        snapshotConsistent: true,
+      }),
+    );
     logErrorHandler = vi.fn(() => vi.fn());
     await TestBed.configureTestingModule({
       imports: [HappeningPricesComponent],
       providers: [
         {
           provide: ErrorLogger,
-          useValue: { logError, logErrorHandler },
+          useValue: { logError: vi.fn(), logErrorHandler },
         },
         { provide: ModalController, useValue: { create: vi.fn() } },
-        { provide: HappeningService, useValue: { setHappeningPrices } },
+        {
+          provide: ContactsSelectorService,
+          useValue: { selectMultipleContacts: vi.fn() },
+        },
+        {
+          provide: HappeningService,
+          useValue: {
+            resolveFinancialEnrollment,
+            saveFinancialAgreement,
+            readFinancialAgreements,
+          },
+        },
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     })
       .overrideComponent(HappeningPricesComponent, {
-        set: { imports: [], schemas: [CUSTOM_ELEMENTS_SCHEMA], template: '' },
+        set: { imports: [], schemas: [CUSTOM_ELEMENTS_SCHEMA], template: "" },
       })
       .compileComponents();
     fixture = TestBed.createComponent(HappeningPricesComponent);
     component = fixture.componentInstance;
-    // Zoneless: drain the async work the component scheduled during
-    // construction/first CD, which zone.js used to flush for us.
+    fixture.componentRef.setInput("happening", happening);
+    fixture.componentRef.setInput("space", space);
     await fixture.whenStable();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
+  const editable = (): TestComponent => component as unknown as TestComponent;
+
+  function completeDraft(side: "payer" | "receiver" = "payer"): void {
+    const view = editable();
+    view.selectedPriceID.set("price-monthly");
+    view.counterparty.set({
+      id: "vendor-1",
+      space: { id: "space-1" },
+      brief: { title: "Basketball School" },
+    });
+    view.reportingSide.set(side);
+    view.quantity.set(1);
+    view.effectiveFromISO.set("2026-09-15");
+  }
+
+  it("resolves the enrollment and records exactly one selected payer option", () => {
+    completeDraft("payer");
+
+    editable().saveAgreement();
+
+    expect(resolveFinancialEnrollment).toHaveBeenCalledWith({
+      ownerSpaceID: "space-1",
+      happeningID: "happening-1",
+      operationID: expect.stringMatching(/^enrollment-agreement-operation-/),
+      scope: { kind: "whole_happening", subjects: [] },
+    });
+    expect(saveFinancialAgreement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerSpaceID: "space-1",
+        reportingSpaceID: "space-1",
+        enrollmentID: "enrollment-1",
+        happeningID: "happening-1",
+        priceID: "price-monthly",
+        expectedPriceRevision: 3,
+        quantity: 1,
+        state: "recorded_external",
+        reportingSpaceSide: "payer",
+        payers: [
+          {
+            party: { kind: "space", spaceID: "space-1" },
+            shares: 1,
+          },
+        ],
+        receivers: [
+          {
+            party: {
+              kind: "contact",
+              spaceID: "space-1",
+              contactID: "vendor-1",
+            },
+            shares: 1,
+          },
+        ],
+        effectiveFromISO: "2026-09-15",
+      }),
+    );
+    expect(editable().savingAgreement()).toBe(false);
   });
 
-  it('logs a failed price update instead of failing silently', () => {
-    const boom = new Error('boom');
-    setHappeningPrices.mockReturnValue(throwError(() => boom));
-    fixture.componentRef.setInput('happening', {
-      id: 'h1',
-      space: { id: 's1' },
-      brief: { prices: [] },
-    } as unknown as IHappeningContext);
+  it("keeps command IDs for an exact retry after an uncertain failure", () => {
+    saveFinancialAgreement
+      .mockReturnValueOnce(throwError(() => new Error("connection lost")))
+      .mockReturnValueOnce(
+        of({
+          agreementID: "agreement-1",
+          revision: 1,
+          updatedAt: "2026-09-06T10:00:00Z",
+        }),
+      );
+    completeDraft();
 
-    const price = { id: 'p1', expenseQuantity: 0 } as IHappeningPrice;
-    const event = new CustomEvent('ionChange', {
-      detail: { checked: true },
-    });
-    (
-      component as unknown as {
-        priceChecked(p: IHappeningPrice, e: Event): void;
-      }
-    ).priceChecked(price, event);
+    editable().saveAgreement();
+    const first = saveFinancialAgreement.mock.calls[0][0];
+    editable().saveAgreement();
+    const retry = saveFinancialAgreement.mock.calls[1][0];
 
-    expect(setHappeningPrices).toHaveBeenCalledOnce();
+    expect(retry.operationID).toBe(first.operationID);
+    expect(retry.agreementID).toBe(first.agreementID);
     expect(logErrorHandler).toHaveBeenCalledWith(
-      `Failed to update happening price with ID=${price.id}`,
+      "Failed to save the selected payment option",
+    );
+    expect(editable().savingAgreement()).toBe(false);
+  });
+
+  it("uses the saved revision when the option is corrected", () => {
+    completeDraft();
+
+    editable().saveAgreement();
+    editable().quantity.set(2);
+    editable().saveAgreement();
+
+    const created = saveFinancialAgreement.mock.calls[0][0];
+    const corrected = saveFinancialAgreement.mock.calls[1][0];
+    expect(corrected.agreementID).toBe(created.agreementID);
+    expect(corrected.operationID).not.toBe(created.operationID);
+    expect(corrected.expectedRevision).toBe(1);
+    expect(corrected.quantity).toBe(2);
+  });
+
+  it("restores an existing selected option on a cold visit", async () => {
+    fixture.destroy();
+    readFinancialAgreements.mockReturnValue(
+      of({
+        agreements: [
+          {
+            ownerSpaceID: "space-1",
+            reportingSpaceID: "space-1",
+            agreementID: "agreement-existing",
+            enrollmentID: "enrollment-1",
+            happeningID: "happening-1",
+            revision: 4,
+            termsRevision: 2,
+            state: "recorded_external",
+            reportingSpaceSide: "payer",
+            reportingAmountMinor: 8000,
+            payers: [
+              {
+                party: { kind: "space", spaceID: "space-1" },
+                amountMinor: 8000,
+              },
+            ],
+            receivers: [
+              {
+                party: {
+                  kind: "contact",
+                  spaceID: "space-1",
+                  contactID: "vendor-1",
+                },
+                amountMinor: 8000,
+              },
+            ],
+            contactAttributions: [],
+            assetAttributions: [],
+            acceptedPrice: {
+              priceID: "price-monthly",
+              priceRevision: 3,
+              amountMinor: 4000,
+              currency: "EUR",
+              quantity: 2,
+              term: { unit: "month", length: 1 },
+            },
+            effectiveFromISO: "2026-09-01",
+            externallyRecorded: true,
+            confirmations: [],
+          },
+        ],
+        hasMore: false,
+        snapshotConsistent: true,
+      }),
+    );
+    fixture = TestBed.createComponent(HappeningPricesComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput("happening", happening);
+    fixture.componentRef.setInput("space", space);
+    await fixture.whenStable();
+
+    expect(editable().selectedPriceID()).toBe("price-monthly");
+    expect(editable().quantity()).toBe(2);
+
+    editable().saveAgreement();
+    expect(saveFinancialAgreement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agreementID: "agreement-existing",
+        expectedRevision: 4,
+      }),
     );
   });
 });

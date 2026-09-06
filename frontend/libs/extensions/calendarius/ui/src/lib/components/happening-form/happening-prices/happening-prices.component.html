@@ -19,19 +19,12 @@
       track price.id
     ) {
       <ion-item class="sneat-no-end-padding-margin">
-        <ion-checkbox
-          justify="start"
-          labelPlacement="end"
-          [value]="price.id"
-          [checked]="!!price.expenseQuantity"
-          [disabled]="updatingPriceIDs().includes(price.id)"
-          (ionChange)="priceChecked(price, $event)"
-        >
+        <ion-label>
           <b>{{
             price.amount.value | decimal64p2 | currency: price.amount.currency
           }}</b>
           for {{ price.term.length }} {{ price.term.unit }}
-        </ion-checkbox>
+        </ion-label>
         @if (!updatingPriceIDs().includes(price.id)) {
           <ion-buttons slot="end">
             <ion-button color="medium" (click)="deletePrice(price)">
@@ -48,11 +41,101 @@
       </ion-item>
     }
   }
-  <ion-item>
-    <ion-label color="medium"
-      ><i
-        >Check price above to add it as expense to budget calculation.</i
-      ></ion-label
-    >
-  </ion-item>
+  @if (happening()?.id && happening()?.dbo?.prices?.length) {
+    <ion-item-divider color="light">
+      <ion-label>Choose payment option</ion-label>
+    </ion-item-divider>
+    <ion-item>
+      <ion-select
+        label="Price"
+        labelPlacement="stacked"
+        [value]="selectedPriceID()"
+        [disabled]="savingAgreement()"
+        (ionChange)="selectPrice($event.detail.value)"
+      >
+        @for (price of happening()?.dbo?.prices || []; track price.id) {
+          <ion-select-option [value]="price.id">
+            {{
+              price.amount.value | decimal64p2 | currency: price.amount.currency
+            }}
+            for {{ price.term.length }} {{ price.term.unit }}
+          </ion-select-option>
+        }
+      </ion-select>
+    </ion-item>
+    <ion-item>
+      <ion-segment
+        [value]="reportingSide()"
+        [disabled]="savingAgreement()"
+        (ionChange)="setReportingSide($event.detail.value)"
+      >
+        <ion-segment-button value="payer"
+          ><ion-label>Our Space pays</ion-label></ion-segment-button
+        >
+        <ion-segment-button value="receiver"
+          ><ion-label>Our Space receives</ion-label></ion-segment-button
+        >
+      </ion-segment>
+    </ion-item>
+    <ion-item>
+      <ion-label>Other party</ion-label>
+      <ion-button
+        slot="end"
+        fill="outline"
+        [disabled]="savingAgreement()"
+        (click)="selectCounterparty()"
+      >
+        @if (counterparty(); as selectedCounterparty) {
+          {{ (selectedCounterparty | contactTitle) || "Choose contact" }}
+        } @else {
+          Choose contact
+        }
+      </ion-button>
+    </ion-item>
+    <ion-item>
+      <ion-input
+        label="Quantity"
+        labelPlacement="stacked"
+        type="number"
+        min="1"
+        [value]="quantity()"
+        [disabled]="savingAgreement()"
+        (ionInput)="setQuantity($event.detail.value)"
+      />
+    </ion-item>
+    <ion-item>
+      <ion-input
+        label="Starts"
+        labelPlacement="stacked"
+        type="date"
+        [value]="effectiveFromISO()"
+        [disabled]="savingAgreement()"
+        (ionInput)="setEffectiveFromISO($event.detail.value)"
+      />
+    </ion-item>
+    <ion-item>
+      <ion-label color="medium"
+        >This records the option already agreed with the other party. It does
+        not claim they confirmed it in Sneat.app. A monthly option starting
+        after the first day of a month stays unavailable for that partial month
+        until a proration policy is agreed.</ion-label
+      >
+      <ion-button
+        slot="end"
+        [disabled]="!canSaveAgreement()"
+        (click)="saveAgreement()"
+      >
+        @if (savingAgreement()) {
+          <ion-spinner name="lines-small" />
+        } @else {
+          Save option
+        }
+      </ion-button>
+    </ion-item>
+    @if (savedAgreement()) {
+      <ion-item color="success"
+        ><ion-label>Payment option saved</ion-label></ion-item
+      >
+    }
+  }
 </ion-card>
