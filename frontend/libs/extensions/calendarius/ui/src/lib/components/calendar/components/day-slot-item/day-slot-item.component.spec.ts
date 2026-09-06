@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { PopoverController } from '@ionic/angular';
 import { CalendarNavService } from '../../../../services';
 import { CONTACTUS_SPACE_SERVICE } from '@sneat/extension-contactus-contract';
+import { SOURCE_LINKED_DATE_TASK_NAVIGATOR } from '@sneat/extension-calendarius-contract';
 import { of } from 'rxjs';
 import { ClassName } from '@sneat/ui';
 import { ErrorLogger } from '@sneat/core';
@@ -12,6 +13,8 @@ import { DaySlotItemComponent } from './day-slot-item.component';
 describe('ActivityItemComponent', () => {
   let component: DaySlotItemComponent;
   let fixture: ComponentFixture<DaySlotItemComponent>;
+  const navigateToSourceLinkedDateTask = vi.fn().mockResolvedValue(true);
+  const navigateToHappeningPage = vi.fn();
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -26,7 +29,11 @@ describe('ActivityItemComponent', () => {
           useValue: { navigateForwardToSpacePage: vi.fn() },
         },
         { provide: PopoverController, useValue: {} },
-        { provide: CalendarNavService, useValue: {} },
+        { provide: CalendarNavService, useValue: { navigateToHappeningPage } },
+        {
+          provide: SOURCE_LINKED_DATE_TASK_NAVIGATOR,
+          useValue: { navigateToSourceLinkedDateTask },
+        },
       ],
     })
       .overrideComponent(DaySlotItemComponent, {
@@ -59,5 +66,35 @@ describe('ActivityItemComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('renders a date-only source task as a todo and navigates through the generic source registry', async () => {
+    fixture.componentRef.setInput('$slotContext', {
+      slot: { id: 'due', start: { date: '2026-09-30' }, repeats: 'once' },
+      timing: { start: { date: '2026-09-30' } },
+      happening: {
+        id: 'due-task',
+        space: { id: 'test-space' },
+        dbo: {
+          type: 'single', status: 'active', kind: 'task', title: 'Pay electricity bill',
+          slots: {},
+          sourceLinkedDateTask: {
+            revision: 1,
+            source: { namespace: 'debtus', ownerSpaceID: 'test-space', recordID: 'bill1', lineID: 'share1' },
+            state: 'active', actionID: 'open-source', actionDisposition: 'navigate',
+          },
+          related: { debtus: { sourceObligations: { bill1: { rolesToItem: { source: {} } } } } },
+        },
+      },
+      title: 'Pay electricity bill', repeats: 'once',
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('To do');
+    expect(fixture.nativeElement.querySelector('ion-item').getAttribute('aria-label')).toBe('To do: Pay electricity bill');
+    expect(fixture.nativeElement.querySelector('ion-button[title="Actions"]')).toBeNull();
+    fixture.nativeElement.querySelector('ion-item').click();
+    await fixture.whenStable();
+    expect(navigateToSourceLinkedDateTask).toHaveBeenCalledOnce();
+    expect(navigateToHappeningPage).not.toHaveBeenCalled();
   });
 });

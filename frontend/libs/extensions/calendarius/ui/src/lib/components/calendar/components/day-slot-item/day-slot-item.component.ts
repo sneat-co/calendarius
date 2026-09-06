@@ -25,7 +25,10 @@ import {
   CalendarNavServicesModule,
   HappeningServiceModule,
 } from '../../../../services';
-import { ISlotUIContext } from '@sneat/extension-calendarius-contract';
+import {
+  ISlotUIContext,
+  SOURCE_LINKED_DATE_TASK_NAVIGATOR,
+} from '@sneat/extension-calendarius-contract';
 import { HappeningSlotModalServiceModule } from '../../../happening-slot-form/happening-slot-modal.service';
 import { HappeningSlotParticipantsComponent } from '../../../happening-slot-participants/happening-slot-participants.component';
 import { TimingBadgeComponent } from '../timing-badge/timing-badge.component';
@@ -55,6 +58,10 @@ import { TimingBadgeComponent } from '../timing-badge/timing-badge.component';
 export class DaySlotItemComponent extends WithSpaceInput {
   private readonly popoverController = inject(PopoverController);
   private readonly calendarNavService = inject(CalendarNavService);
+  private readonly sourceTaskNavigator = inject(
+    SOURCE_LINKED_DATE_TASK_NAVIGATOR,
+    { optional: true },
+  );
 
   public readonly $slotContext = input.required<ISlotUIContext>();
 
@@ -69,15 +76,39 @@ export class DaySlotItemComponent extends WithSpaceInput {
     const { happening, adjustment } = this.$slotContext();
     return happening?.brief?.status === 'canceled' || !!adjustment?.canceled;
   });
+  protected readonly $isDateOnlyTask = computed(() => {
+    const context = this.$slotContext();
+    return (
+      context.happening.dbo?.kind === 'task' &&
+      !!context.happening.dbo.sourceLinkedDateTask &&
+      !!context.timing.start?.date &&
+      !context.timing.start?.time
+    );
+  });
 
   public constructor() {
     super();
   }
 
-  protected onSlotClicked(event: Event): void {
+  protected async onSlotClicked(event: Event): Promise<void> {
     event.stopPropagation();
     const slot = this.$slotContext();
     if (!slot) {
+      return;
+    }
+    const task = slot.happening.dbo?.sourceLinkedDateTask;
+    const related = slot.happening.dbo?.related;
+    if (task) {
+      if (related && this.sourceTaskNavigator) {
+        await this.sourceTaskNavigator.navigateToSourceLinkedDateTask(
+          this.$space(),
+          task,
+          related,
+        );
+      }
+      // Source-managed tasks never fall through to the ordinary editable
+      // happening page. The registered owner navigator is responsible for an
+      // unavailable or required-input presentation when it cannot navigate.
       return;
     }
     this.calendarNavService.navigateToHappeningPage({

@@ -48,9 +48,17 @@ func RunHappeningSpaceWorker(
 				return fmt.Errorf("failed to get happening: %w", err)
 			}
 		}
+		isSourceLinkedDateTask := params.Happening.Data.SourceLinkedDateTask != nil
 
 		if err = happeningWorker(ctx, tx, params); err != nil {
 			return err
+		}
+		// Source-managed tasks are changed only through the two-phase owner port.
+		// Read-only callbacks remain valid, while every ordinary mutation aborts
+		// before this transaction writes either the happening or its brief.
+		if isSourceLinkedDateTask && (len(params.HappeningUpdates) > 0 ||
+			params.Happening.Record.HasChanged() || len(params.SpaceModuleUpdates) > 0) {
+			return validation.NewBadRequestError(fmt.Errorf("source-linked date task must be changed through its source owner"))
 		}
 		eventMutation := params.Happening.Data.Kind == dbo4calendarius.HappeningKindEvent &&
 			(len(params.HappeningUpdates) > 0 || params.Happening.Record.HasChanged())
