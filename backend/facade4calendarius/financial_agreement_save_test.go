@@ -157,22 +157,34 @@ func TestConcurrentFinancialAgreementSelectionAllowsOneOverlappingWinner(t *test
 	}
 }
 
+func TestFinancialAgreementEnrollmentCannotSpanHappenings(t *testing.T) {
+	index := &dbo4calendarius.FinancialAgreementEnrollmentDbo{HappeningID: "happening-1"}
+	request := validAgreementSaveRequest("monthly", 1)
+	request.HappeningID = "happening-2"
+	if err := reserveAgreementInterval(index, request); !errors.Is(err, ErrFinancialAgreementConflict) {
+		t.Fatalf("err=%v", err)
+	}
+	if index.HappeningID != "happening-1" || len(index.Selections) != 0 {
+		t.Fatalf("enrollment mutated after conflict: %+v", index)
+	}
+}
+
 func TestSaveFinancialAgreementRejectsForeignSpaceAndForgedConfirmation(t *testing.T) {
 	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
 	service := newTestFinancialAgreementService(db)
 	request := validAgreementSaveRequest("monthly", 1)
 	request.ReportingSpaceID = "foreign"
 	request.Payers[0].Party.SpaceID = "foreign"
-	if _, err := service.Save(ctx, pricesTestUserID, request); err == nil {
-		t.Fatal("foreign reporting Space accepted")
+	if _, err := service.Save(ctx, pricesTestUserID, request); !errors.Is(err, ErrFinancialAgreementInvalidRequest) {
+		t.Fatalf("foreign reporting Space err=%v", err)
 	}
 	request = validAgreementSaveRequest("monthly", 1)
 	if _, err := service.Save(ctx, "", request); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("anonymous err=%v", err)
 	}
 	request.State = calendariusmodels.FinancialAgreementStateConfirmed
-	if _, err := service.Save(ctx, pricesTestUserID, request); err == nil {
-		t.Fatal("client-forged confirmed state accepted")
+	if _, err := service.Save(ctx, pricesTestUserID, request); !errors.Is(err, ErrFinancialAgreementInvalidRequest) {
+		t.Fatalf("client-forged confirmed state err=%v", err)
 	}
 	request.State = calendariusmodels.FinancialAgreementStateRecordedExternal
 	seedSpaceForPrices(t, ctx, db)

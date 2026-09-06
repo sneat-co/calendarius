@@ -17,6 +17,10 @@ func httpReadFinancialAgreement(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	if err = request.Validate(); err != nil {
+		apicore.ReturnJSON(ctx, w, r, http.StatusBadRequest, err, nil)
+		return
+	}
 	db, err := facade.GetSneatDB(ctx)
 	var result facade4calendarius.FinancialAgreementReadResponse
 	if err == nil {

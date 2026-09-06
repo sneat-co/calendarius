@@ -25,8 +25,9 @@ import (
 const financialAgreementSaveCommandVersion = 1
 
 var (
-	ErrFinancialAgreementConflict = errors.New("financial agreement conflict")
-	ErrFinancialAgreementNotFound = errors.New("financial agreement not found")
+	ErrFinancialAgreementConflict       = errors.New("financial agreement conflict")
+	ErrFinancialAgreementNotFound       = errors.New("financial agreement not found")
+	ErrFinancialAgreementInvalidRequest = errors.New("invalid financial agreement request")
 )
 
 type FinancialAgreementService struct {
@@ -55,13 +56,13 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 		return result, facade.ErrUnauthorized
 	}
 	if err = request.Validate(); err != nil {
-		return result, err
+		return result, fmt.Errorf("%w: %v", ErrFinancialAgreementInvalidRequest, err)
 	}
 	// The first slice supports honest own-Space externally recorded agreements.
 	// Cross-Space views require the confirmation/grant command and cannot be
 	// fabricated by naming another reporting Space here.
 	if request.State != calendariusmodels.FinancialAgreementStateRecordedExternal || request.OwnerSpaceID != request.ReportingSpaceID {
-		return result, fmt.Errorf("cross-Space agreement requires confirmation grant")
+		return result, fmt.Errorf("%w: cross-Space agreement requires confirmation grant", ErrFinancialAgreementInvalidRequest)
 	}
 	fingerprint, err := financialAgreementFingerprint(request)
 	if err != nil {
@@ -110,7 +111,7 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 		}
 		total := int64(price.Amount.Value)
 		if total <= 0 || request.Quantity > calendariusmodels.MaxJavaScriptSafeInteger/total {
-			return fmt.Errorf("no-charge or unsafe agreement price is unsupported")
+			return fmt.Errorf("%w: no-charge or unsafe agreement price is unsupported", ErrFinancialAgreementInvalidRequest)
 		}
 		total *= request.Quantity
 		payers, err := allocateFinancialPartyWeights(total, request.Payers)
@@ -170,6 +171,10 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 }
 
 func reserveAgreementInterval(index *dbo4calendarius.FinancialAgreementEnrollmentDbo, request calendariusmodels.SaveFinancialAgreementRequest) error {
+	if index.HappeningID != "" && index.HappeningID != request.HappeningID {
+		return ErrFinancialAgreementConflict
+	}
+	index.HappeningID = request.HappeningID
 	next := make([]dbo4calendarius.FinancialAgreementEnrollmentSelectionDbo, 0, len(index.Selections)+1)
 	for _, existing := range index.Selections {
 		if existing.AgreementID == request.AgreementID {

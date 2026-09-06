@@ -24,7 +24,8 @@ type FinancialAgreementEnrollmentSelectionDbo struct {
 	EffectiveToISO   string `json:"effectiveToISO,omitempty" firestore:"effectiveToISO,omitempty"`
 }
 type FinancialAgreementEnrollmentDbo struct {
-	Selections []FinancialAgreementEnrollmentSelectionDbo `json:"selections" firestore:"selections"`
+	HappeningID string                                     `json:"happeningID" firestore:"happeningID"`
+	Selections  []FinancialAgreementEnrollmentSelectionDbo `json:"selections" firestore:"selections"`
 }
 
 type FinancialPartyRefDbo struct {

@@ -9,6 +9,7 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/apicore"
 	"github.com/sneat-co/sneat-go-core/apicore/verify"
+	"github.com/sneat-co/sneat-go-core/entityreferences"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/validation"
 )
@@ -29,19 +30,24 @@ func httpSaveFinancialAgreement(w http.ResponseWriter, r *http.Request) {
 		result, err = facade4calendarius.NewFinancialAgreementService(db).Save(ctx, ctx.User().GetUserID(), request)
 	}
 	if err != nil {
-		status, code, message := http.StatusInternalServerError, "internal", "Calendarius could not save this financial agreement"
-		switch {
-		case errors.Is(err, facade4calendarius.ErrFinancialAgreementConflict):
-			status, code, message = http.StatusConflict, "conflict", err.Error()
-		case errors.Is(err, facade4calendarius.ErrFinancialAgreementNotFound):
-			status, code, message = http.StatusBadRequest, "invalid_request", err.Error()
-		case errors.Is(err, facade.ErrUnauthorized), errors.Is(err, facade.ErrUnauthenticated):
-			status, code, message = http.StatusForbidden, "forbidden", "You do not have permission to save this financial agreement"
-		}
+		status, code, message := financialAgreementSaveHTTPError(err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": message}})
 		return
 	}
 	apicore.ReturnJSON(ctx, w, r, http.StatusOK, nil, result)
+}
+
+func financialAgreementSaveHTTPError(err error) (status int, code, message string) {
+	status, code, message = http.StatusInternalServerError, "internal", "Calendarius could not save this financial agreement"
+	switch {
+	case errors.Is(err, facade4calendarius.ErrFinancialAgreementConflict):
+		status, code, message = http.StatusConflict, "conflict", err.Error()
+	case errors.Is(err, facade4calendarius.ErrFinancialAgreementNotFound), errors.Is(err, facade4calendarius.ErrFinancialAgreementInvalidRequest), errors.Is(err, entityreferences.ErrReferenceNotFound):
+		status, code, message = http.StatusBadRequest, "invalid_request", err.Error()
+	case errors.Is(err, facade.ErrUnauthorized), errors.Is(err, facade.ErrUnauthenticated):
+		status, code, message = http.StatusForbidden, "forbidden", "You do not have permission to save this financial agreement"
+	}
+	return
 }
