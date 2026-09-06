@@ -54,6 +54,14 @@ func (v *HappeningBase) validateSourceLinkedDateTask() error {
 	if err := v.SourceLinkedDateTask.Source.Validate(); err != nil {
 		return err
 	}
+	if len(v.SourceLinkedDateTask.Related) < 1 || len(v.SourceLinkedDateTask.Related) > 4 {
+		return fmt.Errorf("source-linked date task requires 1 to 4 managed related refs")
+	}
+	for i, ref := range v.SourceLinkedDateTask.Related {
+		if err := ref.Validate(); err != nil {
+			return fmt.Errorf("source-linked date task related[%d]: %w", i, err)
+		}
+	}
 	if v.Status != HappeningStatusActive && len(v.Slots) == 0 {
 		return nil
 	}
