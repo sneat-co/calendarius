@@ -178,9 +178,11 @@ export class HappeningPricesComponent {
     { agreementID: string; revision: number } | undefined
   >(undefined);
   protected readonly agreementLoadIssue = signal<string | undefined>(undefined);
+  protected readonly agreementLoadState = signal<"loading" | "ready" | "failed">("loading");
   protected readonly agreementHistory = signal<
     readonly IFinancialAgreementRevisionView[]
   >([]);
+  protected readonly agreementHistoryComplete = signal(true);
   private loadedAgreementKey = "";
   private pendingIDs?: { agreementID: string; operationID: string };
   private readonly loadAgreement = effect(() => {
@@ -213,13 +215,23 @@ export class HappeningPricesComponent {
           const agreements = result.agreements.filter(
             (item) => item.state !== "ended" && item.state !== "cancelled",
           );
-          if (result.hasMore || agreements.length > 1) {
+          if (!result.snapshotConsistent || result.hasMore) {
             this.clearLoadedAgreement();
+            this.agreementLoadState.set("failed");
+            this.agreementLoadIssue.set(
+              "The payment agreements could not be loaded completely. Reload before editing.",
+            );
+            return;
+          }
+          if (agreements.length > 1) {
+            this.clearLoadedAgreement();
+            this.agreementLoadState.set("failed");
             this.agreementLoadIssue.set(
               "More than one active payment agreement exists. Choose the agreement explicitly before editing it.",
             );
             return;
           }
+          this.agreementLoadState.set("ready");
           this.agreementLoadIssue.set(undefined);
           const agreement = agreements[0];
           if (agreement) {
@@ -227,9 +239,16 @@ export class HappeningPricesComponent {
             this.loadAgreementHistory(ownerSpaceID, agreement.agreementID);
           }
         },
-        error: this.errorLogger.logErrorHandler(
-          "Failed to load the selected payment option",
-        ),
+        error: (error) => {
+          this.clearLoadedAgreement();
+          this.agreementLoadState.set("failed");
+          this.agreementLoadIssue.set(
+            "The payment agreements could not be loaded. Reload before editing.",
+          );
+          this.errorLogger.logErrorHandler(
+            "Failed to load the selected payment option",
+          )(error);
+        },
       });
   });
 
@@ -244,7 +263,12 @@ export class HappeningPricesComponent {
     this.happeningService
       .readFinancialAgreements({ ownerSpaceID, agreementID, historyLimit: 10 })
       .subscribe({
-        next: (result) => this.agreementHistory.set(result.revisions),
+        next: (result) => {
+          const selected = this.savedAgreement();
+          if (selected?.agreementID !== agreementID || result.agreement.ownerSpaceID !== ownerSpaceID || result.agreement.agreementID !== agreementID) return;
+          this.agreementHistory.set(result.revisions);
+          this.agreementHistoryComplete.set(result.historyComplete);
+        },
         error: this.errorLogger.logErrorHandler(
           "Failed to load the payment option history",
         ),
@@ -324,6 +348,7 @@ export class HappeningPricesComponent {
       this.counterparty()?.id &&
       this.quantity() > 0 &&
       /^\d{4}-\d{2}-\d{2}$/.test(this.effectiveFromISO()) &&
+      this.agreementLoadState() === "ready" &&
       !this.savingAgreement()
     );
   }

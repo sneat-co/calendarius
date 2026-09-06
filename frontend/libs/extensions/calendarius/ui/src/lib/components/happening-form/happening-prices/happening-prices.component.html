@@ -48,6 +48,9 @@
     @if (agreementLoadIssue(); as issue) {
       <ion-item color="warning"><ion-label>{{ issue }}</ion-label></ion-item>
     }
+    @if (agreementLoadState() === "loading") {
+      <ion-item><ion-spinner slot="start" name="lines-small" /><ion-label>Loading payment agreement…</ion-label></ion-item>
+    }
     <ion-item>
       <ion-select
         label="Price"
@@ -152,6 +155,9 @@
             @if (revision.reason) { <p>{{ revision.reason }}</p> }
           </ion-label>
         </ion-item>
+      }
+      @if (!agreementHistoryComplete()) {
+        <ion-item color="warning"><ion-label>Earlier revisions are available in additional history pages.</ion-label></ion-item>
       }
     }
   }

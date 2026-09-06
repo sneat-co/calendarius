@@ -16,6 +16,7 @@ type TestComponent = {
   reportingSide: { set(value: "payer" | "receiver"): void };
   quantity: { (): number; set(value: number): void };
   savingAgreement(): boolean;
+  canSaveAgreement(): boolean;
   saveAgreement(): void;
 };
 
@@ -69,7 +70,7 @@ describe("HappeningPricesComponent", () => {
       }),
     );
     readFinancialAgreements = vi.fn(() =>
-      of({ agreement: undefined, revisions: [], historyComplete: true }),
+      of({ agreement: { ownerSpaceID: "space-1", agreementID: "agreement-existing" }, revisions: [], historyComplete: true }),
     );
     logErrorHandler = vi.fn(() => vi.fn());
     await TestBed.configureTestingModule({
@@ -305,5 +306,34 @@ describe("HappeningPricesComponent", () => {
     await fixture.whenStable();
 
     expect(editable().selectedPriceID()).toBe("");
+    completeDraft();
+    expect(editable().canSaveAgreement()).toBe(false);
+  });
+
+  it.each([
+    { agreements: [], hasMore: true, nextCursor: "next", snapshotConsistent: false, incompleteReason: "query_limit" },
+    { agreements: [], hasMore: false, snapshotConsistent: false, incompleteReason: "query_limit" },
+  ])("blocks creation when the agreement list is incomplete", async (result) => {
+    fixture.destroy();
+    listFinancialAgreements.mockReturnValue(of(result));
+    fixture = TestBed.createComponent(HappeningPricesComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput("happening", happening);
+    fixture.componentRef.setInput("space", space);
+    await fixture.whenStable();
+    completeDraft();
+    expect(editable().canSaveAgreement()).toBe(false);
+  });
+
+  it("blocks creation when loading agreements fails", async () => {
+    fixture.destroy();
+    listFinancialAgreements.mockReturnValue(throwError(() => new Error("outage")));
+    fixture = TestBed.createComponent(HappeningPricesComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput("happening", happening);
+    fixture.componentRef.setInput("space", space);
+    await fixture.whenStable();
+    completeDraft();
+    expect(editable().canSaveAgreement()).toBe(false);
   });
 });
