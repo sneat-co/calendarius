@@ -1,6 +1,9 @@
 import { Provider } from '@angular/core';
-import { SCHEDULE_NAV_SERVICE } from '@sneat/extension-calendarius-contract';
-import { ScheduleNavService } from './services';
+import {
+  FINANCIAL_OCCURRENCE_SERVICE,
+  SCHEDULE_NAV_SERVICE,
+} from '@sneat/extension-calendarius-contract';
+import { FinancialOccurrenceService, ScheduleNavService } from './services';
 
 /**
  * Provides the concrete calendarius services and binds them to the
@@ -11,5 +14,10 @@ export function provideCalendarius(): Provider[] {
   return [
     ScheduleNavService,
     { provide: SCHEDULE_NAV_SERVICE, useExisting: ScheduleNavService },
+    FinancialOccurrenceService,
+    {
+      provide: FINANCIAL_OCCURRENCE_SERVICE,
+      useExisting: FinancialOccurrenceService,
+    },
   ];
 }
