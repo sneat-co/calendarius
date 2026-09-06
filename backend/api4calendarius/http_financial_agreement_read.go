@@ -9,6 +9,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/apicore"
 	"github.com/sneat-co/sneat-go-core/apicore/verify"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/strongo/validation"
 )
 
 func httpReadFinancialAgreement(w http.ResponseWriter, r *http.Request) {
@@ -18,7 +19,7 @@ func httpReadFinancialAgreement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err = request.Validate(); err != nil {
-		apicore.ReturnJSON(ctx, w, r, http.StatusBadRequest, err, nil)
+		apicore.ReturnJSON(ctx, w, r, http.StatusBadRequest, validation.NewBadRequestError(err), nil)
 		return
 	}
 	db, err := facade.GetSneatDB(ctx)
