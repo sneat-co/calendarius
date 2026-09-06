@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -17,6 +18,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/entityreferences"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
@@ -27,13 +29,25 @@ var (
 	ErrFinancialAgreementNotFound = errors.New("financial agreement not found")
 )
 
-type FinancialAgreementService struct{ db dal.DB }
+type FinancialAgreementService struct {
+	db                dal.DB
+	ContactReferences entityreferences.Validator
+	AssetReferences   entityreferences.Validator
+}
+
+var defaultFinancialAgreementContactReferences, defaultFinancialAgreementAssetReferences entityreferences.Validator
+
+// ConfigureFinancialAgreementReferenceValidators is composition-only startup
+// wiring. Contactus and Assetus retain ownership of their existence checks.
+func ConfigureFinancialAgreementReferenceValidators(contacts, assets entityreferences.Validator) {
+	defaultFinancialAgreementContactReferences, defaultFinancialAgreementAssetReferences = contacts, assets
+}
 
 func NewFinancialAgreementService(db dal.DB) *FinancialAgreementService {
 	if db == nil {
 		panic("FinancialAgreementService requires a DAL database")
 	}
-	return &FinancialAgreementService{db: db}
+	return &FinancialAgreementService{db: db, ContactReferences: defaultFinancialAgreementContactReferences, AssetReferences: defaultFinancialAgreementAssetReferences}
 }
 
 func (s *FinancialAgreementService) Save(ctx context.Context, userID string, request calendariusmodels.SaveFinancialAgreementRequest) (result calendariusmodels.SaveFinancialAgreementResponse, err error) {
@@ -84,7 +98,7 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 		if currentRecord.Exists() && (current.EnrollmentID != request.EnrollmentID || current.HappeningID != request.HappeningID || current.OwnerSpaceID != request.OwnerSpaceID) {
 			return ErrFinancialAgreementConflict
 		}
-		if err = validateAgreementReferences(params, request); err != nil {
+		if err = s.validateAgreementReferences(txCtx, tx, request); err != nil {
 			return err
 		}
 		if err = reserveAgreementInterval(enrollment, request); err != nil {
@@ -173,38 +187,53 @@ func reserveAgreementInterval(index *dbo4calendarius.FinancialAgreementEnrollmen
 	return nil
 }
 
-func validateAgreementReferences(params *dal4calendarius.HappeningWorkerParams, request calendariusmodels.SaveFinancialAgreementRequest) error {
+func (s *FinancialAgreementService) validateAgreementReferences(ctx context.Context, reader dal.ReadSession, request calendariusmodels.SaveFinancialAgreementRequest) error {
 	contacts := map[string]struct{}{}
-	for _, link := range financialContactLinks(params, "") {
-		contacts[link.ContactID] = struct{}{}
-	}
-	assets := map[string]struct{}{}
-	for _, id := range sameSpaceAssetIDs(params) {
-		assets[id] = struct{}{}
-	}
 	for _, side := range [][]calendariusmodels.FinancialPartyWeight{request.Payers, request.Receivers} {
 		for _, value := range side {
 			if value.Party.Kind == calendariusmodels.FinancialPartyKindContact {
 				if value.Party.SpaceID != request.OwnerSpaceID {
 					return fmt.Errorf("financial party contact is outside owner Space")
 				}
-				if _, ok := contacts[value.Party.ContactID]; !ok {
-					return fmt.Errorf("financial party contact is not linked to happening")
-				}
+				contacts[value.Party.ContactID] = struct{}{}
 			}
 		}
 	}
 	for _, value := range request.ContactAttributions {
-		if _, ok := contacts[value.ID]; !ok {
-			return fmt.Errorf("contact attribution is not linked to happening")
+		contacts[value.ID] = struct{}{}
+	}
+	contactIDs := sortedReferenceIDs(contacts)
+	assetSet := map[string]struct{}{}
+	for _, value := range request.AssetAttributions {
+		assetSet[value.ID] = struct{}{}
+	}
+	assetIDs := sortedReferenceIDs(assetSet)
+	if len(contactIDs) > 0 {
+		if s.ContactReferences == nil {
+			return fmt.Errorf("Contactus reference validator is unavailable")
+		}
+		if err := s.ContactReferences.ValidateExisting(ctx, reader, entityreferences.ValidationRequest{SpaceID: coretypes.SpaceID(request.OwnerSpaceID), IDs: contactIDs}); err != nil {
+			return err
 		}
 	}
-	for _, value := range request.AssetAttributions {
-		if _, ok := assets[value.ID]; !ok {
-			return fmt.Errorf("asset attribution is not linked to happening")
+	if len(assetIDs) > 0 {
+		if s.AssetReferences == nil {
+			return fmt.Errorf("Assetus reference validator is unavailable")
+		}
+		if err := s.AssetReferences.ValidateExisting(ctx, reader, entityreferences.ValidationRequest{SpaceID: coretypes.SpaceID(request.OwnerSpaceID), IDs: assetIDs}); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func sortedReferenceIDs(values map[string]struct{}) []string {
+	result := make([]string, 0, len(values))
+	for id := range values {
+		result = append(result, id)
+	}
+	sort.Strings(result)
+	return result
 }
 
 func intervalsOverlap(aStart, aEnd, bStart, bEnd string) bool {

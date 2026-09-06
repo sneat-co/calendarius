@@ -11,6 +11,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	"github.com/sneat-co/sneat-go-core/entityreferences"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
@@ -30,7 +31,7 @@ func TestSaveFinancialAgreementIsAuditedCASAndReplaySafe(t *testing.T) {
 	}
 	priceID := happening.Data.Prices[0].ID
 	request := validAgreementSaveRequest(priceID, happening.Data.PriceRevision)
-	service := NewFinancialAgreementService(db)
+	service := newTestFinancialAgreementService(db)
 	created, err := service.Save(ctx, pricesTestUserID, request)
 	if err != nil || created.Revision != 1 {
 		t.Fatalf("created=%+v err=%v", created, err)
@@ -130,7 +131,7 @@ func TestConcurrentFinancialAgreementSelectionAllowsOneOverlappingWinner(t *test
 		go func(request calendariusmodels.SaveFinancialAgreementRequest) {
 			defer wait.Done()
 			<-start
-			_, err := NewFinancialAgreementService(db).Save(ctx, pricesTestUserID, request)
+			_, err := newTestFinancialAgreementService(db).Save(ctx, pricesTestUserID, request)
 			results <- err
 		}(request)
 	}
@@ -154,7 +155,7 @@ func TestConcurrentFinancialAgreementSelectionAllowsOneOverlappingWinner(t *test
 
 func TestSaveFinancialAgreementRejectsForeignSpaceAndForgedConfirmation(t *testing.T) {
 	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
-	service := NewFinancialAgreementService(db)
+	service := newTestFinancialAgreementService(db)
 	request := validAgreementSaveRequest("monthly", 1)
 	request.ReportingSpaceID = "foreign"
 	request.Payers[0].Party.SpaceID = "foreign"
@@ -176,6 +177,30 @@ func TestSaveFinancialAgreementRejectsForeignSpaceAndForgedConfirmation(t *testi
 	}
 }
 
+func TestSaveFinancialAgreementRequiresOwnerReferenceProof(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedRecurringHappeningWithParticipant(t, ctx, db)
+	priceRequest := priceRequest(4000)
+	priceRequest.Prices[0].ID = ""
+	if err := SetHappeningPrices(facade.NewContextWithUserID(ctx, pricesTestUserID), priceRequest); err != nil {
+		t.Fatal(err)
+	}
+	happening := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID)
+	if err := db.Get(ctx, happening.Record); err != nil {
+		t.Fatal(err)
+	}
+	request := validAgreementSaveRequest(happening.Data.Prices[0].ID, happening.Data.PriceRevision)
+	service := NewFinancialAgreementService(db)
+	if _, err := service.Save(ctx, pricesTestUserID, request); err == nil {
+		t.Fatal("save accepted without owner validator")
+	}
+	service.ContactReferences = rejectEntityReferences{err: entityreferences.MissingError{IDs: []string{pricesTestContactID}}}
+	if _, err := service.Save(ctx, pricesTestUserID, request); !errors.Is(err, entityreferences.ErrReferenceNotFound) {
+		t.Fatalf("missing err=%v", err)
+	}
+}
+
 func validAgreementSaveRequest(priceID string, priceRevision int64) calendariusmodels.SaveFinancialAgreementRequest {
 	return calendariusmodels.SaveFinancialAgreementRequest{
 		OwnerSpaceID: string(pricesTestSpaceID), ReportingSpaceID: string(pricesTestSpaceID), AgreementID: "agreement-1", EnrollmentID: "child-enrolment", HappeningID: pricesTestHappeningID,
@@ -185,4 +210,22 @@ func validAgreementSaveRequest(priceID string, priceRevision int64) calendariusm
 		Receivers:           []calendariusmodels.FinancialPartyWeight{{Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: string(pricesTestSpaceID), ContactID: pricesTestContactID}, Shares: 1}},
 		ContactAttributions: []calendariusmodels.FinancialAttributionWeight{{ID: pricesTestContactID, Shares: 1}}, AssetAttributions: []calendariusmodels.FinancialAttributionWeight{}, EffectiveFromISO: "2026-09-01",
 	}
+}
+
+type allowEntityReferences struct{}
+type rejectEntityReferences struct{ err error }
+
+func (v rejectEntityReferences) ValidateExisting(context.Context, dal.ReadSession, entityreferences.ValidationRequest) error {
+	return v.err
+}
+
+func (allowEntityReferences) ValidateExisting(_ context.Context, _ dal.ReadSession, request entityreferences.ValidationRequest) error {
+	return request.Validate()
+}
+
+func newTestFinancialAgreementService(db dal.DB) *FinancialAgreementService {
+	service := NewFinancialAgreementService(db)
+	service.ContactReferences = allowEntityReferences{}
+	service.AssetReferences = allowEntityReferences{}
+	return service
 }
