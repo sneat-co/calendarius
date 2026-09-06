@@ -11,6 +11,7 @@ import (
 type HappeningPricesRequest struct {
 	HappeningRequest
 	dbo4calendarius.WithHappeningPrices
+	Reason string `json:"reason,omitempty"`
 }
 
 // Validate returns error if not valid
@@ -24,6 +25,9 @@ func (v HappeningPricesRequest) Validate() error {
 	if err := v.WithHappeningPrices.Validate(); err != nil {
 		return err
 	}
+	if len(v.Reason) > 500 {
+		return validation.NewErrBadRequestFieldValue("reason", "maximum length is 500")
+	}
 	return nil
 }
 
@@ -31,6 +35,7 @@ func (v HappeningPricesRequest) Validate() error {
 type DeleteHappeningPricesRequest struct {
 	HappeningRequest
 	PriceIDs []string `json:"priceIDs"`
+	Reason   string   `json:"reason,omitempty"`
 }
 
 func (v DeleteHappeningPricesRequest) Validate() error {
@@ -39,6 +44,9 @@ func (v DeleteHappeningPricesRequest) Validate() error {
 	}
 	if len(v.PriceIDs) == 0 {
 		return validation.NewErrRequestIsMissingRequiredField("priceIDs")
+	}
+	if len(v.Reason) > 500 {
+		return validation.NewErrBadRequestFieldValue("reason", "maximum length is 500")
 	}
 	for i, id := range v.PriceIDs {
 		if id == "" {

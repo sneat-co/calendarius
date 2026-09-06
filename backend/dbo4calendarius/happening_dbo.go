@@ -17,6 +17,7 @@ import (
 // HappeningDbo DTO
 type HappeningDbo struct {
 	HappeningBase
+	PriceRevision int64 `json:"priceRevision,omitempty" firestore:"priceRevision,omitempty"`
 	// Version is the canonical optimistic-concurrency revision for kind=event
 	// Happenings. Legacy non-event Happenings remain versionless.
 	Version int64 `json:"version,omitempty" firestore:"version,omitempty"`

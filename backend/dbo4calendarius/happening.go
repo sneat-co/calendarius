@@ -5,13 +5,24 @@ import (
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
+	"strconv"
 )
+
+const PriceRevisionsCollection = "priceRevisions"
 
 //const SingleHappeningsCollection = "single_happenings"
 
 // NewHappeningKey creates a new happening key
 func NewHappeningKey(spaceID coretypes.SpaceID, happeningID string) *record.Key {
 	return dbo4spaceus.NewSpaceModuleItemKey(spaceID, const4calendarius.ExtensionID, const4calendarius.HappeningsCollection, happeningID)
+}
+
+func NewHappeningPriceRevisionRecord(spaceID coretypes.SpaceID, happeningID string, revision int64, data *HappeningPriceRevisionDbo) record.Record {
+	if data == nil {
+		data = new(HappeningPriceRevisionDbo)
+	}
+	key := record.NewKeyWithParentAndID(NewHappeningKey(spaceID, happeningID), PriceRevisionsCollection, strconv.FormatInt(revision, 10))
+	return record.NewRecordWithData(key, data)
 }
 
 // HappeningType is either "recurring" or "single"

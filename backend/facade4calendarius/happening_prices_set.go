@@ -6,12 +6,16 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
+	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/random"
 )
 
 func SetHappeningPrices(ctx facade.ContextWithUser, request dto4calendarius.HappeningPricesRequest) (err error) {
+	if err = request.Validate(); err != nil {
+		return err
+	}
 	var setHappeningPricesWorker = func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 		return setHappeningPricesTx(ctx, tx, params, request)
 	}
@@ -26,6 +30,8 @@ func setHappeningPricesTx(ctx facade.ContextWithUser, tx dal.ReadwriteTransactio
 		return fmt.Errorf("happening not found by key=%s: %v", params.Happening.Key.String(), params.Happening.Record.Error())
 	}
 	happeningDbo := params.Happening.Data
+	before := dbo4calendarius.CloneHappeningPrices(happeningDbo.Prices)
+	pricesChanged := false
 
 requestPrices:
 	for _, requestPrice := range request.Prices {
@@ -33,13 +39,20 @@ requestPrices:
 		// Check if we are updating existing price
 		for _, dbPrice := range happeningDbo.Prices {
 			if requestPrice.ID != "" && requestPrice.ID == dbPrice.ID {
+				if dbPrice.Term != requestPrice.Term {
+					dbPrice.Term = requestPrice.Term
+					params.Happening.Record.MarkAsChanged()
+					pricesChanged = true
+				}
 				if dbPrice.Amount != requestPrice.Amount {
 					dbPrice.Amount = requestPrice.Amount
 					params.Happening.Record.MarkAsChanged()
+					pricesChanged = true
 				}
 				if dbPrice.ExpenseQuantity != requestPrice.ExpenseQuantity {
 					dbPrice.ExpenseQuantity = requestPrice.ExpenseQuantity
 					params.Happening.Record.MarkAsChanged()
+					pricesChanged = true
 				}
 				continue requestPrices
 			}
@@ -59,9 +72,13 @@ requestPrices:
 			requestPrice.ID = termID + random.ID(k+1)
 		}
 		params.Happening.Record.MarkAsChanged()
+		pricesChanged = true
 	}
 
-	if params.Happening.Record.HasChanged() {
+	if pricesChanged {
+		if err = appendHappeningPriceRevision(ctx, tx, params, before, dbo4calendarius.CloneHappeningPrices(happeningDbo.Prices), request.Reason); err != nil {
+			return err
+		}
 		params.HappeningUpdates = append(params.HappeningUpdates,
 			update.ByFieldName("prices", happeningDbo.Prices))
 	}

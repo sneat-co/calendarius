@@ -3,10 +3,50 @@ package dbo4calendarius
 import (
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/crediterra/money"
 	"github.com/strongo/validation"
 )
+
+const MaxPriceRevisions int64 = 10_000
+
+type HappeningPriceRevisionDbo struct {
+	Revision      int64             `json:"revision" firestore:"revision"`
+	Before        []*HappeningPrice `json:"before,omitempty" firestore:"before,omitempty"`
+	After         []*HappeningPrice `json:"after,omitempty" firestore:"after,omitempty"`
+	Actor         string            `json:"actor" firestore:"actor"`
+	At            time.Time         `json:"at" firestore:"at"`
+	Reason        string            `json:"reason,omitempty" firestore:"reason,omitempty"`
+	EarliestKnown bool              `json:"earliestKnown,omitempty" firestore:"earliestKnown,omitempty"`
+}
+
+func (v *HappeningPriceRevisionDbo) Validate() error {
+	if v == nil || v.Revision < 1 || v.Revision > MaxPriceRevisions || v.Actor == "" || v.At.IsZero() {
+		return validation.NewErrBadRecordFieldValue("priceRevision", "audit metadata is incomplete")
+	}
+	if len(v.Reason) > 500 {
+		return validation.NewErrBadRecordFieldValue("reason", "maximum length is 500")
+	}
+	if err := (WithHappeningPrices{Prices: v.Before}).Validate(); err != nil {
+		return err
+	}
+	return (WithHappeningPrices{Prices: v.After}).Validate()
+}
+
+func CloneHappeningPrices(prices []*HappeningPrice) []*HappeningPrice {
+	if prices == nil {
+		return nil
+	}
+	result := make([]*HappeningPrice, len(prices))
+	for i, price := range prices {
+		if price != nil {
+			copy := *price
+			result[i] = &copy
+		}
+	}
+	return result
+}
 
 // WithHappeningPrices describes prices for happening
 type WithHappeningPrices struct {

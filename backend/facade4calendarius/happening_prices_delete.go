@@ -12,6 +12,9 @@ import (
 )
 
 func DeleteHappeningPrices(ctx facade.ContextWithUser, request dto4calendarius.DeleteHappeningPricesRequest) (err error) {
+	if err = request.Validate(); err != nil {
+		return err
+	}
 	var deleteHappeningPricesWorker = func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 		return deleteHappeningPricesTx(ctx, tx, params, request)
 	}
@@ -28,6 +31,7 @@ func deleteHappeningPricesTx(
 		return err
 	}
 	happeningDbo := params.Happening.Data
+	before := dbo4calendarius.CloneHappeningPrices(happeningDbo.Prices)
 
 	prices := make([]*dbo4calendarius.HappeningPrice, 0, len(happeningDbo.Prices))
 
@@ -39,6 +43,9 @@ func deleteHappeningPricesTx(
 	}
 	if len(prices) < len(happeningDbo.Prices) {
 		happeningDbo.Prices = prices
+		if err = appendHappeningPriceRevision(ctx, tx, params, before, dbo4calendarius.CloneHappeningPrices(prices), request.Reason); err != nil {
+			return err
+		}
 		params.HappeningUpdates = append(params.HappeningUpdates,
 			update.ByFieldName("prices", happeningDbo.Prices))
 		params.Happening.Record.MarkAsChanged()

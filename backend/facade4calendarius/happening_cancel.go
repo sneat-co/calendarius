@@ -129,6 +129,7 @@ func addCancellationToCalendarDayAdjustments(
 ) (err error) {
 	var dayUpdates []update.Update
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(params.Happening.ID, request.SlotID)
+	modified := slotAdjustment == nil
 	if slotAdjustment == nil {
 		slot := params.Happening.Data.GetSlot(request.SlotID)
 		if slot == nil {
@@ -154,7 +155,6 @@ func addCancellationToCalendarDayAdjustments(
 		calendarDay.Data.HappeningIDs = append(calendarDay.Data.HappeningIDs, params.Happening.ID)
 		dayUpdates = append(dayUpdates, update.ByFieldName("happeningIDs", calendarDay.Data.HappeningIDs))
 	}
-	var modified bool
 	if slotAdjustment.Cancellation == nil || *slotAdjustment.Cancellation != cancellation {
 		modified = true
 		slotAdjustment.Cancellation = &cancellation
@@ -169,7 +169,7 @@ func addCancellationToCalendarDayAdjustments(
 			return fmt.Errorf("failed to create calendar day record: %w", err)
 		}
 	} else if modified {
-		dayUpdates = append(dayUpdates, update.ByFieldName("cancellations", calendarDay.Data.HappeningAdjustments))
+		dayUpdates = append(dayUpdates, update.ByFieldName("happeningAdjustments", calendarDay.Data.HappeningAdjustments))
 		if err = tx.Update(ctx, calendarDay.Key, dayUpdates); err != nil {
 			return fmt.Errorf("failed to update calendar day record: %w", err)
 		}

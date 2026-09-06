@@ -73,12 +73,9 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 		// APPEND: assigning here would keep only the last contact's updates, so
 		// adding several participants at once silently linked just one of them.
 		var contactUpdates []update.Update
-		if contactUpdates, err = dbo4linkage.AddRelationshipAndID(
+		if contactUpdates, err = params.Happening.Data.ProcessRelatedCommand(
 			params.Started,
 			params.UserID(),
-			params.Space.ID,
-			&params.Happening.Data.WithRelated,
-			&params.Happening.Data.WithRelatedIDs,
 			dbo4linkage.RelationshipItemRolesCommand{
 				ItemRef: contactRef,
 				Add: &dbo4linkage.RolesCommand{
@@ -97,6 +94,14 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 		}
 		updates = append(updates, contactUpdates...)
 	}
+	// Rebuild the denormalized search index once after every relationship has
+	// been applied. AddRelationshipAndID emits a relatedIDs update per contact;
+	// Firestore rejects duplicate field paths in one Update call.
+	updates = append(updates, dbo4linkage.UpdateRelatedIDs(
+		params.Space.ID,
+		&params.Happening.Data.WithRelated,
+		&params.Happening.Data.WithRelatedIDs,
+	)...)
 	if len(updates) > 0 {
 		params.HappeningUpdates = append(params.HappeningUpdates, updates...)
 		params.Happening.Record.MarkAsChanged()
