@@ -324,7 +324,9 @@ func financialContactLinks(params *dal4calendarius.HappeningWorkerParams, slotID
 				roles = make(map[string]struct{})
 				rolesByContact[contactID] = roles
 			}
-			if item != nil {
+			if item == nil || len(item.RolesOfItem) == 0 {
+				roles[dbo4calendarius.HappeningParticipantRoleParticipant] = struct{}{}
+			} else {
 				for role := range item.RolesOfItem {
 					roles[role] = struct{}{}
 				}

@@ -47,7 +47,8 @@ func TestFinancialOccurrenceProviderUsesExactQuantityAndKeepsCanceledChargeUnkno
 	entry.Data.Related = map[string]map[string]map[string]*dbo4linkage.RelatedItem{
 		"assetus": {"assets": {"home-1@" + string(pricesTestSpaceID): {}}},
 		"contactus": {"contacts": {
-			"child-1":                                {RolesOfItem: dbo4linkage.RelationshipRoles{"participant": {}}},
+			"child-1":                                {},
+			"child-1@" + string(pricesTestSpaceID):   {RolesOfItem: dbo4linkage.RelationshipRoles{"teacher": {}}},
 			"teacher-1@" + string(pricesTestSpaceID): {RolesOfItem: dbo4linkage.RelationshipRoles{"teacher": {}}},
 			"outside@other-space":                    {RolesOfItem: dbo4linkage.RelationshipRoles{"participant": {}}},
 		}},
@@ -67,7 +68,7 @@ func TestFinancialOccurrenceProviderUsesExactQuantityAndKeepsCanceledChargeUnkno
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(candidates) != 5 || candidates[0].ExpectedMinor == nil || *candidates[0].ExpectedMinor != 2000 || candidates[0].Currency != "EUR" || len(candidates[0].AssetIDs) != 1 || candidates[0].AssetIDs[0] != "home-1" || len(candidates[0].ContactLinks) != 2 || candidates[0].ContactLinks[0].ContactID != "child-1" || candidates[0].ContactLinks[1].Roles[0] != "teacher" {
+	if len(candidates) != 5 || candidates[0].ExpectedMinor == nil || *candidates[0].ExpectedMinor != 2000 || candidates[0].Currency != "EUR" || len(candidates[0].AssetIDs) != 1 || candidates[0].AssetIDs[0] != "home-1" || len(candidates[0].ContactLinks) != 2 || candidates[0].ContactLinks[0].ContactID != "child-1" || len(candidates[0].ContactLinks[0].Roles) != 2 || candidates[0].ContactLinks[0].Roles[0] != "participant" || candidates[0].ContactLinks[0].Roles[1] != "teacher" || candidates[0].ContactLinks[1].Roles[0] != "teacher" {
 		t.Fatalf("candidates = %+v", candidates)
 	}
 	query.HappeningID = ""
