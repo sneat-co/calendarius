@@ -5,8 +5,10 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
@@ -78,6 +80,17 @@ func TestSaveFinancialAgreementIsAuditedCASAndReplaySafe(t *testing.T) {
 	if _, err = service.Save(ctx, pricesTestUserID, overlap); !errors.Is(err, ErrFinancialAgreementConflict) {
 		t.Fatalf("overlap err=%v", err)
 	}
+	space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
+	if err = db.Get(ctx, space.Record); err != nil {
+		t.Fatal(err)
+	}
+	space.Data.UserIDs = []string{}
+	if err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Set(ctx, space.Record) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Save(ctx, pricesTestUserID, request); !errors.Is(err, facade.ErrUnauthorized) {
+		t.Fatalf("replay after removal err=%v", err)
+	}
 }
 
 func TestSaveFinancialAgreementRejectsForeignSpaceAndForgedConfirmation(t *testing.T) {
@@ -93,12 +106,14 @@ func TestSaveFinancialAgreementRejectsForeignSpaceAndForgedConfirmation(t *testi
 	if _, err := service.Save(ctx, "", request); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("anonymous err=%v", err)
 	}
-	// Confirmation evidence is absent from the save DTO by design. A JSON
-	// client cannot submit actor/time evidence for the persisted snapshot.
-	if _, exists := any(request).(interface {
-		GetConfirmations() []calendariusmodels.FinancialConfirmation
-	}); exists {
-		t.Fatal("save request exposes confirmation evidence")
+	request.State = calendariusmodels.FinancialAgreementStateConfirmed
+	if _, err := service.Save(ctx, pricesTestUserID, request); err == nil {
+		t.Fatal("client-forged confirmed state accepted")
+	}
+	request.State = calendariusmodels.FinancialAgreementStateRecordedExternal
+	seedSpaceForPrices(t, ctx, db)
+	if _, err := service.Save(ctx, "removed-user", request); !errors.Is(err, facade.ErrUnauthorized) {
+		t.Fatalf("nonmember err=%v", err)
 	}
 }
 
@@ -108,7 +123,7 @@ func validAgreementSaveRequest(priceID string, priceRevision int64) calendariusm
 		PriceID: priceID, ExpectedPriceRevision: priceRevision, Quantity: 1, OperationID: "operation-create", ExpectedRevision: 0,
 		State: calendariusmodels.FinancialAgreementStateRecordedExternal, ReportingSpaceSide: calendariusmodels.FinancialAgreementSidePayer,
 		Payers:              []calendariusmodels.FinancialPartyWeight{{Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(pricesTestSpaceID)}, Shares: 1}},
-		Receivers:           []calendariusmodels.FinancialPartyWeight{{Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: string(pricesTestSpaceID), ContactID: "school"}, Shares: 1}},
-		ContactAttributions: []calendariusmodels.FinancialAttributionWeight{{ID: "child", Shares: 1}}, AssetAttributions: []calendariusmodels.FinancialAttributionWeight{}, EffectiveFromISO: "2026-09-01",
+		Receivers:           []calendariusmodels.FinancialPartyWeight{{Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: string(pricesTestSpaceID), ContactID: pricesTestContactID}, Shares: 1}},
+		ContactAttributions: []calendariusmodels.FinancialAttributionWeight{{ID: pricesTestContactID, Shares: 1}}, AssetAttributions: []calendariusmodels.FinancialAttributionWeight{}, EffectiveFromISO: "2026-09-01",
 	}
 }

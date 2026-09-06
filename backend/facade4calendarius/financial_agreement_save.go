@@ -84,6 +84,9 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 		if currentRecord.Exists() && (current.EnrollmentID != request.EnrollmentID || current.HappeningID != request.HappeningID || current.OwnerSpaceID != request.OwnerSpaceID) {
 			return ErrFinancialAgreementConflict
 		}
+		if err = validateAgreementReferences(params, request); err != nil {
+			return err
+		}
 		if err = reserveAgreementInterval(enrollment, request); err != nil {
 			return err
 		}
@@ -153,9 +156,6 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 }
 
 func reserveAgreementInterval(index *dbo4calendarius.FinancialAgreementEnrollmentDbo, request calendariusmodels.SaveFinancialAgreementRequest) error {
-	if len(index.Selections) > 63 {
-		return fmt.Errorf("enrollment agreement selection limit reached")
-	}
 	next := make([]dbo4calendarius.FinancialAgreementEnrollmentSelectionDbo, 0, len(index.Selections)+1)
 	for _, existing := range index.Selections {
 		if existing.AgreementID == request.AgreementID {
@@ -166,7 +166,44 @@ func reserveAgreementInterval(index *dbo4calendarius.FinancialAgreementEnrollmen
 		}
 		next = append(next, existing)
 	}
+	if len(next) >= 64 {
+		return fmt.Errorf("enrollment agreement selection limit reached")
+	}
 	index.Selections = append(next, dbo4calendarius.FinancialAgreementEnrollmentSelectionDbo{AgreementID: request.AgreementID, EffectiveFromISO: request.EffectiveFromISO, EffectiveToISO: request.EffectiveToISO})
+	return nil
+}
+
+func validateAgreementReferences(params *dal4calendarius.HappeningWorkerParams, request calendariusmodels.SaveFinancialAgreementRequest) error {
+	contacts := map[string]struct{}{}
+	for _, link := range financialContactLinks(params, "") {
+		contacts[link.ContactID] = struct{}{}
+	}
+	assets := map[string]struct{}{}
+	for _, id := range sameSpaceAssetIDs(params) {
+		assets[id] = struct{}{}
+	}
+	for _, side := range [][]calendariusmodels.FinancialPartyWeight{request.Payers, request.Receivers} {
+		for _, value := range side {
+			if value.Party.Kind == calendariusmodels.FinancialPartyKindContact {
+				if value.Party.SpaceID != request.OwnerSpaceID {
+					return fmt.Errorf("financial party contact is outside owner Space")
+				}
+				if _, ok := contacts[value.Party.ContactID]; !ok {
+					return fmt.Errorf("financial party contact is not linked to happening")
+				}
+			}
+		}
+	}
+	for _, value := range request.ContactAttributions {
+		if _, ok := contacts[value.ID]; !ok {
+			return fmt.Errorf("contact attribution is not linked to happening")
+		}
+	}
+	for _, value := range request.AssetAttributions {
+		if _, ok := assets[value.ID]; !ok {
+			return fmt.Errorf("asset attribution is not linked to happening")
+		}
+	}
 	return nil
 }
 
