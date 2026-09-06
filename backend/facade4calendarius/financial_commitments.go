@@ -131,7 +131,7 @@ func financialCommitmentFact(params *dal4calendarius.HappeningWorkerParams, from
 				if !happeningActiveDuring(params.Happening.Data.Slots, month, monthEnd) {
 					continue
 				}
-				priceFact.Periods = append(priceFact.Periods, calendariusmodels.FinancialCommitmentPeriodFact{OccurrenceID: price.ID + "@month:" + month.Format("2006-01"), PeriodStartDate: month.Format(time.DateOnly), PeriodEndDate: monthEnd.Format(time.DateOnly)})
+				priceFact.Periods = append(priceFact.Periods, calendariusmodels.FinancialCommitmentPeriodFact{OccurrenceID: "month:" + month.Format("2006-01"), PeriodStartDate: month.Format(time.DateOnly), PeriodEndDate: monthEnd.Format(time.DateOnly)})
 			}
 		}
 		fact.Prices = append(fact.Prices, priceFact)

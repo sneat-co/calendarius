@@ -56,7 +56,7 @@ func TestFinancialCommitmentProviderPreservesAdditivePricesAndMonthlyIdentity(t 
 		t.Fatal(err)
 	}
 	prices := page.Facts[0].Prices
-	if len(prices) != 2 || prices[0].PriceID != "month1" || len(prices[0].Periods) != 2 || prices[0].Periods[0].OccurrenceID != "month1@month:2026-09" || prices[1].PriceID != "single1" || len(prices[1].Periods) != 0 {
+	if len(prices) != 2 || prices[0].PriceID != "month1" || len(prices[0].Periods) != 2 || prices[0].Periods[0].OccurrenceID != "month:2026-09" || prices[1].PriceID != "single1" || len(prices[1].Periods) != 0 {
 		t.Fatalf("prices = %+v", prices)
 	}
 }
