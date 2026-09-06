@@ -46,6 +46,11 @@ func TestFinancialOccurrenceProviderUsesExactQuantityAndKeepsCanceledChargeUnkno
 	}
 	entry.Data.Related = map[string]map[string]map[string]*dbo4linkage.RelatedItem{
 		"assetus": {"assets": {"home-1@" + string(pricesTestSpaceID): {}}},
+		"contactus": {"contacts": {
+			"child-1":                                {RolesOfItem: dbo4linkage.RelationshipRoles{"participant": {}}},
+			"teacher-1@" + string(pricesTestSpaceID): {RolesOfItem: dbo4linkage.RelationshipRoles{"teacher": {}}},
+			"outside@other-space":                    {RolesOfItem: dbo4linkage.RelationshipRoles{"participant": {}}},
+		}},
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Set(ctx, entry.Record) }); err != nil {
 		t.Fatal(err)
@@ -62,7 +67,7 @@ func TestFinancialOccurrenceProviderUsesExactQuantityAndKeepsCanceledChargeUnkno
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(candidates) != 5 || candidates[0].ExpectedMinor == nil || *candidates[0].ExpectedMinor != 2000 || candidates[0].Currency != "EUR" || len(candidates[0].AssetIDs) != 1 || candidates[0].AssetIDs[0] != "home-1" {
+	if len(candidates) != 5 || candidates[0].ExpectedMinor == nil || *candidates[0].ExpectedMinor != 2000 || candidates[0].Currency != "EUR" || len(candidates[0].AssetIDs) != 1 || candidates[0].AssetIDs[0] != "home-1" || len(candidates[0].ContactLinks) != 2 || candidates[0].ContactLinks[0].ContactID != "child-1" || candidates[0].ContactLinks[1].Roles[0] != "teacher" {
 		t.Fatalf("candidates = %+v", candidates)
 	}
 	query.HappeningID = ""

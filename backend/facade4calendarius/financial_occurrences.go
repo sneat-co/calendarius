@@ -16,6 +16,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -200,6 +201,7 @@ func financialOccurrenceCandidatesWithDays(params *dal4calendarius.HappeningWork
 		date := occurrence.Start.In(location).Format("2006-01-02")
 		candidate := financialCandidateBase(params, price, availability, unavailableReason)
 		candidate.SlotID = occurrence.SlotID
+		candidate.ContactLinks = financialContactLinks(params, occurrence.SlotID)
 		candidate.ScheduledDate = date
 		candidate.PeriodStartDate, candidate.PeriodEndDate = date, date
 		candidate.OccurrenceID = occurrence.SlotID + "@" + date
@@ -287,7 +289,7 @@ func financialOccurrencePrice(prices []*dbo4calendarius.HappeningPrice) (*dbo4ca
 }
 
 func financialCandidateBase(params *dal4calendarius.HappeningWorkerParams, price *dbo4calendarius.HappeningPrice, availability calendariusmodels.FinancialPricingAvailability, unavailableReason string) calendariusmodels.FinancialOccurrenceCandidate {
-	candidate := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: params.Happening.ID, Title: params.Happening.Data.Title, PriceRevision: params.Happening.Data.PriceRevision, AssetIDs: sameSpaceAssetIDs(params), PricingAvailability: availability, PricingUnavailableReason: unavailableReason}
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: params.Happening.ID, Title: params.Happening.Data.Title, PriceRevision: params.Happening.Data.PriceRevision, AssetIDs: sameSpaceAssetIDs(params), ContactLinks: financialContactLinks(params, ""), PricingAvailability: availability, PricingUnavailableReason: unavailableReason}
 	if price == nil {
 		return candidate
 	}
@@ -301,6 +303,55 @@ func financialCandidateBase(params *dal4calendarius.HappeningWorkerParams, price
 	expected := amount * quantity
 	candidate.PriceID, candidate.Currency, candidate.ExpectedMinor = price.ID, string(price.Amount.Currency), &expected
 	return candidate
+}
+
+func financialContactLinks(params *dal4calendarius.HappeningWorkerParams, slotID string) []calendariusmodels.FinancialOccurrenceContactLink {
+	rolesByContact := make(map[string]map[string]struct{})
+	add := func(items map[string]*dbo4linkage.RelatedItem) {
+		for ref, item := range items {
+			contactID := ref
+			if separator := strings.LastIndexByte(ref, '@'); separator >= 0 {
+				if separator == 0 || ref[separator+1:] != string(params.Space.ID) {
+					continue
+				}
+				contactID = ref[:separator]
+			}
+			if contactID == "" {
+				continue
+			}
+			roles := rolesByContact[contactID]
+			if roles == nil {
+				roles = make(map[string]struct{})
+				rolesByContact[contactID] = roles
+			}
+			if item != nil {
+				for role := range item.RolesOfItem {
+					roles[role] = struct{}{}
+				}
+			}
+		}
+	}
+	add(params.Happening.Data.Related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID])
+	if slotID != "" {
+		if slot := params.Happening.Data.Slots[slotID]; slot != nil {
+			add(slot.Related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID])
+		}
+	}
+	contactIDs := make([]string, 0, len(rolesByContact))
+	for contactID := range rolesByContact {
+		contactIDs = append(contactIDs, contactID)
+	}
+	sort.Strings(contactIDs)
+	result := make([]calendariusmodels.FinancialOccurrenceContactLink, 0, len(contactIDs))
+	for _, contactID := range contactIDs {
+		roles := make([]string, 0, len(rolesByContact[contactID]))
+		for role := range rolesByContact[contactID] {
+			roles = append(roles, role)
+		}
+		sort.Strings(roles)
+		result = append(result, calendariusmodels.FinancialOccurrenceContactLink{ContactID: contactID, Roles: roles})
+	}
+	return result
 }
 
 func sameSpaceAssetIDs(params *dal4calendarius.HappeningWorkerParams) []string {
