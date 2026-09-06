@@ -9,6 +9,7 @@ export default defineConfig({
     baseURL:
       process.env["CALENDARIUS_E2E_BASE_URL"] || "https://localhost:4222",
     ignoreHTTPSErrors: true,
-    trace: "retain-on-failure",
+    serviceWorkers: "block",
+    trace: "off",
   },
 });
