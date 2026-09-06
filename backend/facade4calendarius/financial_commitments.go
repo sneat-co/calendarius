@@ -31,7 +31,7 @@ type financialCommitmentCursor struct {
 func (p *FinancialOccurrenceProvider) ListFinancialCommitments(ctx context.Context, actorUserID string, query calendariusmodels.FinancialCommitmentQuery) (page calendariusmodels.FinancialCommitmentPage, err error) {
 	page.Facts = make([]calendariusmodels.FinancialCommitmentFact, 0)
 	if p == nil || p.db == nil {
-		return page, errors.New("Calendarius database is required")
+		return page, errors.New("calendarius database is required")
 	}
 	if err = query.Validate(); err != nil {
 		return page, err

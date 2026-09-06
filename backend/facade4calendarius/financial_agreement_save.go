@@ -218,7 +218,7 @@ func (s *FinancialAgreementService) validateAgreementReferences(ctx context.Cont
 	assetIDs := sortedReferenceIDs(assetSet)
 	if len(contactIDs) > 0 {
 		if s.ContactReferences == nil {
-			return fmt.Errorf("Contactus reference validator is unavailable")
+			return fmt.Errorf("contactus reference validator is unavailable")
 		}
 		if err := s.ContactReferences.ValidateExisting(ctx, reader, entityreferences.ValidationRequest{SpaceID: coretypes.SpaceID(request.OwnerSpaceID), IDs: contactIDs}); err != nil {
 			return err
@@ -226,7 +226,7 @@ func (s *FinancialAgreementService) validateAgreementReferences(ctx context.Cont
 	}
 	if len(assetIDs) > 0 {
 		if s.AssetReferences == nil {
-			return fmt.Errorf("Assetus reference validator is unavailable")
+			return fmt.Errorf("assetus reference validator is unavailable")
 		}
 		if err := s.AssetReferences.ValidateExisting(ctx, reader, entityreferences.ValidationRequest{SpaceID: coretypes.SpaceID(request.OwnerSpaceID), IDs: assetIDs}); err != nil {
 			return err

@@ -35,7 +35,7 @@ func NewFinancialOccurrenceProvider(db dal.DB) *FinancialOccurrenceProvider {
 // source and the bill are checked against one transaction snapshot.
 func (p *FinancialOccurrenceProvider) ResolveFinancialOccurrence(ctx context.Context, tx dal.ReadwriteTransaction, actorUserID string, query calendariusmodels.FinancialOccurrenceQuery, occurrenceID string) (candidate calendariusmodels.FinancialOccurrenceCandidate, err error) {
 	if p == nil || p.db == nil || tx == nil {
-		return candidate, errors.New("Calendarius database and transaction are required")
+		return candidate, errors.New("calendarius database and transaction are required")
 	}
 	if err = query.ValidateForResolve(); err != nil {
 		return candidate, err
@@ -78,7 +78,7 @@ func (p *FinancialOccurrenceProvider) ResolveFinancialOccurrence(ctx context.Con
 
 func (p *FinancialOccurrenceProvider) ListFinancialOccurrences(ctx context.Context, actorUserID string, query calendariusmodels.FinancialOccurrenceQuery) (result []calendariusmodels.FinancialOccurrenceCandidate, err error) {
 	if p == nil || p.db == nil {
-		return nil, errors.New("Calendarius database is required")
+		return nil, errors.New("calendarius database is required")
 	}
 	if err = query.Validate(); err != nil {
 		return nil, err

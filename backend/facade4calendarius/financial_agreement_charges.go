@@ -1,0 +1,523 @@
+package facade4calendarius
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"reflect"
+	"sort"
+	"time"
+
+	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
+	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
+	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/facade"
+)
+
+const maxFinancialAgreementChargeSources = 64
+
+var ErrFinancialAgreementChargeCursor = errors.New("invalid financial agreement charge cursor")
+
+type financialAgreementChargeCursor struct {
+	ReportingSpaceID string `json:"reportingSpaceID"`
+	FromMonthISO     string `json:"fromMonthISO"`
+	Months           int    `json:"months"`
+	Offset           int    `json:"offset"`
+	SourceDigest     string `json:"sourceDigest"`
+}
+
+func (p *FinancialOccurrenceProvider) ListFinancialAgreementCharges(ctx context.Context, actorUserID string, query calendariusmodels.FinancialAgreementChargeQuery) (page calendariusmodels.FinancialAgreementChargePage, err error) {
+	page.Charges = make([]calendariusmodels.FinancialAgreementChargeFact, 0)
+	if p == nil || p.db == nil {
+		return page, errors.New("calendarius database is required")
+	}
+	if err = query.Validate(); err != nil {
+		return page, err
+	}
+	if err = coretypes.ValidateSpaceID(coretypes.SpaceID(query.ReportingSpaceID)); err != nil {
+		return page, err
+	}
+	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, p.db), actorUserID)
+	err = dal4calendarius.RunCalendariusSpaceWorker(userCtx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(query.ReportingSpaceID)}, func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, moduleParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		agreements, loadErr := loadFinancialAgreementChargeSources(txCtx, tx, coretypes.SpaceID(query.ReportingSpaceID))
+		if loadErr != nil {
+			return loadErr
+		}
+		if len(agreements) > maxFinancialAgreementChargeSources {
+			page.SnapshotConsistent = false
+			page.IncompleteReason = "source_limit"
+			return page.Validate()
+		}
+		charges, projectionErr := projectFinancialAgreementCharges(txCtx, tx, moduleParams, query, agreements)
+		if projectionErr != nil {
+			return projectionErr
+		}
+		sort.Slice(charges, func(i, j int) bool {
+			if charges[i].AgreementID != charges[j].AgreementID {
+				return charges[i].AgreementID < charges[j].AgreementID
+			}
+			if charges[i].EconomicPeriod.StartDate != charges[j].EconomicPeriod.StartDate {
+				return charges[i].EconomicPeriod.StartDate < charges[j].EconomicPeriod.StartDate
+			}
+			return charges[i].ChargeID < charges[j].ChargeID
+		})
+		digest := financialAgreementChargesDigest(charges)
+		offset, cursorErr := decodeFinancialAgreementChargeCursor(query, digest)
+		if cursorErr != nil {
+			return cursorErr
+		}
+		if offset > len(charges) {
+			return errors.New("financial agreement charge cursor is stale")
+		}
+		end := min(offset+query.PageSize, len(charges))
+		page.Charges = append(page.Charges, charges[offset:end]...)
+		page.SnapshotConsistent = true
+		page.SnapshotDigest = digest
+		if end < len(charges) {
+			page.HasMore = true
+			page.NextCursor = encodeFinancialAgreementChargeCursor(query, end, digest)
+		}
+		return page.Validate()
+	})
+	if errors.Is(err, facade.ErrUnauthorized) {
+		return calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{}}, calendariusmodels.ErrFinancialOccurrenceUnauthorized
+	}
+	return page, err
+}
+
+type financialAgreementChargeSource struct {
+	id    string
+	value dbo4calendarius.FinancialAgreementDbo
+}
+
+func loadFinancialAgreementChargeSources(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) ([]financialAgreementChargeSource, error) {
+	parent := dbo4spaceus.NewSpaceModuleKey(spaceID, const4calendarius.ExtensionID)
+	collection := dal.NewCollectionRef(dbo4calendarius.FinancialAgreementsCollection, "", parent)
+	query := dal.From(collection).NewQuery().Limit(maxFinancialAgreementChargeSources + 1).SelectIntoRecord(func() record.Record {
+		return record.NewRecordWithIncompleteKey(dbo4calendarius.FinancialAgreementsCollection, reflect.String, new(dbo4calendarius.FinancialAgreementDbo))
+	})
+	records, err := dal.ExecuteQueryAndReadAllToRecords(ctx, query, tx)
+	if err != nil {
+		return nil, fmt.Errorf("load financial agreement charge sources: %w", err)
+	}
+	result := make([]financialAgreementChargeSource, len(records))
+	for i, item := range records {
+		id, ok := item.Key().ID.(string)
+		if !ok || id == "" {
+			return nil, errors.New("financial agreement source has invalid ID")
+		}
+		result[i] = financialAgreementChargeSource{id: id, value: *item.Data().(*dbo4calendarius.FinancialAgreementDbo)}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].id < result[j].id })
+	return result, nil
+}
+
+func projectFinancialAgreementCharges(ctx context.Context, tx dal.ReadTransaction, moduleParams *dal4calendarius.CalendariusSpaceWorkerParams, query calendariusmodels.FinancialAgreementChargeQuery, sources []financialAgreementChargeSource) ([]calendariusmodels.FinancialAgreementChargeFact, error) {
+	from, _ := time.Parse("2006-01", query.FromMonthISO)
+	exclusiveEnd := from.AddDate(0, query.Months, 0)
+	active := make([]financialAgreementChargeSource, 0, len(sources))
+	for _, source := range sources {
+		value := source.value
+		if value.OwnerSpaceID != query.ReportingSpaceID || value.ReportingSpaceID != query.ReportingSpaceID {
+			continue
+		}
+		if value.State != calendariusmodels.FinancialAgreementStateRecordedExternal && value.State != calendariusmodels.FinancialAgreementStateConfirmed {
+			continue
+		}
+		if value.EffectiveFromISO >= exclusiveEnd.Format(time.DateOnly) || value.EffectiveToISO != "" && value.EffectiveToISO < from.Format(time.DateOnly) {
+			continue
+		}
+		fact := financialAgreementFact(source.id, value)
+		if err := fact.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid financial agreement %s: %w", source.id, err)
+		}
+		active = append(active, source)
+	}
+	if len(active) == 0 {
+		return []calendariusmodels.FinancialAgreementChargeFact{}, nil
+	}
+	happenings := make(map[string]*dbo4calendarius.HappeningEntry)
+	enrollments := make(map[string]*dbo4calendarius.FinancialAgreementEnrollmentDbo)
+	records := make([]record.Record, 0, len(active)*2)
+	for _, source := range active {
+		if _, exists := happenings[source.value.HappeningID]; !exists {
+			entry := dbo4calendarius.NewHappeningEntry(coretypes.SpaceID(query.ReportingSpaceID), source.value.HappeningID)
+			happenings[source.value.HappeningID] = &entry
+			records = append(records, entry.Record)
+		}
+		enrollment := new(dbo4calendarius.FinancialAgreementEnrollmentDbo)
+		enrollments[source.id] = enrollment
+		records = append(records, dbo4calendarius.NewFinancialAgreementEnrollmentRecord(coretypes.SpaceID(query.ReportingSpaceID), source.value.EnrollmentID, enrollment))
+	}
+	if err := tx.GetMulti(ctx, records); err != nil && !record.IsNotFound(err) {
+		return nil, fmt.Errorf("load financial agreement charge owners: %w", err)
+	}
+	params := make([]*dal4calendarius.HappeningWorkerParams, 0, len(happenings))
+	for _, entry := range happenings {
+		if entry.Record.Exists() {
+			params = append(params, &dal4calendarius.HappeningWorkerParams{CalendariusSpaceWorkerParams: moduleParams, Happening: *entry})
+		}
+	}
+	days, err := loadAgreementChargeDays(ctx, tx, params, from, exclusiveEnd, coretypes.SpaceID(query.ReportingSpaceID))
+	if err != nil {
+		return nil, err
+	}
+	result := make([]calendariusmodels.FinancialAgreementChargeFact, 0)
+	for _, source := range active {
+		entry := happenings[source.value.HappeningID]
+		enrollment := enrollments[source.id]
+		if entry == nil || !entry.Record.Exists() || enrollment.IdentityStatus != financialEnrollmentIdentityVerified || enrollment.HappeningID != source.value.HappeningID {
+			result = append(result, unavailableAgreementCharge(source, from, "source_identity_unavailable"))
+			continue
+		}
+		projected, err := projectOneFinancialAgreementCharges(source, *entry.Data, from, exclusiveEnd, days)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, decorateAgreementCharges(projected, *entry.Data, *enrollment)...)
+	}
+	return result, nil
+}
+
+func loadAgreementChargeDays(ctx context.Context, tx dal.ReadTransaction, sources []*dal4calendarius.HappeningWorkerParams, from, exclusiveEnd time.Time, spaceID coretypes.SpaceID) (map[string]*dbo4calendarius.CalendarDayDbo, error) {
+	days := make(map[string]*dbo4calendarius.CalendarDayDbo)
+	records := make([]record.Record, 0)
+	for _, source := range sources {
+		_, location, ok := agreementOwnerTimezone(*source.Happening.Data)
+		if !ok {
+			continue
+		}
+		for _, occurrence := range dbo4calendarius.Occurrences(source.Happening.Data.Slots, nil, from, exclusiveEnd, location) {
+			date := occurrence.Start.UTC().Format(time.DateOnly)
+			if _, exists := days[date]; exists {
+				continue
+			}
+			day := new(dbo4calendarius.CalendarDayDbo)
+			days[date] = day
+			records = append(records, record.NewRecordWithData(dbo4calendarius.NewCalendarDayKey(spaceID, date), day))
+		}
+	}
+	if len(records) > 0 {
+		if err := tx.GetMulti(ctx, records); err != nil && !record.IsNotFound(err) {
+			return nil, fmt.Errorf("load agreement charge calendar days: %w", err)
+		}
+	}
+	return days, nil
+}
+
+func projectOneFinancialAgreementCharges(source financialAgreementChargeSource, happening dbo4calendarius.HappeningDbo, from, exclusiveEnd time.Time, days map[string]*dbo4calendarius.CalendarDayDbo) ([]calendariusmodels.FinancialAgreementChargeFact, error) {
+	ownerTimezone, location, timezoneOK := agreementOwnerTimezone(happening)
+	if !timezoneOK {
+		return []calendariusmodels.FinancialAgreementChargeFact{unavailableAgreementCharge(source, from, "owner_timezone_ambiguous")}, nil
+	}
+	basis, supported := financialAgreementTemporalBasis(source.value.AcceptedPrice)
+	if !supported {
+		return []calendariusmodels.FinancialAgreementChargeFact{unavailableAgreementCharge(source, from, "unsupported_term")}, nil
+	}
+	direction, directionErr := financialAgreementChargeDirection(source.value.FinancialAgreementSnapshotDbo)
+	if directionErr != nil {
+		return []calendariusmodels.FinancialAgreementChargeFact{unavailableAgreementCharge(source, from, "mixed_financial_sides")}, nil
+	}
+	if basis == financialChargeBasisOccurrenceService {
+		return occurrenceAgreementCharges(source, happening, from, exclusiveEnd, days, direction, ownerTimezone, location), nil
+	}
+	result := make([]calendariusmodels.FinancialAgreementChargeFact, 0, int(exclusiveEnd.Sub(from).Hours()/24/28)+1)
+	for month := from; month.Before(exclusiveEnd); month = month.AddDate(0, 1, 0) {
+		monthEnd := month.AddDate(0, 1, -1)
+		if source.value.EffectiveFromISO > month.Format(time.DateOnly) || source.value.EffectiveToISO != "" && source.value.EffectiveToISO < monthEnd.Format(time.DateOnly) {
+			if agreementOverlapsMonth(source.value, month, monthEnd) {
+				result = append(result, unavailableAgreementChargeForPeriod(source, month, monthEnd, basis, "partial_billing_period_policy_unknown"))
+			}
+			continue
+		}
+		amount := source.value.ReportingAmountMinor
+		if basis == financialChargeBasisNormalizedService {
+			var allocationErr error
+			amount, _, allocationErr = normalizedAgreementMonthAllocation(source.value, month)
+			if allocationErr != nil {
+				result = append(result, unavailableAgreementChargeForPeriod(source, month, monthEnd, basis, "normalized_amount_out_of_range"))
+				continue
+			}
+		}
+		periodID := "month:" + month.Format("2006-01")
+		occurrenceID := ""
+		if basis == financialChargeBasisContractPeriod {
+			occurrenceID = periodID
+		}
+		contactAttributions := proportionalAgreementAttributions(source.value.ContactAttributions, source.value.ReportingAmountMinor, amount)
+		assetAttributions := proportionalAgreementAttributions(source.value.AssetAttributions, source.value.ReportingAmountMinor, amount)
+		if basis == financialChargeBasisNormalizedService {
+			contactAttributions = normalizedAgreementAttributions(source.value.ContactAttributions, source.value, month)
+			assetAttributions = normalizedAgreementAttributions(source.value.AssetAttributions, source.value, month)
+		}
+		result = append(result, availableAgreementCharge(source, direction, amount, month, monthEnd, periodID, occurrenceID, basis, basis == financialChargeBasisContractPeriod, ownerTimezone, contactAttributions, assetAttributions))
+	}
+	return result, nil
+}
+
+func occurrenceAgreementCharges(source financialAgreementChargeSource, happening dbo4calendarius.HappeningDbo, from, exclusiveEnd time.Time, days map[string]*dbo4calendarius.CalendarDayDbo, direction, ownerTimezone string, location *time.Location) []calendariusmodels.FinancialAgreementChargeFact {
+	result := make([]calendariusmodels.FinancialAgreementChargeFact, 0)
+	for _, occurrence := range dbo4calendarius.Occurrences(happening.Slots, nil, from, exclusiveEnd, location) {
+		date := occurrence.Start.In(location).Format(time.DateOnly)
+		if date < source.value.EffectiveFromISO || source.value.EffectiveToISO != "" && date > source.value.EffectiveToISO {
+			continue
+		}
+		occurrenceID := occurrence.SlotID + "@" + date
+		if day := days[date]; day != nil {
+			if adjustment, slot := day.GetAdjustment(source.value.HappeningID, occurrence.SlotID); adjustment != nil && slot != nil {
+				if slot.Cancellation != nil {
+					result = append(result, unavailableAgreementChargeForOccurrence(source, date, occurrenceID, "cancellation_financial_effect_unknown"))
+					continue
+				}
+				if slot.Adjustment != nil && slot.Adjustment.Start.Date != "" && slot.Adjustment.Start.Date != date {
+					result = append(result, unavailableAgreementChargeForOccurrence(source, date, occurrenceID, "date_adjustment_financial_effect_unknown"))
+					continue
+				}
+			}
+		}
+		dayStart, _ := time.Parse(time.DateOnly, date)
+		result = append(result, availableAgreementCharge(source, direction, source.value.ReportingAmountMinor, dayStart, dayStart, occurrenceID, occurrenceID, financialChargeBasisOccurrenceService, true, ownerTimezone, proportionalAgreementAttributions(source.value.ContactAttributions, source.value.ReportingAmountMinor, source.value.ReportingAmountMinor), proportionalAgreementAttributions(source.value.AssetAttributions, source.value.ReportingAmountMinor, source.value.ReportingAmountMinor)))
+	}
+	return result
+}
+
+func agreementOverlapsMonth(value dbo4calendarius.FinancialAgreementDbo, month, monthEnd time.Time) bool {
+	return value.EffectiveFromISO <= monthEnd.Format(time.DateOnly) && (value.EffectiveToISO == "" || value.EffectiveToISO >= month.Format(time.DateOnly))
+}
+
+func agreementOwnerTimezone(happening dbo4calendarius.HappeningDbo) (string, *time.Location, bool) {
+	timezone := ""
+	for _, slot := range happening.Slots {
+		if slot == nil || slot.TimeZone == "" {
+			continue
+		}
+		if timezone != "" && timezone != slot.TimeZone {
+			return "", nil, false
+		}
+		timezone = slot.TimeZone
+	}
+	if timezone == "" {
+		// Legacy happenings do not own a timezone. UTC is the documented stable
+		// owner fallback; the querying user cannot alter charge identity.
+		timezone = "UTC"
+	}
+	location, err := time.LoadLocation(timezone)
+	return timezone, location, err == nil
+}
+
+func normalizedAgreementMonthAllocation(value dbo4calendarius.FinancialAgreementDbo, month time.Time) (amount, cumulativeBefore int64, err error) {
+	cycleMonths, cycleTotal, position, err := normalizedAgreementCycle(value, month)
+	if err != nil {
+		return 0, 0, err
+	}
+	base, remainder := new(big.Int), new(big.Int)
+	base.QuoRem(big.NewInt(cycleTotal), big.NewInt(cycleMonths), remainder)
+	amount = base.Int64()
+	if position < remainder.Int64() {
+		amount++
+	}
+	cumulativeBefore = base.Int64()*position + min(position, remainder.Int64())
+	return amount, cumulativeBefore, nil
+}
+
+func normalizedAgreementCycle(value dbo4calendarius.FinancialAgreementDbo, month time.Time) (cycleMonths, cycleTotal, position int64, err error) {
+	total := big.NewInt(value.ReportingAmountMinor)
+	switch value.AcceptedPrice.TermUnit {
+	case "week":
+		cycleMonths = 12 * value.AcceptedPrice.TermLength
+		total.Mul(total, big.NewInt(52))
+	case "month":
+		cycleMonths = value.AcceptedPrice.TermLength
+	case "quarter":
+		cycleMonths = 3 * value.AcceptedPrice.TermLength
+	case "year":
+		cycleMonths = 12 * value.AcceptedPrice.TermLength
+	}
+	if cycleMonths <= 0 {
+		return 0, 0, 0, errors.New("normalized agreement cycle is invalid")
+	}
+	if !total.IsInt64() || total.Sign() < 0 || total.Cmp(big.NewInt(calendariusmodels.MaxJavaScriptSafeInteger)) > 0 {
+		return 0, 0, 0, errors.New("normalized agreement total is outside supported money range")
+	}
+	anchor, _ := time.Parse(time.DateOnly, value.EffectiveFromISO)
+	index := int64((month.Year()-anchor.Year())*12 + int(month.Month()-anchor.Month()))
+	if index < 0 {
+		return 0, 0, 0, errors.New("normalized agreement month precedes its anchor")
+	}
+	return cycleMonths, total.Int64(), index % cycleMonths, nil
+}
+
+func availableAgreementCharge(source financialAgreementChargeSource, direction string, amount int64, start, end time.Time, periodID, occurrenceID, basis string, invoiceEligible bool, ownerTimezone string, contactAttributions, assetAttributions []calendariusmodels.FinancialAttribution) calendariusmodels.FinancialAgreementChargeFact {
+	value := source.value
+	return calendariusmodels.FinancialAgreementChargeFact{OwnerSpaceID: value.OwnerSpaceID, ReportingSpaceID: value.ReportingSpaceID, AgreementID: source.id, EnrollmentID: value.EnrollmentID, HappeningID: value.HappeningID, AgreementRevision: value.Revision, TermsRevision: value.TermsRevision, ChargeID: agreementChargeID(value.OwnerSpaceID, source.id, periodID), OccurrenceID: occurrenceID, Direction: direction, AmountMinor: &amount, Currency: value.AcceptedPrice.Currency, EconomicPeriod: calendariusmodels.FinancialChargePeriod{StartDate: start.Format(time.DateOnly), EndDate: end.Format(time.DateOnly)}, TemporalBasis: basis, BillingTiming: calendariusmodels.FinancialChargeBillingUnknown, OwnerTimezone: ownerTimezone, InvoiceReconciliationEligible: invoiceEligible, AcceptedPrice: acceptedAgreementPrice(value.AcceptedPrice), ContactAttributions: contactAttributions, AssetAttributions: assetAttributions, Status: calendariusmodels.FinancialChargeStatusAvailable, Diagnostics: []string{}}
+}
+
+func decorateAgreementCharges(charges []calendariusmodels.FinancialAgreementChargeFact, happening dbo4calendarius.HappeningDbo, enrollment dbo4calendarius.FinancialAgreementEnrollmentDbo) []calendariusmodels.FinancialAgreementChargeFact {
+	subjects := make([]calendariusmodels.FinancialEnrollmentSubjectRef, len(enrollment.SubjectRefs))
+	for i, subject := range enrollment.SubjectRefs {
+		subjects[i] = calendariusmodels.FinancialEnrollmentSubjectRef{ExtensionID: subject.ExtensionID, EntityID: subject.EntityID}
+	}
+	scope := calendariusmodels.FinancialEnrollmentScope{Kind: enrollment.ScopeKind, Subjects: subjects}.Canonical()
+	regular := happening.Type == dbo4calendarius.HappeningTypeRecurring
+	ownerTimezone, _, timezoneOK := agreementOwnerTimezone(happening)
+	for i := range charges {
+		charges[i].Title = happening.Title
+		charges[i].Regular = regular
+		charges[i].EnrollmentScope = &scope
+		if timezoneOK {
+			charges[i].OwnerTimezone = ownerTimezone
+		}
+	}
+	return charges
+}
+
+func unavailableAgreementCharge(source financialAgreementChargeSource, period time.Time, reason string) calendariusmodels.FinancialAgreementChargeFact {
+	return unavailableAgreementChargeForPeriod(source, period, period.AddDate(0, 1, -1), financialChargeBasisContractPeriod, reason)
+}
+func unavailableAgreementChargeForOccurrence(source financialAgreementChargeSource, date, occurrenceID, reason string) calendariusmodels.FinancialAgreementChargeFact {
+	day, _ := time.Parse(time.DateOnly, date)
+	result := unavailableAgreementChargeForPeriod(source, day, day, financialChargeBasisOccurrenceService, reason)
+	result.OccurrenceID = occurrenceID
+	result.ChargeID = agreementChargeID(source.value.OwnerSpaceID, source.id, occurrenceID)
+	return result
+}
+func unavailableAgreementChargeForPeriod(source financialAgreementChargeSource, start, end time.Time, basis, reason string) calendariusmodels.FinancialAgreementChargeFact {
+	value := source.value
+	periodID := start.Format(time.DateOnly)
+	if basis == financialChargeBasisContractPeriod || basis == financialChargeBasisNormalizedService {
+		periodID = "month:" + start.Format("2006-01")
+	}
+	return calendariusmodels.FinancialAgreementChargeFact{OwnerSpaceID: value.OwnerSpaceID, ReportingSpaceID: value.ReportingSpaceID, AgreementID: source.id, EnrollmentID: value.EnrollmentID, HappeningID: value.HappeningID, AgreementRevision: value.Revision, TermsRevision: value.TermsRevision, ChargeID: agreementChargeID(value.OwnerSpaceID, source.id, periodID), Currency: value.AcceptedPrice.Currency, EconomicPeriod: calendariusmodels.FinancialChargePeriod{StartDate: start.Format(time.DateOnly), EndDate: end.Format(time.DateOnly)}, TemporalBasis: basis, BillingTiming: calendariusmodels.FinancialChargeBillingUnknown, AcceptedPrice: acceptedAgreementPrice(value.AcceptedPrice), ContactAttributions: []calendariusmodels.FinancialAttribution{}, AssetAttributions: []calendariusmodels.FinancialAttribution{}, Status: calendariusmodels.FinancialChargeStatusUnavailable, Diagnostics: []string{reason}}
+}
+
+func acceptedAgreementPrice(value dbo4calendarius.AcceptedFinancialPriceDbo) calendariusmodels.AcceptedPriceTerms {
+	return calendariusmodels.AcceptedPriceTerms{PriceID: value.PriceID, PriceRevision: value.PriceRevision, AmountMinor: value.AmountMinor, Currency: value.Currency, Quantity: value.Quantity, Term: calendariusmodels.FinancialCommitmentTerm{Unit: value.TermUnit, Length: value.TermLength}}
+}
+func agreementChargeID(ownerSpaceID, agreementID, periodID string) string {
+	hash := sha256.Sum256([]byte(ownerSpaceID + "\x00" + agreementID + "\x00" + periodID))
+	return "charge-" + hex.EncodeToString(hash[:16])
+}
+
+func proportionalAgreementAttributions(values []dbo4calendarius.FinancialAttributionDbo, originalTotal, amount int64) []calendariusmodels.FinancialAttribution {
+	if len(values) == 0 || amount == 0 {
+		return []calendariusmodels.FinancialAttribution{}
+	}
+	targets := make([]int64, len(values))
+	for i, value := range values {
+		targets[i] = value.AmountMinor
+	}
+	return allocateAgreementAttributions(values, targets, originalTotal, amount)
+}
+
+func normalizedAgreementAttributions(values []dbo4calendarius.FinancialAttributionDbo, agreement dbo4calendarius.FinancialAgreementDbo, month time.Time) []calendariusmodels.FinancialAttribution {
+	if len(values) == 0 {
+		return []calendariusmodels.FinancialAttribution{}
+	}
+	cycleMonths, cycleTotal, position, err := normalizedAgreementCycle(agreement, month)
+	if err != nil || agreement.ReportingAmountMinor <= 0 || cycleTotal%agreement.ReportingAmountMinor != 0 {
+		return []calendariusmodels.FinancialAttribution{}
+	}
+	multiplier := cycleTotal / agreement.ReportingAmountMinor
+	remainingTargets := make([]int64, len(values))
+	for i, value := range values {
+		remainingTargets[i] = value.AmountMinor * multiplier
+	}
+	remainingTotal := cycleTotal
+	base, remainder := cycleTotal/cycleMonths, cycleTotal%cycleMonths
+	for current := int64(0); current <= position; current++ {
+		amount := base
+		if current < remainder {
+			amount++
+		}
+		allocated := allocateAgreementAttributions(values, remainingTargets, remainingTotal, amount)
+		if current == position {
+			return allocated
+		}
+		for _, item := range allocated {
+			for i, value := range values {
+				if value.ID == item.ID {
+					remainingTargets[i] -= item.AmountMinor
+					break
+				}
+			}
+		}
+		remainingTotal -= amount
+	}
+	return []calendariusmodels.FinancialAttribution{}
+}
+
+func allocateAgreementAttributions(values []dbo4calendarius.FinancialAttributionDbo, targets []int64, remainingTotal, amount int64) []calendariusmodels.FinancialAttribution {
+	if amount == 0 || remainingTotal == 0 {
+		return []calendariusmodels.FinancialAttribution{}
+	}
+	allocatedByIndex := make([]int64, len(values))
+	type remainderRow struct {
+		index     int
+		remainder *big.Int
+		id        string
+	}
+	remainders := make([]remainderRow, len(values))
+	allocated := int64(0)
+	denominator := big.NewInt(remainingTotal)
+	for i, value := range values {
+		product := new(big.Int).Mul(big.NewInt(targets[i]), big.NewInt(amount))
+		quotient, remainder := new(big.Int), new(big.Int)
+		quotient.QuoRem(product, denominator, remainder)
+		allocatedByIndex[i] = quotient.Int64()
+		allocated += allocatedByIndex[i]
+		remainders[i] = remainderRow{i, remainder, value.ID}
+	}
+	sort.Slice(remainders, func(i, j int) bool {
+		cmp := remainders[i].remainder.Cmp(remainders[j].remainder)
+		if cmp != 0 {
+			return cmp > 0
+		}
+		return remainders[i].id < remainders[j].id
+	})
+	for i := int64(0); i < amount-allocated; i++ {
+		allocatedByIndex[remainders[i].index]++
+	}
+	result := make([]calendariusmodels.FinancialAttribution, 0, len(values))
+	for i, value := range values {
+		if allocatedByIndex[i] > 0 {
+			result = append(result, calendariusmodels.FinancialAttribution{ID: value.ID, AmountMinor: allocatedByIndex[i]})
+		}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
+	return result
+}
+
+func financialAgreementChargesDigest(charges []calendariusmodels.FinancialAgreementChargeFact) string {
+	b, _ := json.Marshal(charges)
+	hash := sha256.Sum256(b)
+	return hex.EncodeToString(hash[:])
+}
+func encodeFinancialAgreementChargeCursor(query calendariusmodels.FinancialAgreementChargeQuery, offset int, digest string) string {
+	b, _ := json.Marshal(financialAgreementChargeCursor{ReportingSpaceID: query.ReportingSpaceID, FromMonthISO: query.FromMonthISO, Months: query.Months, Offset: offset, SourceDigest: digest})
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+func decodeFinancialAgreementChargeCursor(query calendariusmodels.FinancialAgreementChargeQuery, digest string) (int, error) {
+	if query.Cursor == "" {
+		return 0, nil
+	}
+	b, err := base64.RawURLEncoding.DecodeString(query.Cursor)
+	if err != nil {
+		return 0, ErrFinancialAgreementChargeCursor
+	}
+	var cursor financialAgreementChargeCursor
+	if err = json.Unmarshal(b, &cursor); err != nil || cursor.ReportingSpaceID != query.ReportingSpaceID || cursor.FromMonthISO != query.FromMonthISO || cursor.Months != query.Months || cursor.Offset < 0 || cursor.SourceDigest != digest {
+		return 0, ErrFinancialAgreementChargeCursor
+	}
+	return cursor.Offset, nil
+}
