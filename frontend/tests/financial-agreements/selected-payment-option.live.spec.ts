@@ -116,7 +116,9 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
     .getByText(/40.*month/i)
     .last()
     .click();
+  await page.locator("ion-alert").getByRole("button", { name: "OK" }).click();
   await page.getByRole("button", { name: "Choose contact" }).click();
+  await expect(page.locator("ion-modal")).toBeVisible({ timeout: 10_000 });
   await page.getByText(counterpartyTitle, { exact: true }).last().click();
   const modal = page.locator("ion-modal");
   if (await modal.getByRole("button", { name: /Choose|OK|Done/ }).count()) {
