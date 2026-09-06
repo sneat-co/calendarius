@@ -3,6 +3,7 @@ package facade4calendarius
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
@@ -75,6 +76,14 @@ func TestSaveFinancialAgreementIsAuditedCASAndReplaySafe(t *testing.T) {
 	if revision2.Before == nil || revision2.Before.ReportingAmountMinor != 4000 || revision2.After.ReportingAmountMinor != 8000 {
 		t.Fatalf("revision2=%+v", revision2)
 	}
+	read, err := service.Read(ctx, pricesTestUserID, FinancialAgreementReadRequest{OwnerSpaceID: string(pricesTestSpaceID), AgreementID: request.AgreementID, HistoryLimit: 10})
+	if err != nil || !read.HistoryComplete || len(read.Revisions) != 2 || read.Revisions[0].Revision != 2 || read.Revisions[0].Before.ReportingAmountMinor != 4000 || read.Agreement.ReportingAmountMinor != 8000 {
+		t.Fatalf("read=%+v err=%v", read, err)
+	}
+	limited, err := service.Read(ctx, pricesTestUserID, FinancialAgreementReadRequest{OwnerSpaceID: string(pricesTestSpaceID), AgreementID: request.AgreementID, HistoryLimit: 1})
+	if err != nil || limited.HistoryComplete || len(limited.Revisions) != 1 || limited.Revisions[0].Revision != 2 {
+		t.Fatalf("limited=%+v err=%v", limited, err)
+	}
 	overlap := validAgreementSaveRequest(priceID, happening.Data.PriceRevision)
 	overlap.AgreementID, overlap.OperationID = "agreement-2", "operation-overlap"
 	if _, err = service.Save(ctx, pricesTestUserID, overlap); !errors.Is(err, ErrFinancialAgreementConflict) {
@@ -90,6 +99,56 @@ func TestSaveFinancialAgreementIsAuditedCASAndReplaySafe(t *testing.T) {
 	}
 	if _, err = service.Save(ctx, pricesTestUserID, request); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("replay after removal err=%v", err)
+	}
+	if _, err = service.Read(ctx, pricesTestUserID, FinancialAgreementReadRequest{OwnerSpaceID: string(pricesTestSpaceID), AgreementID: request.AgreementID, HistoryLimit: 10}); !errors.Is(err, facade.ErrUnauthorized) {
+		t.Fatalf("read after removal err=%v", err)
+	}
+}
+
+func TestConcurrentFinancialAgreementSelectionAllowsOneOverlappingWinner(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedRecurringHappeningWithParticipant(t, ctx, db)
+	priceRequest := priceRequest(4000)
+	priceRequest.Prices[0].ID = ""
+	if err := SetHappeningPrices(facade.NewContextWithUserID(ctx, pricesTestUserID), priceRequest); err != nil {
+		t.Fatal(err)
+	}
+	happening := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID)
+	if err := db.Get(ctx, happening.Record); err != nil {
+		t.Fatal(err)
+	}
+	base := validAgreementSaveRequest(happening.Data.Prices[0].ID, happening.Data.PriceRevision)
+	base.EnrollmentID = "concurrent-enrolment"
+	requests := []calendariusmodels.SaveFinancialAgreementRequest{base, base}
+	requests[0].AgreementID, requests[0].OperationID = "agreement-a", "operation-a"
+	requests[1].AgreementID, requests[1].OperationID = "agreement-b", "operation-b"
+	start, results := make(chan struct{}), make(chan error, 2)
+	var wait sync.WaitGroup
+	for _, request := range requests {
+		wait.Add(1)
+		go func(request calendariusmodels.SaveFinancialAgreementRequest) {
+			defer wait.Done()
+			<-start
+			_, err := NewFinancialAgreementService(db).Save(ctx, pricesTestUserID, request)
+			results <- err
+		}(request)
+	}
+	close(start)
+	wait.Wait()
+	close(results)
+	succeeded, conflicted := 0, 0
+	for err := range results {
+		if err == nil {
+			succeeded++
+		} else if errors.Is(err, ErrFinancialAgreementConflict) {
+			conflicted++
+		} else {
+			t.Fatalf("unexpected err=%v", err)
+		}
+	}
+	if succeeded != 1 || conflicted != 1 {
+		t.Fatalf("succeeded=%d conflicted=%d", succeeded, conflicted)
 	}
 }
 
