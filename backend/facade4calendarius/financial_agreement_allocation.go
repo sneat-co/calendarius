@@ -54,3 +54,22 @@ func allocateFinancialPartyWeights(total int64, weights []calendariusmodels.Fina
 func partyAllocationKey(p calendariusmodels.FinancialPartyRef) string {
 	return p.Kind + "\x00" + p.SpaceID + "\x00" + p.ContactID
 }
+
+func allocateFinancialAttributionWeights(total int64, weights []calendariusmodels.FinancialAttributionWeight) ([]calendariusmodels.FinancialAttribution, error) {
+	if len(weights) == 0 {
+		return []calendariusmodels.FinancialAttribution{}, nil
+	}
+	partyWeights := make([]calendariusmodels.FinancialPartyWeight, len(weights))
+	for i, weight := range weights {
+		partyWeights[i] = calendariusmodels.FinancialPartyWeight{Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: "allocation", ContactID: weight.ID}, Shares: weight.Shares}
+	}
+	shares, err := allocateFinancialPartyWeights(total, partyWeights)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]calendariusmodels.FinancialAttribution, len(shares))
+	for i, share := range shares {
+		result[i] = calendariusmodels.FinancialAttribution{ID: weights[i].ID, AmountMinor: share.AmountMinor}
+	}
+	return result, nil
+}

@@ -11,11 +11,21 @@ import (
 )
 
 const (
-	FinancialAgreementsCollection          = "financialAgreements"
-	FinancialAgreementRevisionsCollection  = "revisions"
-	FinancialAgreementOperationsCollection = "operations"
-	FinancialAgreementGrantsCollection     = "financialAgreementGrants"
+	FinancialAgreementsCollection           = "financialAgreements"
+	FinancialAgreementRevisionsCollection   = "revisions"
+	FinancialAgreementOperationsCollection  = "operations"
+	FinancialAgreementGrantsCollection      = "financialAgreementGrants"
+	FinancialAgreementEnrollmentsCollection = "financialAgreementEnrollments"
 )
+
+type FinancialAgreementEnrollmentSelectionDbo struct {
+	AgreementID      string `json:"agreementID" firestore:"agreementID"`
+	EffectiveFromISO string `json:"effectiveFromISO" firestore:"effectiveFromISO"`
+	EffectiveToISO   string `json:"effectiveToISO,omitempty" firestore:"effectiveToISO,omitempty"`
+}
+type FinancialAgreementEnrollmentDbo struct {
+	Selections []FinancialAgreementEnrollmentSelectionDbo `json:"selections" firestore:"selections"`
+}
 
 type FinancialPartyRefDbo struct {
 	Kind      string `json:"kind" firestore:"kind"`
@@ -127,4 +137,8 @@ func NewFinancialAgreementOperationRecord(spaceID coretypes.SpaceID, agreementID
 func NewFinancialAgreementGrantKey(reportingSpaceID coretypes.SpaceID, ownerSpaceID, agreementID string) *record.Key {
 	grantID := ownerSpaceID + ":" + agreementID
 	return dbo4spaceus.NewSpaceModuleItemKey(reportingSpaceID, const4calendarius.ExtensionID, FinancialAgreementGrantsCollection, grantID)
+}
+
+func NewFinancialAgreementEnrollmentRecord(spaceID coretypes.SpaceID, enrollmentID string, data *FinancialAgreementEnrollmentDbo) record.Record {
+	return record.NewRecordWithData(dbo4spaceus.NewSpaceModuleItemKey(spaceID, const4calendarius.ExtensionID, FinancialAgreementEnrollmentsCollection, enrollmentID), data)
 }
