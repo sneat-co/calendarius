@@ -4,6 +4,7 @@ import { ModalController } from "@ionic/angular";
 import { ErrorLogger } from "@sneat/core";
 import { IHappeningContext } from "@sneat/extension-calendarius-contract";
 import { ContactsSelectorService } from "@sneat/extension-contactus-ui";
+import { CONTACTUS_SPACE_SERVICE } from "@sneat/extension-contactus-contract";
 import { ISpaceContext } from "@sneat/space-models";
 import { of, throwError } from "rxjs";
 import { HappeningService } from "../../../services/happening.service";
@@ -81,6 +82,7 @@ describe("HappeningPricesComponent", () => {
           useValue: { logError: vi.fn(), logErrorHandler },
         },
         { provide: ModalController, useValue: { create: vi.fn() } },
+        { provide: CONTACTUS_SPACE_SERVICE, useValue: { watchContactBriefs: vi.fn(() => of([{ id: "vendor-1", brief: { title: "Basketball School" } }])) } },
         {
           provide: ContactsSelectorService,
           useValue: { selectMultipleContacts: vi.fn() },

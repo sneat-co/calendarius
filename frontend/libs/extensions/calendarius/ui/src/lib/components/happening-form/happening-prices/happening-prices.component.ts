@@ -34,14 +34,17 @@ import {
   IFinancialAgreementFact,
   IFinancialAgreementRevisionView,
 } from "@sneat/extension-calendarius-contract";
-import { IContactWithBriefAndSpace } from "@sneat/extension-contactus-contract";
+import {
+  CONTACTUS_SPACE_SERVICE,
+  IContactWithBriefAndSpace,
+} from "@sneat/extension-contactus-contract";
 import {
   ContactTitlePipe,
   ContactsSelectorService,
   IContactSelectorProps,
 } from "@sneat/extension-contactus-ui";
 import { ISpaceContext } from "@sneat/space-models";
-import { switchMap } from "rxjs";
+import { switchMap, take } from "rxjs";
 import { HappeningService } from "../../../services/happening.service";
 import { HappeningPriceModalComponent } from "../happening-price-form/happening-price-modal.component";
 
@@ -73,6 +76,7 @@ export class HappeningPricesComponent {
   private readonly modalCtrl = inject(ModalController);
   private readonly happeningService = inject(HappeningService);
   private readonly contactsSelector = inject(ContactsSelectorService);
+  private readonly contactusSpaceService = inject(CONTACTUS_SPACE_SERVICE);
 
   // TODO: Skipped for migration because:
   //  Your application code writes to the input. This prevents migration.
@@ -289,8 +293,30 @@ export class HappeningPricesComponent {
       this.counterparty.set({
         id: contact.contactID,
         space: this.space(),
-        brief: { title: contact.contactID },
+        brief: { title: "Loading contact…" },
       } as IContactWithBriefAndSpace);
+      this.contactusSpaceService
+        .watchContactBriefs(contact.spaceID)
+        .pipe(take(1))
+        .subscribe({
+          next: (contacts) => {
+            const resolved = contacts.find((item) => item.id === contact.contactID);
+            if (resolved) {
+              this.counterparty.set({ ...resolved, space: this.space() });
+            } else {
+              this.counterparty.set({
+                id: contact.contactID,
+                space: this.space(),
+                brief: { title: "Unavailable contact" },
+              } as IContactWithBriefAndSpace);
+            }
+          },
+          error: () => this.counterparty.set({
+            id: contact.contactID,
+            space: this.space(),
+            brief: { title: "Unavailable contact" },
+          } as IContactWithBriefAndSpace),
+        });
     }
     this.savedAgreement.set({
       agreementID: agreement.agreementID,

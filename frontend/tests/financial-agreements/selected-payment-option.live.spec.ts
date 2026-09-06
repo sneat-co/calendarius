@@ -13,7 +13,6 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
 }) => {
   test.skip(process.env["CALENDARIUS_E2E_FINANCIAL_AGREEMENT"] !== "1");
   const browserErrorSignals = new Set<string>();
-  const browserErrorDetails = new Set<string>();
   const recordBrowserError = (message: string): void => {
     const angularCode = message.match(/NG\d+/)?.[0];
     if (angularCode) browserErrorSignals.add(angularCode);
@@ -33,18 +32,6 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
       "failed to create",
     ]) {
       if (message.includes(token)) browserErrorSignals.add(token);
-    }
-    if (
-      message.includes("ContactsSelectorComponent") ||
-      message.includes("ErrorLoggerService.logError")
-    ) {
-      browserErrorDetails.add(
-        message
-          .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
-          .replace(/[\w.+-]+@[\w.-]+/g, "[email-redacted]")
-          .replace(/https?:\/\/\S+/g, "[url-redacted]")
-          .slice(0, 500),
-      );
     }
   };
   page.on("pageerror", (error) => recordBrowserError(error.message));
@@ -163,9 +150,6 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
     console.error(
       `allowlisted-browser-errors=${JSON.stringify([...browserErrorSignals].sort())}`,
     );
-    console.error(
-      `allowlisted-browser-error-details=${JSON.stringify([...browserErrorDetails])}`,
-    );
     throw error;
   }
   await page
@@ -191,17 +175,24 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
   await expect(
     page.getByText("Payment option saved", { exact: true }),
   ).toBeVisible();
-  await expect(page.locator("ion-select[label=Price]")).toHaveAttribute(
+  await expect(page.locator("ion-select[label=Price]")).toHaveJSProperty(
     "value",
     "monthly",
   );
+  await expect(page.getByRole("button", { name: new RegExp(`^${counterpartyTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) })).toBeVisible();
   await page.locator('ion-input[label="Quantity"] input').fill("2");
-  await page.getByRole("button", { name: "Save option" }).click();
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/financial_agreements_save") && response.status() === 200),
+    page.getByRole("button", { name: "Save option" }).click(),
+  ]);
   await expect(
     page.getByText("Payment option saved", { exact: true }),
   ).toBeVisible();
   await page.locator('ion-input[label="Quantity"] input').fill("1");
-  await page.getByRole("button", { name: "Save option" }).click();
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/financial_agreements_save") && response.status() === 200),
+    page.getByRole("button", { name: "Save option" }).click(),
+  ]);
   await expect(
     page.getByText("Payment option saved", { exact: true }),
   ).toBeVisible();
@@ -214,7 +205,7 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
     }[];
   }>("happenings/financial_agreements_list", {
     ownerSpaceID: spaceID,
-    happeningID,
+    happeningID: happening.id,
     pageSize: 64,
   });
   const selected = agreements.agreements.find(
@@ -223,7 +214,7 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
   expect(selected).toBeDefined();
   expect(selected).toMatchObject({
     revision: 3,
-    acceptedPrice: { priceID: "monthly", amount: { value: 4000 } },
+    acceptedPrice: { priceID: "monthly", amountMinor: 4000 },
   });
   const history = await post<{ revisions: { revision: number }[] }>(
     "happenings/financial_agreements_read",
