@@ -11,6 +11,8 @@ import {
   IResolveFinancialEnrollmentResponse,
   ISaveFinancialAgreementRequest,
   ISaveFinancialAgreementResponse,
+  ISourceLinkedDateTask,
+  ISourceLinkedDateTaskReader,
   IHappeningBrief,
   IHappeningContext,
   IHappeningDbo,
@@ -154,7 +156,7 @@ function processHappeningContext(
 }
 
 @Injectable()
-export class HappeningService {
+export class HappeningService implements ISourceLinkedDateTaskReader {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
   private readonly sneatApiService = inject(SneatApiService);
 
@@ -429,6 +431,29 @@ export class HappeningService {
     return this.spaceItemService.watchSpaceItemByIdWithSpaceRef(space, id).pipe(
       // tap((happening) => console.log('watchHappeningByID() =>', happening)),
       map((h) => processHappeningContext(h, space)),
+    );
+  }
+
+  public observeSourceLinkedDateTask(
+    spaceID: string,
+    happeningID: string,
+  ): Observable<ISourceLinkedDateTask | undefined> {
+    const space = { id: spaceID } as ISpaceContext;
+    return this.watchHappeningByID(space, happeningID).pipe(
+      map((happening) => {
+        const dbo = happening.dbo;
+        const sourceTask = dbo?.sourceLinkedDateTask;
+        if (!dbo || !sourceTask) return undefined;
+        const dueDate = Object.values(dbo.slots || {}).find(
+          (slot) => !!slot.start?.date,
+        )?.start?.date;
+        return {
+          happeningID,
+          title: dbo.title,
+          dueDate,
+          ...sourceTask,
+        };
+      }),
     );
   }
 

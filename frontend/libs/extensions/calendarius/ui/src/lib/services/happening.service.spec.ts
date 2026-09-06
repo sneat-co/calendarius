@@ -23,6 +23,9 @@ describe('HappeningService', () => {
   let service: HappeningService;
   let sneatApiServiceMock: { post: Mock; delete: Mock };
   let errorLoggerMock: { logErrorHandler: Mock };
+  let moduleSpaceItemService: {
+    watchSpaceItemByIdWithSpaceRef: Mock;
+  };
 
   beforeEach(() => {
     sneatApiServiceMock = {
@@ -42,10 +45,60 @@ describe('HappeningService', () => {
       ],
     });
     service = TestBed.inject(HappeningService);
+    moduleSpaceItemService = (service as unknown as { spaceItemService: typeof moduleSpaceItemService }).spaceItemService;
   });
 
   it('should be created', () => {
     expect(service).toBeTruthy();
+  });
+
+  it('reads canonical source-linked due task metadata from the happening', () => {
+    moduleSpaceItemService.watchSpaceItemByIdWithSpaceRef.mockReturnValue(
+      of({
+        id: 'due-1',
+        dbo: {
+          title: 'Pay electricity bill',
+          type: 'single',
+          status: 'active',
+          kind: 'task',
+          sourceLinkedDateTask: {
+            revision: 3,
+            source: { namespace: 'debtus', ownerSpaceID: 'space-1', recordID: 'bill-1', lineID: 'line-1' },
+            state: 'active',
+          },
+          slots: { due: { repeats: 'once', start: { date: '2026-09-30' } } },
+        },
+      }),
+    );
+
+    let actual: unknown;
+    service.observeSourceLinkedDateTask('space-1', 'due-1').subscribe((value) => (actual = value));
+
+    expect(actual).toEqual(expect.objectContaining({
+      happeningID: 'due-1',
+      title: 'Pay electricity bill',
+      dueDate: '2026-09-30',
+      revision: 3,
+      state: 'active',
+    }));
+  });
+
+  it('does not expose an ordinary happening as a source-linked task', () => {
+    moduleSpaceItemService.watchSpaceItemByIdWithSpaceRef.mockReturnValue(
+      of({
+        id: 'ordinary',
+        dbo: {
+          title: 'Dinner',
+          type: 'single',
+          status: 'active',
+          kind: 'event',
+          slots: {},
+        },
+      }),
+    );
+    let actual: unknown = 'unset';
+    service.observeSourceLinkedDateTask('space-1', 'ordinary').subscribe((value) => (actual = value));
+    expect(actual).toBeUndefined();
   });
 
   describe('statusFilter', () => {
