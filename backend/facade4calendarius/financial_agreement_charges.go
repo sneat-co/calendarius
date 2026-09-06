@@ -41,7 +41,7 @@ type financialAgreementChargeCursor struct {
 // ResolveFinancialAgreementCharge resolves one owner-issued charge inside the
 // caller's DALgo transaction. Splitus uses it before inserting an actual bill,
 // so source validation and the captured immutable source identity are atomic.
-func (p *FinancialOccurrenceProvider) ResolveFinancialAgreementCharge(ctx context.Context, tx dal.ReadwriteTransaction, actorUserID string, query calendariusmodels.FinancialAgreementChargeQuery, happeningID, occurrenceID string) (charge calendariusmodels.FinancialAgreementChargeFact, err error) {
+func (p *FinancialOccurrenceProvider) ResolveFinancialAgreementCharge(ctx context.Context, tx dal.ReadwriteTransaction, actorUserID string, query calendariusmodels.FinancialAgreementChargeQuery, happeningID, occurrenceID, chargeID string) (charge calendariusmodels.FinancialAgreementChargeFact, err error) {
 	if p == nil || p.db == nil || tx == nil {
 		return charge, errors.New("calendarius database and transaction are required")
 	}
@@ -72,7 +72,7 @@ func (p *FinancialOccurrenceProvider) ResolveFinancialAgreementCharge(ctx contex
 		}
 		matches := 0
 		for _, candidate := range charges {
-			if candidate.HappeningID == happeningID && candidate.OccurrenceID == occurrenceID {
+			if candidate.HappeningID == happeningID && candidate.OccurrenceID == occurrenceID && (chargeID == "" || candidate.ChargeID == chargeID) {
 				charge = candidate
 				matches++
 			}
