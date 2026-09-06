@@ -6,13 +6,13 @@ import { IHappeningContext } from "@sneat/extension-calendarius-contract";
 import { ContactsSelectorService } from "@sneat/extension-contactus-ui";
 import { CONTACTUS_SPACE_SERVICE } from "@sneat/extension-contactus-contract";
 import { ISpaceContext } from "@sneat/space-models";
-import { of, throwError } from "rxjs";
+import { of, Subject, throwError } from "rxjs";
 import { HappeningService } from "../../../services/happening.service";
 import { HappeningPricesComponent } from "./happening-prices.component";
 
 type TestComponent = {
   selectedPriceID: { (): string; set(value: string): void };
-  counterparty: { set(value: unknown): void };
+  counterparty: { (): { id?: string } | undefined; set(value: unknown): void };
   effectiveFromISO: { set(value: string): void };
   reportingSide: { set(value: "payer" | "receiver"): void };
   quantity: { (): number; set(value: number): void };
@@ -337,5 +337,24 @@ describe("HappeningPricesComponent", () => {
     await fixture.whenStable();
     completeDraft();
     expect(editable().canSaveAgreement()).toBe(false);
+  });
+
+  it("does not replace a newer contact selection with a late saved-contact result", async () => {
+    fixture.destroy();
+    const contacts = new Subject<{ id: string; brief: { title: string } }[]>();
+    const service = TestBed.inject(CONTACTUS_SPACE_SERVICE) as unknown as { watchContactBriefs: ReturnType<typeof vi.fn> };
+    service.watchContactBriefs.mockReturnValue(contacts);
+    listFinancialAgreements.mockReturnValue(of({
+      agreements: [{ ownerSpaceID: "space-1", reportingSpaceID: "space-1", agreementID: "agreement-existing", enrollmentID: "enrollment-1", happeningID: "happening-1", revision: 4, state: "recorded_external", reportingSpaceSide: "payer", acceptedPrice: { priceID: "price-monthly", quantity: 1 }, effectiveFromISO: "2026-09-01", payers: [], receivers: [{ party: { kind: "contact", spaceID: "space-1", contactID: "vendor-1" } }] }],
+      hasMore: false, snapshotConsistent: true,
+    }));
+    fixture = TestBed.createComponent(HappeningPricesComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput("happening", happening);
+    fixture.componentRef.setInput("space", space);
+    await fixture.whenStable();
+    editable().counterparty.set({ id: "vendor-new" });
+    contacts.next([{ id: "vendor-1", brief: { title: "Old vendor" } }]);
+    expect(editable().counterparty()?.id).toBe("vendor-new");
   });
 });

@@ -290,8 +290,13 @@ export class HappeningPricesComponent {
         : agreement.payers;
     const contact = others.find((item) => item.party.kind === "contact")?.party;
     if (contact?.contactID) {
+      const contactID = contact.contactID;
+      const stillCurrent = (): boolean =>
+        this.happening()?.id === agreement.happeningID &&
+        this.happening()?.space?.id === agreement.ownerSpaceID &&
+        this.counterparty()?.id === contactID;
       this.counterparty.set({
-        id: contact.contactID,
+        id: contactID,
         space: this.space(),
         brief: { title: "Loading contact…" },
       } as IContactWithBriefAndSpace);
@@ -300,22 +305,26 @@ export class HappeningPricesComponent {
         .pipe(take(1))
         .subscribe({
           next: (contacts) => {
-            const resolved = contacts.find((item) => item.id === contact.contactID);
+            if (!stillCurrent()) return;
+            const resolved = contacts.find((item) => item.id === contactID);
             if (resolved) {
               this.counterparty.set({ ...resolved, space: this.space() });
             } else {
               this.counterparty.set({
-                id: contact.contactID,
+                id: contactID,
                 space: this.space(),
                 brief: { title: "Unavailable contact" },
               } as IContactWithBriefAndSpace);
             }
           },
-          error: () => this.counterparty.set({
-            id: contact.contactID,
-            space: this.space(),
-            brief: { title: "Unavailable contact" },
-          } as IContactWithBriefAndSpace),
+          error: () => {
+            if (!stillCurrent()) return;
+            this.counterparty.set({
+              id: contactID,
+              space: this.space(),
+              brief: { title: "Unavailable contact" },
+            } as IContactWithBriefAndSpace);
+          },
         });
     }
     this.savedAgreement.set({
