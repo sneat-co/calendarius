@@ -15,7 +15,6 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
   const apiBase = required("CALENDARIUS_E2E_API_BASE");
   const email = required("CALENDARIUS_E2E_EMAIL");
   const password = required("CALENDARIUS_E2E_PASSWORD");
-  const spaceID = required("CALENDARIUS_E2E_SPACE_ID");
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const auth = await request.post(
     required("CALENDARIUS_E2E_AUTH_SIGN_IN_URL"),
@@ -33,6 +32,22 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
     expect(response.ok(), `${endpoint} HTTP ${response.status()}`).toBeTruthy();
     return response.json() as Promise<T>;
   };
+
+  await post("users/init_user_record", {
+    email,
+    authProvider: "password",
+    ianaTimezone: "Europe/Dublin",
+  });
+  const createdSpace = await post<{ space: { id: string } }>(
+    "spaces/create_space",
+    {
+      type: "group",
+      groupKind: "housemates",
+      title: `Financial agreement acceptance ${suffix}`,
+      requestID: `calendar-financial-agreement-${suffix}`,
+    },
+  );
+  const spaceID = createdSpace.space.id;
 
   const counterpartyTitle = `Music school ${suffix}`;
   const counterparty = await post<{ id: string }>("contactus/create_contact", {
@@ -94,7 +109,7 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
   await page.goto(`/space/group/${spaceID}/happening/${happening.id}`);
   await expect(
     page.getByText("Choose payment option", { exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 30_000 });
 
   await page.locator("ion-select[label=Price]").click();
   await page
