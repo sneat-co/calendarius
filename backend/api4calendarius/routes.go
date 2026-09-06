@@ -27,6 +27,7 @@ func RegisterHttpRoutes(handle extension.HTTPHandleFunc) {
 	handle(http.MethodPost, "/v0/happenings/set_prices", httpSetHappeningPrices)
 	handle(http.MethodPost, "/v0/happenings/delete_prices", httpDeleteHappeningPrices)
 	handle(http.MethodPost, "/v0/happenings/financial_occurrences", httpListFinancialOccurrences)
+	handle(http.MethodPost, "/v0/happenings/financial_agreements_save", httpSaveFinancialAgreement)
 	handle(http.MethodPost, "/v0/responsibilities/create", httpCreateScheduledResponsibility)
 	handle(http.MethodGet, "/v0/responsibilities/occurrences", httpListResponsibilityOccurrences)
 	handle(http.MethodPost, "/v0/responsibilities/complete", httpCompleteResponsibilityOccurrence)

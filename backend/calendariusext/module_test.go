@@ -11,7 +11,7 @@ func TestModule(t *testing.T) {
 	m := Extension()
 	extension.AssertExtension(t, m, extension.Expected{
 		ExtID:         const4calendarius.ExtensionID,
-		HandlersCount: 18,
+		HandlersCount: 19,
 		DelayersCount: 1,
 	})
 }
