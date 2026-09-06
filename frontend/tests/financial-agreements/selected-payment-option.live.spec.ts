@@ -12,6 +12,24 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
   request,
 }) => {
   test.skip(process.env["CALENDARIUS_E2E_FINANCIAL_AGREEMENT"] !== "1");
+  const browserErrorSignals = new Set<string>();
+  const recordBrowserError = (message: string): void => {
+    const angularCode = message.match(/NG\d+/)?.[0];
+    if (angularCode) browserErrorSignals.add(angularCode);
+    for (const token of [
+      "ContactsSelectorService",
+      "ModalController",
+      "CONTACTUS_SPACE_SERVICE",
+      "ErrorLogger",
+      "EnvironmentInjector",
+    ]) {
+      if (message.includes(token)) browserErrorSignals.add(token);
+    }
+  };
+  page.on("pageerror", (error) => recordBrowserError(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") recordBrowserError(message.text());
+  });
   const apiBase = required("CALENDARIUS_E2E_API_BASE");
   const email = required("CALENDARIUS_E2E_EMAIL");
   const password = required("CALENDARIUS_E2E_PASSWORD");
@@ -118,7 +136,14 @@ test("select monthly pricing, cold reload, correct it, and retain history", asyn
     .click();
   await page.locator("ion-alert").getByRole("button", { name: "OK" }).click();
   await page.getByRole("button", { name: "Choose contact" }).click();
-  await expect(page.locator("ion-modal")).toBeVisible({ timeout: 10_000 });
+  try {
+    await expect(page.locator("ion-modal")).toBeVisible({ timeout: 10_000 });
+  } catch (error) {
+    console.error(
+      `allowlisted-browser-errors=${JSON.stringify([...browserErrorSignals].sort())}`,
+    );
+    throw error;
+  }
   await page.getByText(counterpartyTitle, { exact: true }).last().click();
   const modal = page.locator("ion-modal");
   if (await modal.getByRole("button", { name: /Choose|OK|Done/ }).count()) {
