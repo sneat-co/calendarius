@@ -1,17 +1,17 @@
-import { computed, signal } from '@angular/core';
-import { ISpaceRef } from '@sneat/core';
-import { IHappeningContext } from '@sneat/extension-calendarius-contract';
+import { computed, signal } from "@angular/core";
+import { ISpaceRef } from "@sneat/core";
+import { IHappeningContext } from "@sneat/extension-calendarius-contract";
 import {
   distinctUntilChanged,
   map,
   Subject,
   Subscription,
   takeUntil,
-} from 'rxjs';
-import { CalendarBasePage } from '../calendar-base-page';
-import { HappeningComponentBaseParams } from '@sneat/extension-calendarius-ui';
+} from "rxjs";
+import { CalendarBasePage } from "../calendar-base-page";
+import { HappeningComponentBaseParams } from "@sneat/extension-calendarius-ui";
 
-const emptyHappeningContext = { id: '', space: { id: '' } };
+const emptyHappeningContext = { id: "", space: { id: "" } };
 
 export abstract class HappeningBasePage extends CalendarBasePage {
   private readonly happeningID$ = new Subject<string>(); //TODO: switch to $happeningID signal?
@@ -32,7 +32,7 @@ export abstract class HappeningBasePage extends CalendarBasePage {
     super();
     try {
       const happening = window.history.state
-        .happening as unknown as IHappeningContext;
+        ?.happening as unknown as IHappeningContext;
       if (happening) {
         this.happeningID$.next(happening.id);
         this.setHappening(happening);
@@ -59,6 +59,10 @@ export abstract class HappeningBasePage extends CalendarBasePage {
 
   protected override onSpaceIdChanged(): void {
     super.onSpaceIdChanged();
+    const happeningID = this.$happeningID();
+    if (happeningID && !this.$happening().dbo) {
+      this.watchHappeningChanges(happeningID, this.space);
+    }
     this.calendariusSpaceSub?.unsubscribe();
     this.calendariusSpaceSub = this.params.calendariusSpaceService
       .watchSpaceModuleRecord(this.space.id)
@@ -72,9 +76,7 @@ export abstract class HappeningBasePage extends CalendarBasePage {
             const brief =
               calendariusSpace.dbo?.recurringHappenings?.[happening?.id];
             if (brief) {
-              this.setHappening(
-                { ...happening, brief },
-              );
+              this.setHappening({ ...happening, brief });
             }
           }
         },
@@ -84,9 +86,7 @@ export abstract class HappeningBasePage extends CalendarBasePage {
       });
   }
 
-  protected readonly setHappening = (
-    happening: IHappeningContext,
-  ): void => {
+  protected readonly setHappening = (happening: IHappeningContext): void => {
     const prevHappening = this.$happening();
     if (!happening.dbo && prevHappening.brief) {
       happening = { ...happening, brief: prevHappening.brief };
@@ -107,7 +107,7 @@ export abstract class HappeningBasePage extends CalendarBasePage {
     }
     const space = this.space;
     if (!space) {
-      console.error('Space is not defined');
+      console.error("Space is not defined");
     }
     this.setHappening({ id, space });
     this.watchHappeningChanges(id);
@@ -118,7 +118,7 @@ export abstract class HappeningBasePage extends CalendarBasePage {
       space = this.space;
     }
     if (!space?.id) {
-      console.warn('watchHappeningChanges: space is not defined');
+      console.warn("watchHappeningChanges: space is not defined");
       return;
     }
     try {
@@ -129,14 +129,14 @@ export abstract class HappeningBasePage extends CalendarBasePage {
           next: (happening) => {
             // This can be called twice - first for `snapshot.type=added`, then `snapshot.type=modified`
             console.log(
-              'watchHappeningChanges() => happeningService.watchHappeningByID() => happening:',
+              "watchHappeningChanges() => happeningService.watchHappeningByID() => happening:",
               happening,
             );
             if (happening.id === this.$happeningID()) {
               this.setHappening(happening);
             }
           },
-          error: this.logErrorHandler('failed to get happening by ID'),
+          error: this.logErrorHandler("failed to get happening by ID"),
         });
     } catch (e) {
       console.error(
@@ -147,28 +147,27 @@ export abstract class HappeningBasePage extends CalendarBasePage {
   }
 
   private trackHappeningIDFromUrl(): void {
-    this.route?.params
-      .pipe(
-        this.takeUntilDestroyed(),
-        map((params) => params['happeningID']),
-        distinctUntilChanged(),
-      )
-      .subscribe({
-        next: (happeningID) => {
-          if (this.$happeningID() !== happeningID) {
-            this.$happening.set({
-              id: happeningID,
-              space: this.$space(),
-            });
-            this.happeningID$.next(happeningID);
-          }
-        },
-      });
+    // Subscribe before reading route params: ActivatedRoute emits its current
+    // value synchronously. The previous order dropped the cold-entry ID before
+    // any observer existed, leaving the page with only a Space brief forever.
     this.happeningID$
       .pipe(this.takeUntilDestroyed(), distinctUntilChanged())
       .subscribe({
         next: (happeningID) => {
           this.onHappeningIDChanged(happeningID);
+        },
+      });
+    this.route?.params
+      .pipe(
+        this.takeUntilDestroyed(),
+        map((params) => params["happeningID"]),
+        distinctUntilChanged(),
+      )
+      .subscribe({
+        next: (happeningID) => {
+          if (this.$happeningID() !== happeningID) {
+            this.happeningID$.next(happeningID);
+          }
         },
       });
   }

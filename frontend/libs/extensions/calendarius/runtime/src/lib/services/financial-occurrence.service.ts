@@ -4,6 +4,8 @@ import {
   IFinancialOccurrenceQuery,
   IFinancialOccurrenceQueryResponse,
   IFinancialOccurrenceService,
+  IFinancialAgreementChargePage,
+  IFinancialAgreementChargeQuery,
   parseFinancialOccurrenceQueryResponse,
 } from '@sneat/extension-calendarius-contract';
 import { Observable, map } from 'rxjs';
@@ -19,5 +21,14 @@ export class FinancialOccurrenceService implements IFinancialOccurrenceService {
     return this.sneatApiService
       .post<unknown>('happenings/financial_occurrences', query)
       .pipe(map(parseFinancialOccurrenceQueryResponse));
+  }
+
+  listFinancialAgreementCharges(
+    query: IFinancialAgreementChargeQuery,
+  ): Observable<IFinancialAgreementChargePage> {
+    return this.sneatApiService.post(
+      'happenings/financial_agreement_charges',
+      query,
+    );
   }
 }

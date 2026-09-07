@@ -18,6 +18,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -37,8 +38,62 @@ type financialAgreementChargeCursor struct {
 	SourceDigest     string `json:"sourceDigest"`
 }
 
+// ResolveFinancialAgreementCharge resolves one owner-issued charge inside the
+// caller's DALgo transaction. Splitus uses it before inserting an actual bill,
+// so source validation and the captured immutable source identity are atomic.
+func (p *FinancialOccurrenceProvider) ResolveFinancialAgreementCharge(ctx context.Context, tx dal.ReadwriteTransaction, actorUserID string, query calendariusmodels.FinancialAgreementChargeQuery, happeningID, occurrenceID, chargeID string) (charge calendariusmodels.FinancialAgreementChargeFact, err error) {
+	if p == nil || p.db == nil || tx == nil {
+		return charge, errors.New("calendarius database and transaction are required")
+	}
+	if err = query.Validate(); err != nil {
+		return charge, err
+	}
+	if err = coretypes.ValidateSpaceID(coretypes.SpaceID(query.ReportingSpaceID)); err != nil {
+		return charge, err
+	}
+	if err = calendariusmodels.ValidateFinancialOccurrenceID(occurrenceID); err != nil {
+		return charge, err
+	}
+	if happeningID == "" {
+		return charge, errors.New("happeningID is required")
+	}
+	userCtx := facade.NewContextWithUser(ctx, facade.NewUserContext(actorUserID))
+	err = dal4spaceus.RunModuleSpaceWorkerTx(userCtx, tx, coretypes.SpaceID(query.ReportingSpaceID), const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, moduleParams *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+		sources, loadErr := loadFinancialAgreementChargeSources(txCtx, tx, coretypes.SpaceID(query.ReportingSpaceID))
+		if loadErr != nil {
+			return loadErr
+		}
+		if len(sources) > maxFinancialAgreementChargeSources {
+			return calendariusmodels.ErrFinancialOccurrenceQueryTooBroad
+		}
+		charges, projectionErr := projectFinancialAgreementCharges(txCtx, tx, moduleParams, query, sources)
+		if projectionErr != nil {
+			return projectionErr
+		}
+		matches := 0
+		for _, candidate := range charges {
+			if candidate.HappeningID == happeningID && candidate.OccurrenceID == occurrenceID && (chargeID == "" || candidate.ChargeID == chargeID) {
+				charge = candidate
+				matches++
+			}
+		}
+		if matches == 0 {
+			return calendariusmodels.ErrFinancialOccurrenceNotFound
+		}
+		if matches != 1 {
+			return calendariusmodels.ErrFinancialOccurrenceQueryTooBroad
+		}
+		return charge.Validate()
+	})
+	if errors.Is(err, facade.ErrUnauthorized) {
+		return charge, calendariusmodels.ErrFinancialOccurrenceUnauthorized
+	}
+	return charge, err
+}
+
 func (p *FinancialOccurrenceProvider) ListFinancialAgreementCharges(ctx context.Context, actorUserID string, query calendariusmodels.FinancialAgreementChargeQuery) (page calendariusmodels.FinancialAgreementChargePage, err error) {
 	page.Charges = make([]calendariusmodels.FinancialAgreementChargeFact, 0)
+	page.Coverages = make([]calendariusmodels.FinancialAgreementCoverageFact, 0)
 	if p == nil || p.db == nil {
 		return page, errors.New("calendarius database is required")
 	}
@@ -59,6 +114,10 @@ func (p *FinancialOccurrenceProvider) ListFinancialAgreementCharges(ctx context.
 			page.IncompleteReason = "source_limit"
 			return page.Validate()
 		}
+		page.Coverages, loadErr = loadFinancialAgreementCoverages(txCtx, tx, coretypes.SpaceID(query.ReportingSpaceID), agreements)
+		if loadErr != nil {
+			return loadErr
+		}
 		charges, projectionErr := projectFinancialAgreementCharges(txCtx, tx, moduleParams, query, agreements)
 		if projectionErr != nil {
 			return projectionErr
@@ -72,7 +131,7 @@ func (p *FinancialOccurrenceProvider) ListFinancialAgreementCharges(ctx context.
 			}
 			return charges[i].ChargeID < charges[j].ChargeID
 		})
-		digest := financialAgreementChargesDigest(charges)
+		digest := financialAgreementChargesDigest(charges, page.Coverages)
 		offset, cursorErr := decodeFinancialAgreementChargeCursor(query, digest)
 		if cursorErr != nil {
 			return cursorErr
@@ -91,9 +150,43 @@ func (p *FinancialOccurrenceProvider) ListFinancialAgreementCharges(ctx context.
 		return page.Validate()
 	})
 	if errors.Is(err, facade.ErrUnauthorized) {
-		return calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{}}, calendariusmodels.ErrFinancialOccurrenceUnauthorized
+		return calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{}, Coverages: []calendariusmodels.FinancialAgreementCoverageFact{}}, calendariusmodels.ErrFinancialOccurrenceUnauthorized
 	}
 	return page, err
+}
+
+func loadFinancialAgreementCoverages(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID, sources []financialAgreementChargeSource) ([]calendariusmodels.FinancialAgreementCoverageFact, error) {
+	records := make([]record.Record, len(sources))
+	values := make([]*dbo4calendarius.FinancialAgreementEnrollmentDbo, len(sources))
+	for i, source := range sources {
+		values[i] = new(dbo4calendarius.FinancialAgreementEnrollmentDbo)
+		records[i] = dbo4calendarius.NewFinancialAgreementEnrollmentRecord(spaceID, source.value.EnrollmentID, values[i])
+	}
+	if len(records) > 0 {
+		if err := tx.GetMulti(ctx, records); err != nil && !record.IsNotFound(err) {
+			return nil, fmt.Errorf("load financial agreement coverage: %w", err)
+		}
+	}
+	result := make([]calendariusmodels.FinancialAgreementCoverageFact, 0, len(sources))
+	for i, source := range sources {
+		value := source.value
+		enrollment := values[i]
+		if value.OwnerSpaceID != string(spaceID) || value.ReportingSpaceID != string(spaceID) || (value.State != calendariusmodels.FinancialAgreementStateRecordedExternal && value.State != calendariusmodels.FinancialAgreementStateConfirmed) || !records[i].Exists() || enrollment.IdentityStatus != financialEnrollmentIdentityVerified || enrollment.HappeningID != value.HappeningID {
+			continue
+		}
+		subjects := make([]calendariusmodels.FinancialEnrollmentSubjectRef, len(enrollment.SubjectRefs))
+		for j, subject := range enrollment.SubjectRefs {
+			subjects[j] = calendariusmodels.FinancialEnrollmentSubjectRef{ExtensionID: subject.ExtensionID, EntityID: subject.EntityID}
+		}
+		scope := calendariusmodels.FinancialEnrollmentScope{Kind: enrollment.ScopeKind, Subjects: subjects}.Canonical()
+		coverage := calendariusmodels.FinancialAgreementCoverageFact{OwnerSpaceID: value.OwnerSpaceID, ReportingSpaceID: value.ReportingSpaceID, AgreementID: source.id, EnrollmentID: value.EnrollmentID, EnrollmentScope: &scope, HappeningID: value.HappeningID, State: value.State, EffectiveFromISO: value.EffectiveFromISO, EffectiveToISO: value.EffectiveToISO, Verified: true}
+		if err := coverage.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid financial agreement coverage %s: %w", source.id, err)
+		}
+		result = append(result, coverage)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].AgreementID < result[j].AgreementID })
+	return result, nil
 }
 
 type financialAgreementChargeSource struct {
@@ -498,8 +591,11 @@ func allocateAgreementAttributions(values []dbo4calendarius.FinancialAttribution
 	return result
 }
 
-func financialAgreementChargesDigest(charges []calendariusmodels.FinancialAgreementChargeFact) string {
-	b, _ := json.Marshal(charges)
+func financialAgreementChargesDigest(charges []calendariusmodels.FinancialAgreementChargeFact, coverages []calendariusmodels.FinancialAgreementCoverageFact) string {
+	b, _ := json.Marshal(struct {
+		Charges   []calendariusmodels.FinancialAgreementChargeFact   `json:"charges"`
+		Coverages []calendariusmodels.FinancialAgreementCoverageFact `json:"coverages"`
+	}{charges, coverages})
 	hash := sha256.Sum256(b)
 	return hex.EncodeToString(hash[:])
 }

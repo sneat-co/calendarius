@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/crediterra/money"
+	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -19,7 +21,6 @@ func TestListFinancialAgreementChargesUsesSelectedMonthlyAgreement(t *testing.T)
 	seedSpaceForPrices(t, ctx, db)
 	seedRecurringHappeningWithParticipant(t, ctx, db)
 	resolveTestFinancialEnrollment(t, ctx, db)
-
 	request := priceRequest(132000)
 	request.Prices[0].ID = "annual"
 	request.Prices[0].Term = dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitYear, Length: 1}
@@ -51,8 +52,12 @@ func TestListFinancialAgreementChargesUsesSelectedMonthlyAgreement(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Charges) != 2 || !page.SnapshotConsistent || page.HasMore {
+	if len(page.Charges) != 2 || len(page.Coverages) != 1 || !page.SnapshotConsistent || page.HasMore {
 		t.Fatalf("page=%+v", page)
+	}
+	coverage := page.Coverages[0]
+	if coverage.AgreementID != save.AgreementID || coverage.HappeningID != pricesTestHappeningID || coverage.EnrollmentScope == nil || coverage.EnrollmentScope.Kind != calendariusmodels.FinancialEnrollmentScopeWholeHappening || !coverage.Verified {
+		t.Fatalf("coverage=%+v", coverage)
 	}
 	for i, charge := range page.Charges {
 		if charge.AgreementID != save.AgreementID || charge.AcceptedPrice.PriceID != "month1" || charge.AmountMinor == nil || *charge.AmountMinor != 12000 || charge.TemporalBasis != calendariusmodels.FinancialChargeBasisContractPeriod || !charge.InvoiceReconciliationEligible || charge.Direction != calendariusmodels.FinancialChargeDirectionExpense || charge.Title != "Tuesday chess club" || !charge.Regular || charge.EnrollmentScope == nil || charge.EnrollmentScope.Kind != calendariusmodels.FinancialEnrollmentScopeWholeHappening {
@@ -61,6 +66,13 @@ func TestListFinancialAgreementChargesUsesSelectedMonthlyAgreement(t *testing.T)
 	}
 	if page.Charges[0].OccurrenceID != "month:2026-09" || page.Charges[1].OccurrenceID != "month:2026-10" || page.Charges[0].ChargeID == page.Charges[1].ChargeID {
 		t.Fatalf("charge identities=%+v", page.Charges)
+	}
+	var resolved calendariusmodels.FinancialAgreementChargeFact
+	if err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		resolved, err = NewFinancialOccurrenceProvider(db).ResolveFinancialAgreementCharge(ctx, tx, pricesTestUserID, calendariusmodels.FinancialAgreementChargeQuery{ReportingSpaceID: string(pricesTestSpaceID), FromMonthISO: "2026-09", Months: 1, PageSize: 10}, pricesTestHappeningID, "month:2026-09", page.Charges[0].ChargeID)
+		return err
+	}); err != nil || resolved.ChargeID != page.Charges[0].ChargeID || resolved.AcceptedPrice.PriceID != "month1" {
+		t.Fatalf("resolved=%+v err=%v", resolved, err)
 	}
 	firstPage, err := NewFinancialOccurrenceProvider(db).ListFinancialAgreementCharges(ctx, pricesTestUserID, calendariusmodels.FinancialAgreementChargeQuery{ReportingSpaceID: string(pricesTestSpaceID), FromMonthISO: "2026-09", Months: 2, PageSize: 1})
 	if err != nil || len(firstPage.Charges) != 1 || !firstPage.HasMore || !firstPage.SnapshotConsistent || firstPage.SnapshotDigest == "" || firstPage.NextCursor == "" {
@@ -80,8 +92,108 @@ func TestListFinancialAgreementChargesEmptySpaceIsComplete(t *testing.T) {
 	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
 	seedSpaceForPrices(t, ctx, db)
 	page, err := NewFinancialOccurrenceProvider(db).ListFinancialAgreementCharges(ctx, pricesTestUserID, calendariusmodels.FinancialAgreementChargeQuery{ReportingSpaceID: string(pricesTestSpaceID), FromMonthISO: "2026-09", Months: 1, PageSize: 10})
-	if err != nil || page.Charges == nil || len(page.Charges) != 0 || !page.SnapshotConsistent || page.SnapshotDigest == "" || page.IncompleteReason != "" {
+	if err != nil || page.Charges == nil || page.Coverages == nil || len(page.Charges) != 0 || len(page.Coverages) != 0 || !page.SnapshotConsistent || page.SnapshotDigest == "" || page.IncompleteReason != "" {
 		t.Fatalf("page=%+v err=%v", page, err)
+	}
+}
+
+func TestResolveFinancialAgreementChargeSelectsExactSameMonthAgreement(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedRecurringHappeningWithParticipant(t, ctx, db)
+	resolveTestFinancialEnrollment(t, ctx, db)
+	if err := SetHappeningPrices(facade.NewContextWithUserID(ctx, pricesTestUserID), priceRequest(12000)); err != nil {
+		t.Fatal(err)
+	}
+	happening := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID)
+	if err := db.Get(ctx, happening.Record); err != nil {
+		t.Fatal(err)
+	}
+	first := validAgreementSaveRequest(happening.Data.Prices[0].ID, happening.Data.PriceRevision)
+	service := newTestFinancialAgreementService(db)
+	if _, err := service.Save(ctx, pricesTestUserID, first); err != nil {
+		t.Fatal(err)
+	}
+	var second dbo4calendarius.FinancialAgreementDbo
+	if err := db.Get(ctx, record.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(pricesTestSpaceID, first.AgreementID), &second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Insert(ctx, record.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(pricesTestSpaceID, "agreement-2"), &second))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	query := calendariusmodels.FinancialAgreementChargeQuery{ReportingSpaceID: string(pricesTestSpaceID), FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	page, err := NewFinancialOccurrenceProvider(db).ListFinancialAgreementCharges(ctx, pricesTestUserID, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	occurrenceID := page.Charges[0].OccurrenceID
+	candidates := make([]calendariusmodels.FinancialAgreementChargeFact, 0, 2)
+	for _, charge := range page.Charges {
+		if charge.OccurrenceID == occurrenceID {
+			candidates = append(candidates, charge)
+		}
+	}
+	if len(candidates) != 2 || candidates[0].ChargeID == candidates[1].ChargeID {
+		t.Fatalf("same-month charges = %+v, err=%v", page.Charges, err)
+	}
+	provider := NewFinancialOccurrenceProvider(db)
+	err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, resolveErr := provider.ResolveFinancialAgreementCharge(ctx, tx, pricesTestUserID, query, pricesTestHappeningID, occurrenceID, "")
+		return resolveErr
+	})
+	if !errors.Is(err, calendariusmodels.ErrFinancialOccurrenceQueryTooBroad) {
+		t.Fatalf("legacy ambiguous resolution err=%v", err)
+	}
+	for _, selected := range candidates {
+		var resolved calendariusmodels.FinancialAgreementChargeFact
+		err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			resolved, err = provider.ResolveFinancialAgreementCharge(ctx, tx, pricesTestUserID, query, pricesTestHappeningID, selected.OccurrenceID, selected.ChargeID)
+			return err
+		})
+		if err != nil || resolved.ChargeID != selected.ChargeID || resolved.AgreementID != selected.AgreementID {
+			t.Fatalf("selected=%+v resolved=%+v err=%v", selected, resolved, err)
+		}
+	}
+	err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, resolveErr := provider.ResolveFinancialAgreementCharge(ctx, tx, pricesTestUserID, query, pricesTestHappeningID, occurrenceID, "charge-stale")
+		return resolveErr
+	})
+	if !errors.Is(err, calendariusmodels.ErrFinancialOccurrenceNotFound) {
+		t.Fatalf("stale chargeID err=%v", err)
+	}
+}
+
+func TestAgreementCoverageRemainsVisibleOutsideEffectiveWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, effectiveFrom, effectiveTo string
+	}{
+		{name: "before future agreement", from: "2026-08", effectiveFrom: "2026-09-01"},
+		{name: "after ended agreement", from: "2026-10", effectiveFrom: "2026-09-01", effectiveTo: "2026-09-30"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+			seedSpaceForPrices(t, ctx, db)
+			seedRecurringHappeningWithParticipant(t, ctx, db)
+			resolveTestFinancialEnrollment(t, ctx, db)
+			if err := SetHappeningPrices(facade.NewContextWithUserID(ctx, pricesTestUserID), priceRequest(12000)); err != nil {
+				t.Fatal(err)
+			}
+			happening := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID)
+			if err := db.Get(ctx, happening.Record); err != nil {
+				t.Fatal(err)
+			}
+			save := validAgreementSaveRequest(happening.Data.Prices[0].ID, happening.Data.PriceRevision)
+			save.EffectiveFromISO, save.EffectiveToISO = tc.effectiveFrom, tc.effectiveTo
+			if _, err := newTestFinancialAgreementService(db).Save(ctx, pricesTestUserID, save); err != nil {
+				t.Fatal(err)
+			}
+			page, err := NewFinancialOccurrenceProvider(db).ListFinancialAgreementCharges(ctx, pricesTestUserID, calendariusmodels.FinancialAgreementChargeQuery{ReportingSpaceID: string(pricesTestSpaceID), FromMonthISO: tc.from, Months: 1, PageSize: 10})
+			if err != nil || len(page.Charges) != 0 || len(page.Coverages) != 1 || page.Coverages[0].AgreementID != save.AgreementID {
+				t.Fatalf("page=%+v err=%v", page, err)
+			}
+		})
 	}
 }
 

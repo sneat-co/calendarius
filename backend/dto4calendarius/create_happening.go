@@ -43,6 +43,9 @@ func (v CreateHappeningRequest) Validate() error {
 	if v.Happening == nil {
 		return validation.NewErrRequestIsMissingRequiredField("happening")
 	}
+	if v.Happening.SourceLinkedDateTask != nil {
+		return validation.NewErrBadRequestFieldValue("happening.sourceLinkedDateTask", "is server-managed")
+	}
 	if err := v.Happening.Validate(); err != nil {
 		return validation.NewErrBadRequestFieldValue("happening", err.Error())
 	}

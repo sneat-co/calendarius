@@ -1,30 +1,31 @@
-import { Provider } from '@angular/core';
-import { of } from 'rxjs';
-import { ActivatedRoute } from '@angular/router';
-import { ClassName } from '@sneat/ui';
-import { SpaceComponentBaseParams } from '@sneat/space-components';
+import { Provider } from "@angular/core";
+import { of } from "rxjs";
+import { ActivatedRoute } from "@angular/router";
+import { ClassName } from "@sneat/ui";
+import { SpaceComponentBaseParams } from "@sneat/space-components";
 import {
   APP_INFO,
   LOGGER_FACTORY,
   NgModulePreloaderService,
   AnalyticsService,
-} from '@sneat/core';
-import { ErrorLogger } from '@sneat/core';
-import { SneatUserService } from '@sneat/auth-core';
-import { SpaceNavService, SpaceService } from '@sneat/space-services';
-import { ScheduleNavService } from '../services';
+} from "@sneat/core";
+import { ErrorLogger } from "@sneat/core";
+import { SneatUserService } from "@sneat/auth-core";
+import { SpaceNavService, SpaceService } from "@sneat/space-services";
+import { ScheduleNavService } from "../services";
 import {
   HappeningService,
   CalendariusSpaceService,
   HappeningComponentBaseParams,
-} from '@sneat/extension-calendarius-ui';
+} from "@sneat/extension-calendarius-ui";
 
 export const mockSneatUserService = {
   user$: of({}),
-  currentUserId: 'test-user',
+  currentUserId: "test-user",
 };
 
 export const mockSpaceService = {
+  watchSpace: vi.fn(() => of({ id: "space-1" })),
   watchSpaceModuleRecord: vi.fn(() => of({})),
   watchSpaceItemByIdWithSpaceRef: vi.fn(() => of({})),
 };
@@ -44,7 +45,7 @@ export const mockCalendariusSpaceService = {
 
 export function provideCalendariusMocks(): Provider[] {
   return [
-    { provide: ClassName, useValue: 'TestComponent' },
+    { provide: ClassName, useValue: "TestComponent" },
     { provide: SneatUserService, useValue: mockSneatUserService },
     { provide: SpaceService, useValue: mockSpaceService },
     { provide: ScheduleNavService, useValue: mockScheduleNavService },
@@ -64,7 +65,7 @@ export function provideCalendariusMocks(): Provider[] {
     },
     {
       provide: APP_INFO,
-      useValue: { appId: 'calendarius', appTitle: 'Calendarius' },
+      useValue: { appId: "calendarius", appTitle: "Calendarius" },
     },
     { provide: LOGGER_FACTORY, useValue: { getLogger: () => console } },
     {

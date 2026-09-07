@@ -92,7 +92,7 @@ func (v *HappeningDbo) Validate() error {
 		if count := len(v.Slots); count > 1 {
 			return validation.NewErrBadRecordFieldValue(SlotsField, fmt.Sprintf("single time happening should have only single 'once' slot, got: %v", count))
 		}
-		if len(v.Dates) == 0 && v.Kind != HappeningKindEvent {
+		if len(v.Dates) == 0 && v.Kind != HappeningKindEvent && !(v.SourceLinkedDateTask != nil && v.Status != HappeningStatusActive) {
 			return validation.NewErrRecordIsMissingRequiredField("dates")
 		}
 		//if len(v.TeamDates) == 0 {

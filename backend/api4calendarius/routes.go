@@ -32,6 +32,7 @@ func RegisterHttpRoutes(handle extension.HTTPHandleFunc) {
 	handle(http.MethodPost, "/v0/happenings/financial_agreements_confirm", httpConfirmFinancialAgreement)
 	handle(http.MethodPost, "/v0/happenings/financial_agreements_revoke", httpRevokeFinancialAgreement)
 	handle(http.MethodPost, "/v0/happenings/financial_agreements_read", httpReadFinancialAgreement)
+	handle(http.MethodPost, "/v0/happenings/financial_agreements_list", httpListFinancialAgreements)
 	handle(http.MethodPost, "/v0/happenings/financial_enrollments_resolve", httpResolveFinancialEnrollment)
 	handle(http.MethodPost, "/v0/happenings/financial_agreement_charges", httpListFinancialAgreementCharges)
 	handle(http.MethodPost, "/v0/responsibilities/create", httpCreateScheduledResponsibility)

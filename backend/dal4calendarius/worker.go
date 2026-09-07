@@ -48,6 +48,14 @@ func RunHappeningSpaceWorker(
 				return fmt.Errorf("failed to get happening: %w", err)
 			}
 		}
+		// Every command routed through this legacy worker is an ordinary
+		// happening operation. Source-managed tasks use their transaction-bound
+		// owner port instead, including completion, rescheduling and removal.
+		// Reject before the callback because some legacy callbacks write related
+		// records directly without marking HappeningUpdates.
+		if params.Happening.Data.SourceLinkedDateTask != nil {
+			return validation.NewBadRequestError(fmt.Errorf("source-linked date task must be changed through its source owner"))
+		}
 
 		if err = happeningWorker(ctx, tx, params); err != nil {
 			return err

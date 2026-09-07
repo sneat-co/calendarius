@@ -1,20 +1,39 @@
-import { Injectable, NgModule, inject, Injector } from '@angular/core';
-import { IFilter, SneatApiService } from '@sneat/api';
-import { dateToIso } from '@sneat/core';
-import { HappeningStatus, IHappeningBrief, IHappeningDbo, validateHappeningDto, WeekdayCode2, IHappeningContext, IHappeningPrice, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
-import { ErrorLogger, IErrorLogger } from '@sneat/core';
-import { ISpaceContext, ISpaceRequest } from '@sneat/space-models';
+import { Injectable, NgModule, inject, Injector } from "@angular/core";
+import { IFilter, SneatApiService } from "@sneat/api";
+import { dateToIso } from "@sneat/core";
+import {
+  HappeningStatus,
+  IFinancialAgreementListRequest,
+  IFinancialAgreementReadRequest,
+  IFinancialAgreementReadResponse,
+  IFinancialAgreementResult,
+  IResolveFinancialEnrollmentRequest,
+  IResolveFinancialEnrollmentResponse,
+  ISaveFinancialAgreementRequest,
+  ISaveFinancialAgreementResponse,
+  ISourceLinkedDateTask,
+  ISourceLinkedDateTaskReader,
+  IHappeningBrief,
+  IHappeningContext,
+  IHappeningDbo,
+  IHappeningPrice,
+  IHappeningSlotWithID,
+  validateHappeningDto,
+  WeekdayCode2,
+} from "@sneat/extension-calendarius-contract";
+import { ErrorLogger, IErrorLogger } from "@sneat/core";
+import { ISpaceContext, ISpaceRequest } from "@sneat/space-models";
 import {
   Firestore as AngularFirestore,
   orderBy,
   QueryOrderByConstraint,
-} from 'firebase/firestore';
-import { map, Observable, tap, throwError } from 'rxjs';
-import { ModuleSpaceItemService } from '@sneat/space-services';
+} from "firebase/firestore";
+import { map, Observable, tap, throwError } from "rxjs";
+import { ModuleSpaceItemService } from "@sneat/space-services";
 import {
   IHappeningContactRef,
   normalizeHappeningTags,
-} from '@sneat/extension-calendarius-contract';
+} from "@sneat/extension-calendarius-contract";
 
 export interface ICreateHappeningRequest {
   readonly spaceID: string;
@@ -137,7 +156,7 @@ function processHappeningContext(
 }
 
 @Injectable()
-export class HappeningService {
+export class HappeningService implements ISourceLinkedDateTaskReader {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
   private readonly sneatApiService = inject(SneatApiService);
 
@@ -147,9 +166,9 @@ export class HappeningService {
   >;
 
   static statusFilter(statuses: HappeningStatus[]): IFilter {
-    const operator = statuses?.length === 1 ? '==' : 'in';
+    const operator = statuses?.length === 1 ? "==" : "in";
     const value = statuses.length === 1 ? statuses[0] : statuses;
-    return { field: 'status', operator, value };
+    return { field: "status", operator, value };
   }
 
   constructor() {
@@ -159,7 +178,7 @@ export class HappeningService {
     this.spaceItemService = new ModuleSpaceItemService<
       IHappeningBrief,
       IHappeningDbo
-    >(inject(Injector), 'calendarius', 'happenings', afs, sneatApiService);
+    >(inject(Injector), "calendarius", "happenings", afs, sneatApiService);
   }
 
   public createHappening(
@@ -176,14 +195,14 @@ export class HappeningService {
       };
     }
     if (
-      request.happening.type === 'single' &&
+      request.happening.type === "single" &&
       request.happening.slots &&
       Object.values(request.happening.slots).some(
-        (slot) => slot.repeats !== 'once',
+        (slot) => slot.repeats !== "once",
       )
     ) {
       return throwError(
-        () => 'Single occurrence happening cannot have recurring slots',
+        () => "Single occurrence happening cannot have recurring slots",
       );
     }
     try {
@@ -191,30 +210,30 @@ export class HappeningService {
     } catch (e) {
       return throwError(() => e);
     }
-    return this.sneatApiService.post('happenings/create_happening', request);
+    return this.sneatApiService.post("happenings/create_happening", request);
   }
 
   public cancelHappening(request: ICancelHappeningRequest): Observable<void> {
-    return this.sneatApiService.post('happenings/cancel_happening', request);
+    return this.sneatApiService.post("happenings/cancel_happening", request);
   }
 
   public revokeHappeningCancellation(
     request: ICancelHappeningRequest,
   ): Observable<void> {
     return this.sneatApiService.post(
-      'happenings/revoke_happening_cancellation',
+      "happenings/revoke_happening_cancellation",
       request,
     );
   }
 
   public deleteHappening(happening: IHappeningContext): Observable<void> {
     const request: IHappeningRequest = {
-      spaceID: happening.space?.id || '',
+      spaceID: happening.space?.id || "",
       happeningID: happening.id,
       happeningType: happening.brief?.type || happening.dbo?.type,
     };
     return this.sneatApiService.delete(
-      'happenings/delete_happening',
+      "happenings/delete_happening",
       undefined,
       request,
     );
@@ -222,7 +241,7 @@ export class HappeningService {
 
   public deleteSlot(request: IDeleteSlotRequest): Observable<void> {
     return this.sneatApiService.delete(
-      'happenings/delete_slot',
+      "happenings/delete_slot",
       undefined,
       request,
     );
@@ -232,7 +251,7 @@ export class HappeningService {
     request: IUpdateHappeningTextsRequest,
   ): Observable<void> {
     return this.sneatApiService.post(
-      'happenings/update_happening_texts',
+      "happenings/update_happening_texts",
       request,
     );
   }
@@ -274,7 +293,7 @@ export class HappeningService {
   public readonly removeParticipants = (
     request: IHappeningContactsRequest,
   ): Observable<void> =>
-    this.sneatApiService.post('happenings/remove_participants', request);
+    this.sneatApiService.post("happenings/remove_participants", request);
 
   public readonly addParticipant = (
     request: IHappeningContactRequest,
@@ -288,7 +307,7 @@ export class HappeningService {
   public readonly addParticipants = (
     request: IHappeningContactsRequest,
   ): Observable<void> =>
-    this.sneatApiService.post('happenings/add_participants', request);
+    this.sneatApiService.post("happenings/add_participants", request);
 
   public readonly addSlot = (
     spaceID: string,
@@ -300,7 +319,7 @@ export class HappeningService {
       happeningID,
       slot,
     };
-    return this.sneatApiService.post('happenings/add_slot', request);
+    return this.sneatApiService.post("happenings/add_slot", request);
   };
 
   public readonly updateSlot = (
@@ -313,19 +332,55 @@ export class HappeningService {
       happeningID,
       slot,
     };
-    return this.sneatApiService.post('happenings/update_slot', request);
+    return this.sneatApiService.post("happenings/update_slot", request);
   };
 
   public deleteHappeningPrices(
     request: IDeleteHappeningPricesRequest,
   ): Observable<void> {
-    return this.sneatApiService.post('happenings/delete_prices', request);
+    return this.sneatApiService.post("happenings/delete_prices", request);
   }
 
   public setHappeningPrices(
     request: IHappeningPricesRequest,
   ): Observable<void> {
-    return this.sneatApiService.post('happenings/set_prices', request);
+    return this.sneatApiService.post("happenings/set_prices", request);
+  }
+
+  public resolveFinancialEnrollment(
+    request: IResolveFinancialEnrollmentRequest,
+  ): Observable<IResolveFinancialEnrollmentResponse> {
+    return this.sneatApiService.post(
+      "happenings/financial_enrollments_resolve",
+      request,
+    );
+  }
+
+  public saveFinancialAgreement(
+    request: ISaveFinancialAgreementRequest,
+  ): Observable<ISaveFinancialAgreementResponse> {
+    return this.sneatApiService.post(
+      "happenings/financial_agreements_save",
+      request,
+    );
+  }
+
+  public readFinancialAgreements(
+    request: IFinancialAgreementReadRequest,
+  ): Observable<IFinancialAgreementReadResponse> {
+    return this.sneatApiService.post(
+      "happenings/financial_agreements_read",
+      request,
+    );
+  }
+
+  public listFinancialAgreements(
+    request: IFinancialAgreementListRequest,
+  ): Observable<IFinancialAgreementResult> {
+    return this.sneatApiService.post(
+      "happenings/financial_agreements_list",
+      request,
+    );
   }
 
   public adjustSlot(
@@ -336,8 +391,8 @@ export class HappeningService {
   ): Observable<void> {
     slot = {
       id: slot.id,
-      repeats: 'once',
-      start: { time: slot.start?.time || '', date },
+      repeats: "once",
+      start: { time: slot.start?.time || "", date },
       end: slot.end,
       durationMinutes: slot.durationMinutes,
     };
@@ -347,7 +402,7 @@ export class HappeningService {
       slot,
       date,
     };
-    return this.sneatApiService.post('happenings/adjust_slot', request);
+    return this.sneatApiService.post("happenings/adjust_slot", request);
   }
 
   public cancelAdjustment(
@@ -362,7 +417,7 @@ export class HappeningService {
       slotID,
       date,
     };
-    return this.sneatApiService.post('happenings/cancel_adjustment', request);
+    return this.sneatApiService.post("happenings/cancel_adjustment", request);
   }
 
   // watchByTeam(space: ISpaceContext): Observable<IHappeningContext[]> {
@@ -379,26 +434,64 @@ export class HappeningService {
     );
   }
 
+  public observeSourceLinkedDateTask(
+    spaceID: string,
+    happeningID: string,
+  ): Observable<ISourceLinkedDateTask | undefined> {
+    const separatorIndex = happeningID.indexOf('@');
+    const physicalHappeningID =
+      separatorIndex < 0 ? happeningID : happeningID.slice(0, separatorIndex);
+    const referencedSpaceID =
+      separatorIndex < 0 ? spaceID : happeningID.slice(separatorIndex + 1);
+    if (
+      !physicalHappeningID ||
+      !referencedSpaceID ||
+      referencedSpaceID !== spaceID ||
+      referencedSpaceID.includes('@')
+    ) {
+      return throwError(
+        () => new Error('linked date task reference does not belong to the requested Space'),
+      );
+    }
+    const space = { id: spaceID } as ISpaceContext;
+    return this.watchHappeningByID(space, physicalHappeningID).pipe(
+      map((happening) => {
+        const dbo = happening.dbo;
+        const sourceTask = dbo?.sourceLinkedDateTask;
+        if (!dbo || !sourceTask) return undefined;
+        const dueDate = Object.values(dbo.slots || {}).find(
+          (slot) => !!slot.start?.date,
+        )?.start?.date;
+        return {
+          happeningID,
+          title: dbo.title,
+          dueDate,
+          ...sourceTask,
+        };
+      }),
+    );
+  }
+
   public watchUpcomingSingles(
     space: ISpaceContext,
-    statuses: HappeningStatus[] = ['active'],
+    statuses: HappeningStatus[] = ["active"],
   ): Observable<IHappeningContext[]> {
     return this.watchSingles(space, statuses, {
-      field: 'dateMax',
-      operator: '>=',
+      field: "dateMax",
+      operator: ">=",
     });
   }
 
   public watchPastSingles(
     space: ISpaceContext,
-    statuses: HappeningStatus[] = ['active'],
+    statuses: HappeningStatus[] = ["active"],
   ): Observable<IHappeningContext[]> {
     return this.watchSingles(
       space,
       statuses,
       {
-        field: 'dateMax',
-        operator: '<',
+        field: "dateMax",
+        operator: "<",
       },
       undefined,
       100,
@@ -407,13 +500,13 @@ export class HappeningService {
 
   public watchRecentlyCreatedSingles(
     space: ISpaceContext,
-    statuses: HappeningStatus[] = ['active'],
+    statuses: HappeningStatus[] = ["active"],
   ): Observable<IHappeningContext[]> {
     return this.watchSingles(
       space,
       statuses,
       undefined,
-      orderBy('createdAt', 'desc'),
+      orderBy("createdAt", "desc"),
       10,
     );
   }
@@ -423,21 +516,21 @@ export class HappeningService {
     statuses: HappeningStatus[],
     dateCondition?:
       | {
-          field: 'dateMax';
-          operator: '>=';
+          field: "dateMax";
+          operator: ">=";
         } // Upcoming
       | {
-          field: 'dateMax';
-          operator: '<';
+          field: "dateMax";
+          operator: "<";
         }, // Past
     orderByConstraint?: QueryOrderByConstraint,
     limit?: number,
   ): Observable<IHappeningContext[]> {
     const date = dateToIso(new Date());
     const typeCondition: IFilter = {
-      field: 'type',
-      operator: '==',
-      value: 'single',
+      field: "type",
+      operator: "==",
+      value: "single",
     };
     const filter = [typeCondition, HappeningService.statusFilter(statuses)];
     if (dateCondition) {
@@ -450,7 +543,7 @@ export class HappeningService {
         limit,
       })
       .pipe(
-        tap((happenings) => console.log('watchSingles() =>', happenings)),
+        tap((happenings) => console.log("watchSingles() =>", happenings)),
         map((happenings) => {
           return happenings.map((h) => processHappeningContext(h, space));
         }),
@@ -460,7 +553,7 @@ export class HappeningService {
   public watchSinglesOnSpecificDay(
     space: ISpaceContext,
     date: string,
-    status: HappeningStatus = 'active',
+    status: HappeningStatus = "active",
   ): Observable<IHappeningContext[]> {
     if (!space.id) {
       return throwError(() => 'missing required field "spaceID"');
@@ -473,13 +566,13 @@ export class HappeningService {
       .watchModuleSpaceItemsWithSpaceRef(space, {
         filter: [
           HappeningService.statusFilter([status]),
-          { field: 'dates', operator: 'array-contains', value: date },
+          { field: "dates", operator: "array-contains", value: date },
         ],
       })
       .pipe(
         tap((happenings) => {
           console.log(
-            'watchSinglesOnSpecificDay() =>',
+            "watchSinglesOnSpecificDay() =>",
             space.id,
             date,
             status,
