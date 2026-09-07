@@ -83,6 +83,46 @@ describe('HappeningService', () => {
     }));
   });
 
+  it('resolves a Space-qualified linked task reference to its physical happening', () => {
+    moduleSpaceItemService.watchSpaceItemByIdWithSpaceRef.mockReturnValue(
+      of({
+        id: 'due-1',
+        dbo: {
+          title: 'Pay electricity bill',
+          type: 'single',
+          status: 'active',
+          kind: 'task',
+          sourceLinkedDateTask: {
+            revision: 3,
+            source: { namespace: 'listus', ownerSpaceID: 'space-1', recordID: 'do!tasks', lineID: 'item-1' },
+            state: 'active',
+          },
+          slots: { due: { repeats: 'once', start: { date: '2026-09-30' } } },
+        },
+      }),
+    );
+
+    let actual: ISourceLinkedDateTask | undefined;
+    service.observeSourceLinkedDateTask('space-1', 'due-1@space-1').subscribe((value) => (actual = value));
+
+    expect(moduleSpaceItemService.watchSpaceItemByIdWithSpaceRef).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'space-1' }),
+      'due-1',
+    );
+    expect(actual?.happeningID).toBe('due-1@space-1');
+    expect(actual?.dueDate).toBe('2026-09-30');
+  });
+
+  it('rejects a linked task reference qualified for a different Space', () => {
+    let actualError: unknown;
+    service
+      .observeSourceLinkedDateTask('space-1', 'due-1@space-2')
+      .subscribe({ error: (error) => (actualError = error) });
+
+    expect(actualError).toBeInstanceOf(Error);
+    expect(moduleSpaceItemService.watchSpaceItemByIdWithSpaceRef).not.toHaveBeenCalled();
+  });
+
   it('does not expose an ordinary happening as a source-linked task', () => {
     moduleSpaceItemService.watchSpaceItemByIdWithSpaceRef.mockReturnValue(
       of({

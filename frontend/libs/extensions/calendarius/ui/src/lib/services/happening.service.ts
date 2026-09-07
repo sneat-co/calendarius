@@ -438,8 +438,23 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
     spaceID: string,
     happeningID: string,
   ): Observable<ISourceLinkedDateTask | undefined> {
+    const separatorIndex = happeningID.indexOf('@');
+    const physicalHappeningID =
+      separatorIndex < 0 ? happeningID : happeningID.slice(0, separatorIndex);
+    const referencedSpaceID =
+      separatorIndex < 0 ? spaceID : happeningID.slice(separatorIndex + 1);
+    if (
+      !physicalHappeningID ||
+      !referencedSpaceID ||
+      referencedSpaceID !== spaceID ||
+      referencedSpaceID.includes('@')
+    ) {
+      return throwError(
+        () => new Error('linked date task reference does not belong to the requested Space'),
+      );
+    }
     const space = { id: spaceID } as ISpaceContext;
-    return this.watchHappeningByID(space, happeningID).pipe(
+    return this.watchHappeningByID(space, physicalHappeningID).pipe(
       map((happening) => {
         const dbo = happening.dbo;
         const sourceTask = dbo?.sourceLinkedDateTask;
