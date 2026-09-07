@@ -43,10 +43,20 @@ import {
   ContactsSelectorService,
   IContactSelectorProps,
 } from "@sneat/extension-contactus-ui";
+import { spacePageUrl } from "@sneat/space-components";
 import { ISpaceContext } from "@sneat/space-models";
 import { switchMap, take } from "rxjs";
 import { HappeningService } from "../../../services/happening.service";
 import { HappeningPriceModalComponent } from "../happening-price-form/happening-price-modal.component";
+
+/**
+ * The counterpart's Space type is unknown to the owner at offer time --
+ * Space discovery/sharing is out of scope for this bounded MVP, so the
+ * counterpart's Space ID is exchanged out of band and the offer link always
+ * targets the 'family' Space-page route. If the counterpart Space is not a
+ * family Space this link 404s at the router; that is an accepted MVP gap.
+ */
+const OFFER_LINK_SPACE_TYPE = "family";
 
 @Component({
   selector: "sneat-happening-pricing",
@@ -174,21 +184,36 @@ export class HappeningPricesComponent {
   protected readonly reportingSide = signal<"payer" | "receiver">("payer");
   protected readonly quantity = signal(1);
   protected readonly effectiveFromISO = signal(localDateISO(new Date()));
+  protected readonly otherPartyKind = signal<"contact" | "space">("contact");
   protected readonly counterparty = signal<
     IContactWithBriefAndSpace | undefined
   >(undefined);
+  protected readonly counterpartSpaceID = signal("");
   protected readonly savingAgreement = signal(false);
   protected readonly savedAgreement = signal<
     { agreementID: string; revision: number } | undefined
   >(undefined);
+  /** The full current fact for a Space-party agreement -- state, confirmations,
+   * and the parties themselves -- kept alongside `savedAgreement` (which only
+   * carries id+revision for the save-request path). */
+  protected readonly loadedAgreement = signal<
+    IFinancialAgreementFact | undefined
+  >(undefined);
   protected readonly agreementLoadIssue = signal<string | undefined>(undefined);
-  protected readonly agreementLoadState = signal<"loading" | "ready" | "failed">("loading");
+  protected readonly agreementLoadState = signal<
+    "loading" | "ready" | "failed"
+  >("loading");
   protected readonly agreementHistory = signal<
     readonly IFinancialAgreementRevisionView[]
   >([]);
   protected readonly agreementHistoryComplete = signal(true);
+  protected readonly confirmingOwnSide = signal(false);
+  protected readonly withdrawing = signal(false);
+  protected readonly linkCopied = signal(false);
   private loadedAgreementKey = "";
   private pendingIDs?: { agreementID: string; operationID: string };
+  private pendingConfirmOperationID?: string;
+  private pendingWithdrawOperationID?: string;
   private readonly loadAgreement = effect(() => {
     const happening = this.happening();
     const ownerSpaceID = happening?.space?.id;
@@ -259,19 +284,31 @@ export class HappeningPricesComponent {
   private clearLoadedAgreement(): void {
     this.selectedPriceID.set("");
     this.counterparty.set(undefined);
+    this.counterpartSpaceID.set("");
+    this.otherPartyKind.set("contact");
     this.savedAgreement.set(undefined);
+    this.loadedAgreement.set(undefined);
     this.agreementHistory.set([]);
   }
 
-  private loadAgreementHistory(ownerSpaceID: string, agreementID: string): void {
+  private loadAgreementHistory(
+    ownerSpaceID: string,
+    agreementID: string,
+  ): void {
     this.happeningService
       .readFinancialAgreements({ ownerSpaceID, agreementID, historyLimit: 10 })
       .subscribe({
         next: (result) => {
           const selected = this.savedAgreement();
-          if (selected?.agreementID !== agreementID || result.agreement.ownerSpaceID !== ownerSpaceID || result.agreement.agreementID !== agreementID) return;
+          if (
+            selected?.agreementID !== agreementID ||
+            result.agreement.ownerSpaceID !== ownerSpaceID ||
+            result.agreement.agreementID !== agreementID
+          )
+            return;
           this.agreementHistory.set(result.revisions);
           this.agreementHistoryComplete.set(result.historyComplete);
+          this.loadedAgreement.set(result.agreement);
         },
         error: this.errorLogger.logErrorHandler(
           "Failed to load the payment option history",
@@ -284,6 +321,25 @@ export class HappeningPricesComponent {
     this.reportingSide.set(agreement.reportingSpaceSide);
     this.quantity.set(agreement.acceptedPrice.quantity);
     this.effectiveFromISO.set(agreement.effectiveFromISO);
+    this.loadedAgreement.set(agreement);
+    this.savedAgreement.set({
+      agreementID: agreement.agreementID,
+      revision: agreement.revision,
+    });
+    const ownSpaceID = this.happening()?.space?.id;
+    const allParties = [...agreement.payers, ...agreement.receivers].map(
+      (item) => item.party,
+    );
+    const counterpartSpace = allParties.find(
+      (party) => party.kind === "space" && party.spaceID !== ownSpaceID,
+    );
+    if (counterpartSpace) {
+      this.otherPartyKind.set("space");
+      this.counterpartSpaceID.set(counterpartSpace.spaceID);
+      this.counterparty.set(undefined);
+      return;
+    }
+    this.otherPartyKind.set("contact");
     const others =
       agreement.reportingSpaceSide === "payer"
         ? agreement.receivers
@@ -327,10 +383,151 @@ export class HappeningPricesComponent {
           },
         });
     }
-    this.savedAgreement.set({
-      agreementID: agreement.agreementID,
-      revision: agreement.revision,
-    });
+  }
+
+  protected setOtherPartyKind(kind: string | number | undefined): void {
+    if (kind !== "contact" && kind !== "space") return;
+    this.otherPartyKind.set(kind);
+    this.pendingIDs = undefined;
+  }
+
+  protected setCounterpartSpaceID(value: string | null | undefined): void {
+    this.counterpartSpaceID.set((value || "").trim());
+    this.pendingIDs = undefined;
+  }
+
+  /** Confirmed terms are frozen: withdraw the confirmation to reopen them. */
+  protected readonly termsAreConfirmed = () =>
+    this.loadedAgreement()?.state === "confirmed";
+
+  protected readonly ourUnrevokedConfirmation = () => {
+    const agreement = this.loadedAgreement();
+    const ownSpaceID = this.happening()?.space?.id;
+    if (!agreement || !ownSpaceID) return undefined;
+    return agreement.confirmations.find(
+      (item) =>
+        item.party.kind === "space" &&
+        item.party.spaceID === ownSpaceID &&
+        !item.revokedAt,
+    );
+  };
+
+  protected readonly agreementStateLabel = (): string | undefined => {
+    const agreement = this.loadedAgreement();
+    if (!agreement || this.otherPartyKind() !== "space") return undefined;
+    const total = agreement.payers.length + agreement.receivers.length;
+    if (agreement.state === "confirmed") {
+      return `Confirmed · ${total}/${total} parties`;
+    }
+    if (agreement.state === "offered") {
+      const ownSpaceID = this.happening()?.space?.id;
+      const counterpartSpace = [...agreement.payers, ...agreement.receivers]
+        .map((item) => item.party)
+        .find(
+          (party) => party.kind === "space" && party.spaceID !== ownSpaceID,
+        );
+      return `Offered · awaiting ${counterpartSpace?.spaceID || "the other Space"}`;
+    }
+    return undefined;
+  };
+
+  protected confirmOwnSide(): void {
+    const agreement = this.loadedAgreement();
+    const ownSpaceID = this.happening()?.space?.id;
+    if (!agreement || !ownSpaceID || this.confirmingOwnSide()) return;
+    this.pendingConfirmOperationID ||= `agreement-confirm-${crypto.randomUUID()}`;
+    const operationID = this.pendingConfirmOperationID;
+    this.confirmingOwnSide.set(true);
+    this.happeningService
+      .confirmFinancialAgreement({
+        reportingSpaceID: agreement.ownerSpaceID,
+        ownerSpaceID: agreement.ownerSpaceID,
+        agreementID: agreement.agreementID,
+        expectedRevision: agreement.revision,
+        termsRevision: agreement.termsRevision,
+        operationID,
+        party: { kind: "space", spaceID: ownSpaceID },
+      })
+      .subscribe({
+        next: () => {
+          this.pendingConfirmOperationID = undefined;
+          this.loadAgreementHistory(
+            agreement.ownerSpaceID,
+            agreement.agreementID,
+          );
+        },
+        error: (error) => {
+          this.confirmingOwnSide.set(false);
+          this.errorLogger.logErrorHandler(
+            "Failed to confirm our side of the payment agreement",
+          )(error);
+        },
+        complete: () => this.confirmingOwnSide.set(false),
+      });
+  }
+
+  protected withdraw(): void {
+    const agreement = this.loadedAgreement();
+    const ownSpaceID = this.happening()?.space?.id;
+    if (!agreement || !ownSpaceID || this.withdrawing()) return;
+    this.pendingWithdrawOperationID ||= `agreement-revoke-${crypto.randomUUID()}`;
+    const operationID = this.pendingWithdrawOperationID;
+    this.withdrawing.set(true);
+    this.happeningService
+      .revokeFinancialAgreement({
+        reportingSpaceID: agreement.ownerSpaceID,
+        ownerSpaceID: agreement.ownerSpaceID,
+        agreementID: agreement.agreementID,
+        expectedRevision: agreement.revision,
+        termsRevision: agreement.termsRevision,
+        operationID,
+        party: { kind: "space", spaceID: ownSpaceID },
+      })
+      .subscribe({
+        next: () => {
+          this.pendingWithdrawOperationID = undefined;
+          this.loadAgreementHistory(
+            agreement.ownerSpaceID,
+            agreement.agreementID,
+          );
+        },
+        error: (error) => {
+          this.withdrawing.set(false);
+          this.errorLogger.logErrorHandler(
+            "Failed to withdraw our confirmation of the payment agreement",
+          )(error);
+        },
+        complete: () => this.withdrawing.set(false),
+      });
+  }
+
+  protected copyOfferLink(): void {
+    const agreement = this.loadedAgreement();
+    if (!agreement) return;
+    const counterpartSpace = [...agreement.payers, ...agreement.receivers]
+      .map((item) => item.party)
+      .find(
+        (party) =>
+          party.kind === "space" &&
+          party.spaceID !== this.happening()?.space?.id,
+      );
+    if (!counterpartSpace) return;
+    const path = spacePageUrl(
+      {
+        id: counterpartSpace.spaceID,
+        type: OFFER_LINK_SPACE_TYPE,
+      } as ISpaceContext,
+      "payment-offer",
+    );
+    if (!path) return;
+    const url = `${location.origin}${path}?owner=${agreement.ownerSpaceID}&agreement=${agreement.agreementID}`;
+    navigator.clipboard
+      .writeText(url)
+      .then(() => {
+        this.linkCopied.set(true);
+        setTimeout(() => this.linkCopied.set(false), 3000);
+      })
+      .catch(this.errorLogger.logErrorHandler("Failed to copy the offer link"));
   }
 
   protected selectCounterparty(): void {
@@ -375,15 +572,21 @@ export class HappeningPricesComponent {
 
   protected canSaveAgreement(): boolean {
     const happening = this.happening();
+    const spaceID = happening?.space?.id;
+    const otherPartyChosen =
+      this.otherPartyKind() === "space"
+        ? !!this.counterpartSpaceID() && this.counterpartSpaceID() !== spaceID
+        : !!this.counterparty()?.id;
     return !!(
       happening?.id &&
-      happening.space?.id &&
+      spaceID &&
       happening.dbo &&
       this.selectedPriceID() &&
-      this.counterparty()?.id &&
+      otherPartyChosen &&
       this.quantity() > 0 &&
       /^\d{4}-\d{2}-\d{2}$/.test(this.effectiveFromISO()) &&
       this.agreementLoadState() === "ready" &&
+      !this.termsAreConfirmed() &&
       !this.savingAgreement()
     );
   }
@@ -393,13 +596,15 @@ export class HappeningPricesComponent {
     const spaceID = happening?.space?.id;
     const happeningID = happening?.id;
     const happeningDbo = happening?.dbo;
+    const isSpaceOffer = this.otherPartyKind() === "space";
     const counterpartyID = this.counterparty()?.id;
+    const counterpartSpaceID = this.counterpartSpaceID();
     if (
       !this.canSaveAgreement() ||
       !happeningID ||
       !spaceID ||
       !happeningDbo ||
-      !counterpartyID
+      (isSpaceOffer ? !counterpartSpaceID : !counterpartyID)
     ) {
       return;
     }
@@ -415,6 +620,23 @@ export class HappeningPricesComponent {
     };
     const ids = this.pendingIDs;
     this.savingAgreement.set(true);
+    // A Space offer is authored from the owner's side but the reporting
+    // grant it creates is issued to the COUNTERPART Space -- that is who
+    // needs read access to accept it -- and its side is the mirror of "Our
+    // Space pays/receives": if our Space pays, the counterpart receives.
+    const reportingSpaceID = isSpaceOffer ? counterpartSpaceID : spaceID;
+    const reportingSpaceSide = isSpaceOffer
+      ? side === "payer"
+        ? "receiver"
+        : "payer"
+      : side;
+    const otherParty = isSpaceOffer
+      ? { kind: "space" as const, spaceID: counterpartSpaceID }
+      : {
+          kind: "contact" as const,
+          spaceID,
+          contactID: counterpartyID as string,
+        };
     this.happeningService
       .resolveFinancialEnrollment({
         ownerSpaceID: spaceID,
@@ -426,7 +648,7 @@ export class HappeningPricesComponent {
         switchMap((enrollment) =>
           this.happeningService.saveFinancialAgreement({
             ownerSpaceID: spaceID,
-            reportingSpaceID: spaceID,
+            reportingSpaceID,
             agreementID: ids.agreementID,
             enrollmentID: enrollment.enrollmentID,
             happeningID,
@@ -435,23 +657,19 @@ export class HappeningPricesComponent {
             quantity,
             operationID: ids.operationID,
             expectedRevision: existingAgreement?.revision || 0,
-            state: "recorded_external",
-            reportingSpaceSide: side,
+            state: isSpaceOffer ? "offered" : "recorded_external",
+            reportingSpaceSide,
             payers: [
               {
                 party:
-                  side === "payer"
-                    ? { kind: "space", spaceID }
-                    : { kind: "contact", spaceID, contactID: counterpartyID },
+                  side === "payer" ? { kind: "space", spaceID } : otherParty,
                 shares: 1,
               },
             ],
             receivers: [
               {
                 party:
-                  side === "receiver"
-                    ? { kind: "space", spaceID }
-                    : { kind: "contact", spaceID, contactID: counterpartyID },
+                  side === "receiver" ? { kind: "space", spaceID } : otherParty,
                 shares: 1,
               },
             ],

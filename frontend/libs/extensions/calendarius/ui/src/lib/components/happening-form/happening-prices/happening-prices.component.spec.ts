@@ -16,9 +16,24 @@ type TestComponent = {
   effectiveFromISO: { set(value: string): void };
   reportingSide: { set(value: "payer" | "receiver"): void };
   quantity: { (): number; set(value: number): void };
+  otherPartyKind: {
+    (): "contact" | "space";
+    set(value: "contact" | "space"): void;
+  };
+  counterpartSpaceID: { (): string; set(value: string): void };
   savingAgreement(): boolean;
   canSaveAgreement(): boolean;
   saveAgreement(): void;
+  loadedAgreement(): unknown;
+  agreementStateLabel(): string | undefined;
+  termsAreConfirmed(): boolean;
+  ourUnrevokedConfirmation(): unknown;
+  confirmOwnSide(): void;
+  withdraw(): void;
+  copyOfferLink(): void;
+  confirmingOwnSide(): boolean;
+  withdrawing(): boolean;
+  linkCopied(): boolean;
 };
 
 describe("HappeningPricesComponent", () => {
@@ -28,6 +43,8 @@ describe("HappeningPricesComponent", () => {
   let saveFinancialAgreement: ReturnType<typeof vi.fn>;
   let listFinancialAgreements: ReturnType<typeof vi.fn>;
   let readFinancialAgreements: ReturnType<typeof vi.fn>;
+  let confirmFinancialAgreement: ReturnType<typeof vi.fn>;
+  let revokeFinancialAgreement: ReturnType<typeof vi.fn>;
   let logErrorHandler: ReturnType<typeof vi.fn>;
 
   const happening = {
@@ -71,7 +88,30 @@ describe("HappeningPricesComponent", () => {
       }),
     );
     readFinancialAgreements = vi.fn(() =>
-      of({ agreement: { ownerSpaceID: "space-1", agreementID: "agreement-existing" }, revisions: [], historyComplete: true }),
+      of({
+        agreement: {
+          ownerSpaceID: "space-1",
+          agreementID: "agreement-existing",
+        },
+        revisions: [],
+        historyComplete: true,
+      }),
+    );
+    confirmFinancialAgreement = vi.fn(() =>
+      of({
+        agreementID: "agreement-existing",
+        revision: 5,
+        state: "confirmed",
+        updatedAt: "2026-09-06T10:00:00Z",
+      }),
+    );
+    revokeFinancialAgreement = vi.fn(() =>
+      of({
+        agreementID: "agreement-existing",
+        revision: 6,
+        state: "offered",
+        updatedAt: "2026-09-06T10:00:00Z",
+      }),
     );
     logErrorHandler = vi.fn(() => vi.fn());
     await TestBed.configureTestingModule({
@@ -82,7 +122,14 @@ describe("HappeningPricesComponent", () => {
           useValue: { logError: vi.fn(), logErrorHandler },
         },
         { provide: ModalController, useValue: { create: vi.fn() } },
-        { provide: CONTACTUS_SPACE_SERVICE, useValue: { watchContactBriefs: vi.fn(() => of([{ id: "vendor-1", brief: { title: "Basketball School" } }])) } },
+        {
+          provide: CONTACTUS_SPACE_SERVICE,
+          useValue: {
+            watchContactBriefs: vi.fn(() =>
+              of([{ id: "vendor-1", brief: { title: "Basketball School" } }]),
+            ),
+          },
+        },
         {
           provide: ContactsSelectorService,
           useValue: { selectMultipleContacts: vi.fn() },
@@ -94,6 +141,8 @@ describe("HappeningPricesComponent", () => {
             saveFinancialAgreement,
             listFinancialAgreements,
             readFinancialAgreements,
+            confirmFinancialAgreement,
+            revokeFinancialAgreement,
           },
         },
       ],
@@ -299,7 +348,11 @@ describe("HappeningPricesComponent", () => {
       state: "recorded_external",
     };
     listFinancialAgreements.mockReturnValue(
-      of({ agreements: [agreement, { ...agreement, agreementID: "agreement-b" }], hasMore: false, snapshotConsistent: true }),
+      of({
+        agreements: [agreement, { ...agreement, agreementID: "agreement-b" }],
+        hasMore: false,
+        snapshotConsistent: true,
+      }),
     );
     fixture = TestBed.createComponent(HappeningPricesComponent);
     component = fixture.componentInstance;
@@ -313,23 +366,39 @@ describe("HappeningPricesComponent", () => {
   });
 
   it.each([
-    { agreements: [], hasMore: true, nextCursor: "next", snapshotConsistent: false, incompleteReason: "query_limit" },
-    { agreements: [], hasMore: false, snapshotConsistent: false, incompleteReason: "query_limit" },
-  ])("blocks creation when the agreement list is incomplete", async (result) => {
-    fixture.destroy();
-    listFinancialAgreements.mockReturnValue(of(result));
-    fixture = TestBed.createComponent(HappeningPricesComponent);
-    component = fixture.componentInstance;
-    fixture.componentRef.setInput("happening", happening);
-    fixture.componentRef.setInput("space", space);
-    await fixture.whenStable();
-    completeDraft();
-    expect(editable().canSaveAgreement()).toBe(false);
-  });
+    {
+      agreements: [],
+      hasMore: true,
+      nextCursor: "next",
+      snapshotConsistent: false,
+      incompleteReason: "query_limit",
+    },
+    {
+      agreements: [],
+      hasMore: false,
+      snapshotConsistent: false,
+      incompleteReason: "query_limit",
+    },
+  ])(
+    "blocks creation when the agreement list is incomplete",
+    async (result) => {
+      fixture.destroy();
+      listFinancialAgreements.mockReturnValue(of(result));
+      fixture = TestBed.createComponent(HappeningPricesComponent);
+      component = fixture.componentInstance;
+      fixture.componentRef.setInput("happening", happening);
+      fixture.componentRef.setInput("space", space);
+      await fixture.whenStable();
+      completeDraft();
+      expect(editable().canSaveAgreement()).toBe(false);
+    },
+  );
 
   it("blocks creation when loading agreements fails", async () => {
     fixture.destroy();
-    listFinancialAgreements.mockReturnValue(throwError(() => new Error("outage")));
+    listFinancialAgreements.mockReturnValue(
+      throwError(() => new Error("outage")),
+    );
     fixture = TestBed.createComponent(HappeningPricesComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput("happening", happening);
@@ -342,12 +411,40 @@ describe("HappeningPricesComponent", () => {
   it("does not replace a newer contact selection with a late saved-contact result", async () => {
     fixture.destroy();
     const contacts = new Subject<{ id: string; brief: { title: string } }[]>();
-    const service = TestBed.inject(CONTACTUS_SPACE_SERVICE) as unknown as { watchContactBriefs: ReturnType<typeof vi.fn> };
+    const service = TestBed.inject(CONTACTUS_SPACE_SERVICE) as unknown as {
+      watchContactBriefs: ReturnType<typeof vi.fn>;
+    };
     service.watchContactBriefs.mockReturnValue(contacts);
-    listFinancialAgreements.mockReturnValue(of({
-      agreements: [{ ownerSpaceID: "space-1", reportingSpaceID: "space-1", agreementID: "agreement-existing", enrollmentID: "enrollment-1", happeningID: "happening-1", revision: 4, state: "recorded_external", reportingSpaceSide: "payer", acceptedPrice: { priceID: "price-monthly", quantity: 1 }, effectiveFromISO: "2026-09-01", payers: [], receivers: [{ party: { kind: "contact", spaceID: "space-1", contactID: "vendor-1" } }] }],
-      hasMore: false, snapshotConsistent: true,
-    }));
+    listFinancialAgreements.mockReturnValue(
+      of({
+        agreements: [
+          {
+            ownerSpaceID: "space-1",
+            reportingSpaceID: "space-1",
+            agreementID: "agreement-existing",
+            enrollmentID: "enrollment-1",
+            happeningID: "happening-1",
+            revision: 4,
+            state: "recorded_external",
+            reportingSpaceSide: "payer",
+            acceptedPrice: { priceID: "price-monthly", quantity: 1 },
+            effectiveFromISO: "2026-09-01",
+            payers: [],
+            receivers: [
+              {
+                party: {
+                  kind: "contact",
+                  spaceID: "space-1",
+                  contactID: "vendor-1",
+                },
+              },
+            ],
+          },
+        ],
+        hasMore: false,
+        snapshotConsistent: true,
+      }),
+    );
     fixture = TestBed.createComponent(HappeningPricesComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput("happening", happening);
@@ -356,5 +453,257 @@ describe("HappeningPricesComponent", () => {
     editable().counterparty.set({ id: "vendor-new" });
     contacts.next([{ id: "vendor-1", brief: { title: "Old vendor" } }]);
     expect(editable().counterparty()?.id).toBe("vendor-new");
+  });
+
+  describe("offering to another Space", () => {
+    function completeSpaceDraft(side: "payer" | "receiver" = "payer"): void {
+      const view = editable();
+      view.selectedPriceID.set("price-monthly");
+      view.otherPartyKind.set("space");
+      view.counterpartSpaceID.set("space-2");
+      view.reportingSide.set(side);
+      view.quantity.set(1);
+      view.effectiveFromISO.set("2026-09-15");
+    }
+
+    it("saves an offered agreement with two Space parties, mirroring the reporting side", () => {
+      completeSpaceDraft("payer");
+
+      editable().saveAgreement();
+
+      expect(saveFinancialAgreement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ownerSpaceID: "space-1",
+          reportingSpaceID: "space-2",
+          state: "offered",
+          reportingSpaceSide: "receiver",
+          payers: [{ party: { kind: "space", spaceID: "space-1" }, shares: 1 }],
+          receivers: [
+            { party: { kind: "space", spaceID: "space-2" }, shares: 1 },
+          ],
+        }),
+      );
+    });
+
+    it("does not allow saving without a distinct counterpart Space ID", () => {
+      completeSpaceDraft();
+      editable().counterpartSpaceID.set("space-1");
+      expect(editable().canSaveAgreement()).toBe(false);
+      editable().counterpartSpaceID.set("");
+      expect(editable().canSaveAgreement()).toBe(false);
+    });
+
+    it("confirms our own side of a loaded Space agreement", async () => {
+      fixture.destroy();
+      listFinancialAgreements.mockReturnValue(
+        of({
+          agreements: [
+            {
+              ownerSpaceID: "space-1",
+              reportingSpaceID: "space-2",
+              agreementID: "agreement-existing",
+              enrollmentID: "enrollment-1",
+              happeningID: "happening-1",
+              revision: 4,
+              termsRevision: 1,
+              state: "offered",
+              reportingSpaceSide: "receiver",
+              reportingAmountMinor: 8000,
+              payers: [
+                {
+                  party: { kind: "space", spaceID: "space-1" },
+                  amountMinor: 8000,
+                },
+              ],
+              receivers: [
+                {
+                  party: { kind: "space", spaceID: "space-2" },
+                  amountMinor: 8000,
+                },
+              ],
+              contactAttributions: [],
+              assetAttributions: [],
+              acceptedPrice: {
+                priceID: "price-monthly",
+                priceRevision: 3,
+                amountMinor: 4000,
+                currency: "EUR",
+                quantity: 2,
+                term: { unit: "month", length: 1 },
+              },
+              effectiveFromISO: "2026-09-01",
+              confirmations: [],
+            },
+          ],
+          hasMore: false,
+          snapshotConsistent: true,
+        }),
+      );
+      readFinancialAgreements.mockReturnValue(
+        of({
+          agreement: {
+            ownerSpaceID: "space-1",
+            reportingSpaceID: "space-2",
+            agreementID: "agreement-existing",
+            revision: 4,
+            termsRevision: 1,
+            state: "offered",
+            payers: [
+              {
+                party: { kind: "space", spaceID: "space-1" },
+                amountMinor: 8000,
+              },
+            ],
+            receivers: [
+              {
+                party: { kind: "space", spaceID: "space-2" },
+                amountMinor: 8000,
+              },
+            ],
+            confirmations: [],
+          },
+          revisions: [],
+          historyComplete: true,
+        }),
+      );
+      fixture = TestBed.createComponent(HappeningPricesComponent);
+      component = fixture.componentInstance;
+      fixture.componentRef.setInput("happening", happening);
+      fixture.componentRef.setInput("space", space);
+      await fixture.whenStable();
+
+      expect(editable().otherPartyKind()).toBe("space");
+      editable().confirmOwnSide();
+
+      expect(confirmFinancialAgreement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reportingSpaceID: "space-1",
+          ownerSpaceID: "space-1",
+          agreementID: "agreement-existing",
+          expectedRevision: 4,
+          termsRevision: 1,
+          party: { kind: "space", spaceID: "space-1" },
+        }),
+      );
+    });
+
+    it("blocks editing terms once the agreement is confirmed", async () => {
+      fixture.destroy();
+      listFinancialAgreements.mockReturnValue(
+        of({
+          agreements: [
+            {
+              ownerSpaceID: "space-1",
+              reportingSpaceID: "space-2",
+              agreementID: "agreement-existing",
+              enrollmentID: "enrollment-1",
+              happeningID: "happening-1",
+              revision: 5,
+              termsRevision: 1,
+              state: "confirmed",
+              reportingSpaceSide: "receiver",
+              reportingAmountMinor: 8000,
+              payers: [
+                {
+                  party: { kind: "space", spaceID: "space-1" },
+                  amountMinor: 8000,
+                },
+              ],
+              receivers: [
+                {
+                  party: { kind: "space", spaceID: "space-2" },
+                  amountMinor: 8000,
+                },
+              ],
+              contactAttributions: [],
+              assetAttributions: [],
+              acceptedPrice: {
+                priceID: "price-monthly",
+                priceRevision: 3,
+                amountMinor: 4000,
+                currency: "EUR",
+                quantity: 2,
+                term: { unit: "month", length: 1 },
+              },
+              effectiveFromISO: "2026-09-01",
+              confirmations: [
+                {
+                  party: { kind: "space", spaceID: "space-1" },
+                  termsRevision: 1,
+                  actorUserID: "u1",
+                  confirmedAt: "2026-09-06T10:00:00Z",
+                },
+                {
+                  party: { kind: "space", spaceID: "space-2" },
+                  termsRevision: 1,
+                  actorUserID: "u2",
+                  confirmedAt: "2026-09-06T10:05:00Z",
+                },
+              ],
+            },
+          ],
+          hasMore: false,
+          snapshotConsistent: true,
+        }),
+      );
+      readFinancialAgreements.mockReturnValue(
+        of({
+          agreement: {
+            ownerSpaceID: "space-1",
+            reportingSpaceID: "space-2",
+            agreementID: "agreement-existing",
+            revision: 5,
+            termsRevision: 1,
+            state: "confirmed",
+            payers: [
+              {
+                party: { kind: "space", spaceID: "space-1" },
+                amountMinor: 8000,
+              },
+            ],
+            receivers: [
+              {
+                party: { kind: "space", spaceID: "space-2" },
+                amountMinor: 8000,
+              },
+            ],
+            confirmations: [
+              {
+                party: { kind: "space", spaceID: "space-1" },
+                termsRevision: 1,
+                actorUserID: "u1",
+                confirmedAt: "2026-09-06T10:00:00Z",
+              },
+              {
+                party: { kind: "space", spaceID: "space-2" },
+                termsRevision: 1,
+                actorUserID: "u2",
+                confirmedAt: "2026-09-06T10:05:00Z",
+              },
+            ],
+          },
+          revisions: [],
+          historyComplete: true,
+        }),
+      );
+      fixture = TestBed.createComponent(HappeningPricesComponent);
+      component = fixture.componentInstance;
+      fixture.componentRef.setInput("happening", happening);
+      fixture.componentRef.setInput("space", space);
+      await fixture.whenStable();
+
+      expect(editable().termsAreConfirmed()).toBe(true);
+      expect(editable().canSaveAgreement()).toBe(false);
+      expect(editable().agreementStateLabel()).toBe("Confirmed · 2/2 parties");
+      expect(editable().ourUnrevokedConfirmation()).toBeTruthy();
+
+      editable().withdraw();
+      expect(revokeFinancialAgreement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agreementID: "agreement-existing",
+          party: { kind: "space", spaceID: "space-1" },
+        }),
+      );
+    });
   });
 });

@@ -46,17 +46,23 @@
       <ion-label>Choose payment option</ion-label>
     </ion-item-divider>
     @if (agreementLoadIssue(); as issue) {
-      <ion-item color="warning"><ion-label>{{ issue }}</ion-label></ion-item>
+      <ion-item color="warning"
+        ><ion-label>{{ issue }}</ion-label></ion-item
+      >
     }
     @if (agreementLoadState() === "loading") {
-      <ion-item><ion-spinner slot="start" name="lines-small" /><ion-label>Loading payment agreement…</ion-label></ion-item>
+      <ion-item
+        ><ion-spinner slot="start" name="lines-small" /><ion-label
+          >Loading payment agreement…</ion-label
+        ></ion-item
+      >
     }
     <ion-item>
       <ion-select
         label="Price"
         labelPlacement="stacked"
         [value]="selectedPriceID()"
-        [disabled]="savingAgreement()"
+        [disabled]="savingAgreement() || termsAreConfirmed()"
         (ionChange)="selectPrice($event.detail.value)"
       >
         @for (price of happening()?.dbo?.prices || []; track price.id) {
@@ -72,7 +78,7 @@
     <ion-item>
       <ion-segment
         [value]="reportingSide()"
-        [disabled]="savingAgreement()"
+        [disabled]="savingAgreement() || termsAreConfirmed()"
         (ionChange)="setReportingSide($event.detail.value)"
       >
         <ion-segment-button value="payer"
@@ -84,20 +90,54 @@
       </ion-segment>
     </ion-item>
     <ion-item>
-      <ion-label>Other party</ion-label>
-      <ion-button
-        slot="end"
-        fill="outline"
-        [disabled]="savingAgreement()"
-        (click)="selectCounterparty()"
+      <ion-segment
+        [value]="otherPartyKind()"
+        [disabled]="savingAgreement() || termsAreConfirmed()"
+        (ionChange)="setOtherPartyKind($event.detail.value)"
       >
-        @if (counterparty(); as selectedCounterparty) {
-          {{ (selectedCounterparty | contactTitle) || "Choose contact" }}
-        } @else {
-          Choose contact
-        }
-      </ion-button>
+        <ion-segment-button value="contact"
+          ><ion-label>Contact</ion-label></ion-segment-button
+        >
+        <ion-segment-button value="space"
+          ><ion-label>Another Space</ion-label></ion-segment-button
+        >
+      </ion-segment>
     </ion-item>
+    @if (otherPartyKind() === "contact") {
+      <ion-item>
+        <ion-label>Other party</ion-label>
+        <ion-button
+          slot="end"
+          fill="outline"
+          [disabled]="savingAgreement() || termsAreConfirmed()"
+          (click)="selectCounterparty()"
+        >
+          @if (counterparty(); as selectedCounterparty) {
+            {{ (selectedCounterparty | contactTitle) || "Choose contact" }}
+          } @else {
+            Choose contact
+          }
+        </ion-button>
+      </ion-item>
+    } @else {
+      <ion-item>
+        <ion-input
+          label="Their Space ID"
+          labelPlacement="stacked"
+          [value]="counterpartSpaceID()"
+          [disabled]="savingAgreement() || termsAreConfirmed()"
+          (ionInput)="setCounterpartSpaceID($event.detail.value)"
+        />
+      </ion-item>
+      <ion-item>
+        <ion-label color="medium"
+          ><i
+            >Space discovery is out of scope for this MVP -- exchange the Space
+            ID with the other party out of band.</i
+          ></ion-label
+        >
+      </ion-item>
+    }
     <ion-item>
       <ion-input
         label="Quantity"
@@ -105,7 +145,7 @@
         type="number"
         min="1"
         [value]="quantity()"
-        [disabled]="savingAgreement()"
+        [disabled]="savingAgreement() || termsAreConfirmed()"
         (ionInput)="setQuantity($event.detail.value)"
       />
     </ion-item>
@@ -115,29 +155,77 @@
         labelPlacement="stacked"
         type="date"
         [value]="effectiveFromISO()"
-        [disabled]="savingAgreement()"
+        [disabled]="savingAgreement() || termsAreConfirmed()"
         (ionInput)="setEffectiveFromISO($event.detail.value)"
       />
     </ion-item>
-    <ion-item>
-      <ion-label color="medium"
-        >This records the option already agreed with the other party. It does
-        not claim they confirmed it in Sneat.app. A monthly option starting
-        after the first day of a month stays unavailable for that partial month
-        until a proration policy is agreed.</ion-label
-      >
-      <ion-button
-        slot="end"
-        [disabled]="!canSaveAgreement()"
-        (click)="saveAgreement()"
-      >
-        @if (savingAgreement()) {
-          <ion-spinner name="lines-small" />
-        } @else {
-          Save option
-        }
-      </ion-button>
-    </ion-item>
+    @if (termsAreConfirmed()) {
+      <ion-item color="warning">
+        <ion-label
+          >Terms are confirmed. Withdraw the confirmation to change
+          them.</ion-label
+        >
+      </ion-item>
+    } @else {
+      <ion-item>
+        <ion-label color="medium"
+          >This records the option already agreed with the other party. It does
+          not claim they confirmed it in Sneat.app. A monthly option starting
+          after the first day of a month stays unavailable for that partial
+          month until a proration policy is agreed.</ion-label
+        >
+        <ion-button
+          slot="end"
+          [disabled]="!canSaveAgreement()"
+          (click)="saveAgreement()"
+        >
+          @if (savingAgreement()) {
+            <ion-spinner name="lines-small" />
+          } @else {
+            {{ otherPartyKind() === "space" ? "Offer terms" : "Save option" }}
+          }
+        </ion-button>
+      </ion-item>
+    }
+    @if (otherPartyKind() === "space" && loadedAgreement()) {
+      <ion-item color="light" class="sneat-no-end-padding-margin">
+        <ion-label>{{ agreementStateLabel() }}</ion-label>
+      </ion-item>
+      <ion-item lines="none">
+        <ion-buttons>
+          @if (!termsAreConfirmed() && !ourUnrevokedConfirmation()) {
+            <ion-button
+              fill="outline"
+              [disabled]="confirmingOwnSide()"
+              (click)="confirmOwnSide()"
+            >
+              @if (confirmingOwnSide()) {
+                <ion-spinner name="lines-small" />
+              } @else {
+                Confirm our side
+              }
+            </ion-button>
+          }
+          <ion-button fill="outline" (click)="copyOfferLink()">
+            {{ linkCopied() ? "Link copied" : "Copy offer link" }}
+          </ion-button>
+          @if (ourUnrevokedConfirmation()) {
+            <ion-button
+              color="medium"
+              fill="outline"
+              [disabled]="withdrawing()"
+              (click)="withdraw()"
+            >
+              @if (withdrawing()) {
+                <ion-spinner name="lines-small" />
+              } @else {
+                Withdraw
+              }
+            </ion-button>
+          }
+        </ion-buttons>
+      </ion-item>
+    }
     @if (savedAgreement()) {
       <ion-item color="success"
         ><ion-label>Payment option saved</ion-label></ion-item
@@ -147,17 +235,28 @@
           <ion-label>
             <b>Revision {{ revision.revision }}</b>
             @if (revision.after; as agreement) {
-              — {{ agreement.acceptedPrice.amountMinor | decimal64p2 |
-              currency: agreement.acceptedPrice.currency }}, quantity
+              —
+              {{
+                agreement.acceptedPrice.amountMinor
+                  | decimal64p2
+                  | currency: agreement.acceptedPrice.currency
+              }}, quantity
               {{ agreement.acceptedPrice.quantity }}
             }
             <p>{{ revision.at }} · {{ revision.actorUserID }}</p>
-            @if (revision.reason) { <p>{{ revision.reason }}</p> }
+            @if (revision.reason) {
+              <p>{{ revision.reason }}</p>
+            }
           </ion-label>
         </ion-item>
       }
       @if (!agreementHistoryComplete()) {
-        <ion-item color="warning"><ion-label>Earlier revisions are available in additional history pages.</ion-label></ion-item>
+        <ion-item color="warning"
+          ><ion-label
+            >Earlier revisions are available in additional history
+            pages.</ion-label
+          ></ion-item
+        >
       }
     }
   }

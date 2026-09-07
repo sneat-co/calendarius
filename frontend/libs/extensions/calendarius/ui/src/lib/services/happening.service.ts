@@ -3,12 +3,17 @@ import { IFilter, SneatApiService } from "@sneat/api";
 import { dateToIso } from "@sneat/core";
 import {
   HappeningStatus,
+  IConfirmFinancialAgreementRequest,
+  IFinancialAgreementConfirmationResponse,
   IFinancialAgreementListRequest,
+  IFinancialAgreementOfferReadRequest,
+  IFinancialAgreementOfferView,
   IFinancialAgreementReadRequest,
   IFinancialAgreementReadResponse,
   IFinancialAgreementResult,
   IResolveFinancialEnrollmentRequest,
   IResolveFinancialEnrollmentResponse,
+  IRevokeFinancialAgreementGrantRequest,
   ISaveFinancialAgreementRequest,
   ISaveFinancialAgreementResponse,
   ISourceLinkedDateTask,
@@ -383,6 +388,33 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
     );
   }
 
+  public readFinancialAgreementOffer(
+    request: IFinancialAgreementOfferReadRequest,
+  ): Observable<IFinancialAgreementOfferView> {
+    return this.sneatApiService.post(
+      "happenings/financial_agreements_offer_read",
+      request,
+    );
+  }
+
+  public confirmFinancialAgreement(
+    request: IConfirmFinancialAgreementRequest,
+  ): Observable<IFinancialAgreementConfirmationResponse> {
+    return this.sneatApiService.post(
+      "happenings/financial_agreements_confirm",
+      request,
+    );
+  }
+
+  public revokeFinancialAgreement(
+    request: IRevokeFinancialAgreementGrantRequest,
+  ): Observable<IFinancialAgreementConfirmationResponse> {
+    return this.sneatApiService.post(
+      "happenings/financial_agreements_revoke",
+      request,
+    );
+  }
+
   public adjustSlot(
     spaceID: string,
     happeningID: string,
@@ -438,7 +470,7 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
     spaceID: string,
     happeningID: string,
   ): Observable<ISourceLinkedDateTask | undefined> {
-    const separatorIndex = happeningID.indexOf('@');
+    const separatorIndex = happeningID.indexOf("@");
     const physicalHappeningID =
       separatorIndex < 0 ? happeningID : happeningID.slice(0, separatorIndex);
     const referencedSpaceID =
@@ -447,10 +479,13 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
       !physicalHappeningID ||
       !referencedSpaceID ||
       referencedSpaceID !== spaceID ||
-      referencedSpaceID.includes('@')
+      referencedSpaceID.includes("@")
     ) {
       return throwError(
-        () => new Error('linked date task reference does not belong to the requested Space'),
+        () =>
+          new Error(
+            "linked date task reference does not belong to the requested Space",
+          ),
       );
     }
     const space = { id: spaceID } as ISpaceContext;
