@@ -40,6 +40,15 @@ import {
   CONTACTUS_SPACE_SERVICE,
   IContactWithBriefAndSpace,
 } from "@sneat/extension-contactus-contract";
+// TODO(contract): extensions may import only `*-contract` packages, but this
+// component still pulls `ContactTitlePipe` and `ContactsSelectorService` from
+// `@sneat/extension-contactus-ui`. The contract package now exposes a
+// `contactTitle()` function and a `CONTACTS_SELECTOR` / `IContactsSelectorService`
+// injection token that look like the intended replacements, but swapping to
+// them here would depend on the host actually providing `CONTACTS_SELECTOR`
+// (host wiring lands in wave 3) and on reworking the template's pipe usage
+// into a computed value. Left as-is pending a founder/contract-owner call;
+// flagged in the wave-2 landing PR comment rather than blocking landing.
 import {
   ContactTitlePipe,
   ContactsSelectorService,

@@ -135,7 +135,9 @@ export class PaymentOfferPageComponent extends CalendarBasePage {
 
   public constructor() {
     super();
-    this.route?.queryParamMap.subscribe({ next: this.onQueryParamsChanged });
+    this.route?.queryParamMap
+      .pipe(this.takeUntilDestroyed())
+      .subscribe({ next: this.onQueryParamsChanged });
   }
 
   private readonly onQueryParamsChanged = (queryParams: ParamMap): void => {
