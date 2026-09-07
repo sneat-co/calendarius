@@ -5,14 +5,16 @@
     "access": "public"
   },
   "peerDependencies": {
+    "@angular/common": ">=22.0.0 <23.0.0",
     "@angular/core": ">=22.0.0 <23.0.0",
     "@angular/forms": ">=22.0.0 <23.0.0",
     "@angular/router": ">=22.0.0 <23.0.0",
     "@ionic/angular": ">=9.0.0 <10.0.0",
+    "@sneat/api": "^0.27.0",
     "@sneat/auth-core": "^0.27.0",
     "@sneat/components": "^0.27.0",
     "@sneat/core": "^0.27.0",
-    "@sneat/extension-calendarius-contract": "^0.27.0",
+    "@sneat/extension-calendarius-contract": "^0.27.8",
     "@sneat/extension-calendarius-ui": "^0.25.0",
     "@sneat/extension-contactus-contract": "^0.12.2",
     "@sneat/space-components": "^0.27.0",

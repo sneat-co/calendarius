@@ -62,6 +62,11 @@ func TestCreateHappeningRequest_Validate(t *testing.T) {
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID("space1")},
 			Happening:    &dbo4calendarius.HappeningBrief{}, // missing type/title/etc.
 		}, true},
+		{"forged_source_managed_metadata", func() CreateHappeningRequest {
+			happening := validHappeningBrief()
+			happening.SourceLinkedDateTask = new(dbo4calendarius.SourceLinkedDateTaskDbo)
+			return CreateHappeningRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID("space1")}, Happening: happening}
+		}(), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

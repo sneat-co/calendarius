@@ -1,7 +1,7 @@
-import { computed, effect, Signal, signal } from '@angular/core';
-import { dateToIso } from '@sneat/core';
-import { IErrorLogger } from '@sneat/core';
-import { ISpaceContext } from '@sneat/space-models';
+import { computed, effect, Signal, signal } from "@angular/core";
+import { dateToIso } from "@sneat/core";
+import { IErrorLogger } from "@sneat/core";
+import { ISpaceContext } from "@sneat/space-models";
 import {
   BehaviorSubject,
   Observable,
@@ -9,11 +9,25 @@ import {
   Subject,
   Subscription,
   takeUntil,
-} from 'rxjs';
-import { getWd2, ISlotUIContext, RecurringSlots, sortSlotItems, ICalendarDayDbo, WeekdayCode2, wdCodeToWeekdayLongName, IHappeningContext, ITiming } from '@sneat/extension-calendarius-contract';
-import { HappeningService } from './happening.service';
-import { CalendarDayService } from './calendar-day.service';
-import { runInInjectionContext, Injector, EffectRef } from '@angular/core';
+} from "rxjs";
+import {
+  getWd2,
+  ISlotUIContext,
+  RecurringSlots,
+  sortSlotItems,
+  ICalendarDayDbo,
+  WeekdayCode2,
+  wdCodeToWeekdayLongName,
+  IHappeningContext,
+  ITiming,
+} from "@sneat/extension-calendarius-contract";
+import { HappeningService } from "./happening.service";
+import { CalendarDayService } from "./calendar-day.service";
+import {
+  monthlySlotOccursOn,
+  RecurringSlotsWithMonthly,
+} from "./calendar-types";
+import { runInInjectionContext, Injector, EffectRef } from "@angular/core";
 
 export interface ICalendarDayInput {
   readonly spaceID: string; // Should we use observable on ISpaceContext as we might want to use space settings?
@@ -87,11 +101,11 @@ export class CalendarDay {
     private readonly calendarDayService: CalendarDayService,
   ) {
     if (!date) {
-      throw new Error('missing required parameter: date');
+      throw new Error("missing required parameter: date");
     }
     this.dateID = dateToIso(date);
-    if (this.dateID === '1970-01-01') {
-      throw new Error('an attempt to set an empty date 1970-01-01');
+    if (this.dateID === "1970-01-01") {
+      throw new Error("an attempt to set an empty date 1970-01-01");
     }
     this.wd = getWd2(date);
     this.wdLongTitle = wdCodeToWeekdayLongName(this.wd);
@@ -142,7 +156,7 @@ export class CalendarDay {
             }
           },
           error: this.errorLogger.logErrorHandler(
-            'Failed to load calendarDay record',
+            "Failed to load calendarDay record",
             { show: false, feedback: false },
           ),
         }),
@@ -151,7 +165,7 @@ export class CalendarDay {
 
   private readonly subscribeForSingles = (spaceID: string): void => {
     if (!this.dateID) {
-      console.error('Tried to subscribe for single happenings without dateID');
+      console.error("Tried to subscribe for single happenings without dateID");
       return;
     }
     try {
@@ -169,7 +183,7 @@ export class CalendarDay {
     } catch (e) {
       this.errorLogger.logError(
         e,
-        'Failed to subscribe for team day single happenings',
+        "Failed to subscribe for team day single happenings",
       );
     }
   };
@@ -195,9 +209,9 @@ export class CalendarDay {
         };
         const slotItem: ISlotUIContext = {
           slot: { ...slot, id: slotIDs[0] },
-          title: happening.brief?.title || happening?.dbo?.title || 'NO TITLE',
+          title: happening.brief?.title || happening?.dbo?.title || "NO TITLE",
           timing,
-          repeats: 'once',
+          repeats: "once",
           happening,
         };
         this.singles?.push(slotItem);
@@ -205,7 +219,7 @@ export class CalendarDay {
       // console.log('SpaceDay[${this.isoID}].processSingles()`, changes, this.singles);
       this.joinRecurringsWithSinglesAndEmit();
     } catch (e) {
-      this.errorLogger.logError(e, 'failed to process single happenings');
+      this.errorLogger.logError(e, "failed to process single happenings");
     }
   };
 
@@ -228,26 +242,32 @@ export class CalendarDay {
     let slots: ISlotUIContext[] = [];
 
     const recurringSlots = this.$recurringSlots();
-    const weekdaySlots = recurringSlots?.byWeekday[this.wd]?.map((wdSlot) => {
-      // console.log(
-      // 	'joinRecurringsWithSinglesAndEmit, wdSlot',
-      // 	this.wd,
-      // 	wdSlot,
-      // 	this.scheduleDayDto,
-      // );
+    const withAdjustment = (recurring: ISlotUIContext): ISlotUIContext => {
       if (this.calendarDayDbo) {
         const adjustment =
-          this.calendarDayDbo?.happeningAdjustments?.[wdSlot.happening.id]
-            ?.slots?.[wdSlot.slot.id];
+          this.calendarDayDbo?.happeningAdjustments?.[recurring.happening.id]
+            ?.slots?.[recurring.slot.id];
         if (adjustment) {
-          return Object.assign(wdSlot, { adjustment });
+          return Object.assign(recurring, { adjustment });
         }
       }
-      return wdSlot;
-    });
+      return recurring;
+    };
+    const weekdaySlots =
+      recurringSlots?.byWeekday[this.wd]?.map(withAdjustment);
+    // Monthly slots carry no weekday; they belong to the day matching their
+    // anchored day of month (see monthlySlotOccursOn).
+    const monthlySlots = (
+      recurringSlots as RecurringSlotsWithMonthly | undefined
+    )?.monthly
+      ?.filter((monthly) => monthlySlotOccursOn(monthly, this.dateID))
+      .map(withAdjustment);
 
     if (weekdaySlots?.length) {
       slots.push(...weekdaySlots);
+    }
+    if (monthlySlots?.length) {
+      slots.push(...monthlySlots);
     }
     if (this.singles) {
       slots.push(...this.singles);

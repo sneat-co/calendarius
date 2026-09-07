@@ -1,31 +1,40 @@
-import { Route } from '@angular/router';
+import { Route } from "@angular/router";
 // import {guardRoute} from '../../utils/guard-route';
 
 export const calendariusRoutes: Route[] = [
   {
-    path: 'calendar',
-    data: { title: 'Calendar' },
+    path: "calendar",
+    data: { title: "Calendar" },
     loadComponent: () =>
-      import('./pages/calendar/calendar-page.component').then(
+      import("./pages/calendar/calendar-page.component").then(
         (m) => m.CalendarPageComponent,
       ),
     // ...guardRoute,
   },
   {
-    path: 'new-happening',
-    data: { title: 'New happening' },
+    path: "new-happening",
+    data: { title: "New happening" },
     loadComponent: () =>
-      import('./pages/new-happening/new-happening-page.component').then(
+      import("./pages/new-happening/new-happening-page.component").then(
         (m) => m.NewHappeningPageComponent,
       ),
     // ...guardRoute,
   },
   {
-    path: 'happening/:happeningID',
-    data: { title: 'Happening' },
+    path: "happening/:happeningID",
+    data: { title: "Happening" },
     loadComponent: () =>
-      import('./pages/happening/happening-page.component').then(
+      import("./pages/happening/happening-page.component").then(
         (m) => m.HappeningPageComponent,
+      ),
+    // ...guardRoute,
+  },
+  {
+    path: "payment-offer",
+    data: { title: "Payment offer" },
+    loadComponent: () =>
+      import("./pages/payment-offer/payment-offer-page.component").then(
+        (m) => m.PaymentOfferPageComponent,
       ),
     // ...guardRoute,
   },

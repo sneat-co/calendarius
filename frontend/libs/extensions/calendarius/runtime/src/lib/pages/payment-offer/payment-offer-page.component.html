@@ -1,0 +1,99 @@
+<ion-header>
+  <ion-toolbar color="light">
+    <ion-buttons slot="start">
+      <ion-back-button [defaultHref]="$defaultBackUrl()" />
+    </ion-buttons>
+    <ion-title color="medium">Payment offer</ion-title>
+    <ion-buttons slot="end">
+      <ion-menu-button />
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="cardy">
+  @if ($loadState() === "loading") {
+    <ion-item>
+      <ion-spinner slot="start" name="lines-small" />
+      <ion-label>Loading offer…</ion-label>
+    </ion-item>
+  } @else if ($loadState() === "error") {
+    <ion-item color="warning">
+      <ion-label>{{ $errorMessage() }}</ion-label>
+      <ion-button slot="end" fill="outline" (click)="retry()">Retry</ion-button>
+    </ion-item>
+  } @else if ($offer(); as offer) {
+    <ion-card>
+      <ion-item lines="none" class="sneat-no-end-padding-margin">
+        <ion-label>
+          <h2>{{ offer.happeningTitle }}</h2>
+          <p>
+            {{
+              offer.acceptedPrice.amountMinor
+                | decimal64p2
+                | currency: offer.acceptedPrice.currency
+            }}
+            per {{ offer.acceptedPrice.term.unit }} ×
+            {{ offer.acceptedPrice.quantity }} from {{ offer.effectiveFromISO }}
+          </p>
+        </ion-label>
+        <ion-chip
+          slot="end"
+          [color]="offer.state === 'confirmed' ? 'success' : 'medium'"
+        >
+          {{ offer.state === "confirmed" ? "Confirmed" : "Offered" }}
+        </ion-chip>
+      </ion-item>
+      @if ($ourShare(); as ourShare) {
+        <ion-item lines="none">
+          <ion-label>
+            Your Space {{ $ourSide() === "payer" ? "pays" : "receives" }}
+            {{
+              ourShare.amountMinor
+                | decimal64p2
+                | currency: offer.acceptedPrice.currency
+            }}
+          </ion-label>
+        </ion-item>
+      } @else {
+        <ion-item color="warning" lines="none">
+          <ion-label>Your Space is not a party to this offer.</ion-label>
+        </ion-item>
+      }
+      @if ($actionMessage(); as message) {
+        <ion-item color="success" lines="none">
+          <ion-label>{{ message }}</ion-label>
+        </ion-item>
+      }
+      <ion-item lines="none">
+        @if (!$ourShare()) {
+          <!-- yourParty absent: no confirm/revoke action available -->
+        } @else if (offer.state === "offered" && !$weConfirmed()) {
+          <ion-button [disabled]="$acting()" (click)="confirm()">
+            @if ($acting()) {
+              <ion-spinner name="lines-small" />
+            } @else {
+              Confirm
+            }
+          </ion-button>
+        } @else if (offer.state === "confirmed") {
+          <ion-button
+            color="medium"
+            fill="outline"
+            [disabled]="$acting()"
+            (click)="revoke()"
+          >
+            @if ($acting()) {
+              <ion-spinner name="lines-small" />
+            } @else {
+              Revoke
+            }
+          </ion-button>
+        } @else {
+          <ion-label color="medium"
+            ><i>Waiting for the other party to confirm.</i></ion-label
+          >
+        }
+      </ion-item>
+    </ion-card>
+  }
+</ion-content>

@@ -12,11 +12,14 @@
   (click)="onSlotClicked($event)"
   class="sneat-tiny-end-padding"
   [color]="color()"
+  [attr.aria-label]="$isDateOnlyTask() ? 'To do: ' + slotContext.title : null"
 >
   <ion-icon
     class="sneat-tiny-end-margin"
     [name]="
-      slotContext?.happening?.brief?.type === 'recurring'
+      $isDateOnlyTask()
+        ? 'checkbox-outline'
+        : slotContext?.happening?.brief?.type === 'recurring'
         ? 'calendar-outline'
         : 'today-outline'
     "
@@ -31,11 +34,15 @@
     style="font-weight: normal; background-color: white"
   >
     <!-- We use ion-badge here trying to workaround issue with ion-buttons slot=end not rendering on 1st paint -->
-    <sneat-timing-badge
-      [$isCanceled]="$isCanceled()"
-      [$timing]="slotContext.timing"
-      [$adjustment]="slotContext.adjustment"
-    />
+    @if ($isDateOnlyTask()) {
+      To do
+    } @else {
+      <sneat-timing-badge
+        [$isCanceled]="$isCanceled()"
+        [$timing]="slotContext.timing"
+        [$adjustment]="slotContext.adjustment"
+      />
+    }
   </ion-badge>
 
   <ion-label class="ion-text-wrap">
@@ -82,13 +89,15 @@
       <sneat-happening-slot-participants [$happeningSlot]="slotContext" />
     </p>
   </ion-label>
-  <ion-buttons slot="end">
-    <ion-button
-      (click)="showContextMenu($event)"
-      color="medium"
-      title="Actions"
-    >
-      <ion-icon name="ellipsis-vertical-outline"></ion-icon>
-    </ion-button>
-  </ion-buttons>
+  @if (!$isDateOnlyTask()) {
+    <ion-buttons slot="end">
+      <ion-button
+        (click)="showContextMenu($event)"
+        color="medium"
+        title="Actions"
+      >
+        <ion-icon name="ellipsis-vertical-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  }
 </ion-item>

@@ -30,7 +30,8 @@ type HappeningBase struct {
 	Ext map[coretypes.ExtID]any `json:"ext,omitempty" firestore:"ext,omitempty"`
 	// Responsibility is a generic scheduled-assignment policy. Product verticals
 	// may present it as chores, duties, or another user-facing concept.
-	Responsibility *calendariusmodels.ScheduledResponsibilitySpec `json:"responsibility,omitempty" firestore:"responsibility,omitempty"`
+	Responsibility       *calendariusmodels.ScheduledResponsibilitySpec `json:"responsibility,omitempty" firestore:"responsibility,omitempty"`
+	SourceLinkedDateTask *SourceLinkedDateTaskDbo                       `json:"sourceLinkedDateTask,omitempty" firestore:"sourceLinkedDateTask,omitempty"`
 	WithHappeningPrices
 }
 
@@ -105,12 +106,16 @@ func (v *HappeningBase) Validate() error {
 	if err := dbmodels.ValidateTitle(v.Title); err != nil {
 		return err
 	}
-	if len(v.Slots) == 0 && v.Kind != HappeningKindEvent {
+	if len(v.Slots) == 0 && v.Kind != HappeningKindEvent && (v.SourceLinkedDateTask == nil || v.Type != HappeningTypeSingle || v.Kind != HappeningKindTask || v.Status == HappeningStatusActive) {
 		return validation.NewErrRecordIsMissingRequiredField(SlotsField)
 	}
 
 	if v.Kind == HappeningKindEvent {
 		if err := v.validateEventHappeningBase(); err != nil {
+			return validation.NewErrBadRecordFieldValue(SlotsField, err.Error())
+		}
+	} else if v.SourceLinkedDateTask != nil {
+		if err := v.validateSourceLinkedDateTask(); err != nil {
 			return validation.NewErrBadRecordFieldValue(SlotsField, err.Error())
 		}
 	} else {

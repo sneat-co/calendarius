@@ -1,5 +1,5 @@
 @if ($weekday(); as weekday) {
-  @if (!weekday.day?.slots?.length) {
+  @if (!slots()?.length) {
     <ion-item [lines]="hideLastBorder() ? 'none' : 'full'">
       @if (!weekday.day || weekday.day.$isLoading()) {
         <ion-spinner name="lines-small" color="medium" slot="start" />
