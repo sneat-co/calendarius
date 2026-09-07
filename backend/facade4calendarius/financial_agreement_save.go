@@ -31,9 +31,10 @@ var (
 )
 
 type FinancialAgreementService struct {
-	db                dal.DB
-	ContactReferences entityreferences.Validator
-	AssetReferences   entityreferences.Validator
+	db                  dal.DB
+	ContactReferences   entityreferences.Validator
+	AssetReferences     entityreferences.Validator
+	ContactUserResolver FinancialAgreementContactUserResolver
 }
 
 var defaultFinancialAgreementContactReferences, defaultFinancialAgreementAssetReferences entityreferences.Validator
@@ -48,7 +49,7 @@ func NewFinancialAgreementService(db dal.DB) *FinancialAgreementService {
 	if db == nil {
 		panic("FinancialAgreementService requires a DAL database")
 	}
-	return &FinancialAgreementService{db: db, ContactReferences: defaultFinancialAgreementContactReferences, AssetReferences: defaultFinancialAgreementAssetReferences}
+	return &FinancialAgreementService{db: db, ContactReferences: defaultFinancialAgreementContactReferences, AssetReferences: defaultFinancialAgreementAssetReferences, ContactUserResolver: defaultFinancialAgreementContactUserResolver}
 }
 
 func (s *FinancialAgreementService) Save(ctx context.Context, userID string, request calendariusmodels.SaveFinancialAgreementRequest) (result calendariusmodels.SaveFinancialAgreementResponse, err error) {

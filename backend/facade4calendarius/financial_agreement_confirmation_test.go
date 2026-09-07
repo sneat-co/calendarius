@@ -133,9 +133,14 @@ func TestSaveBilateralOfferCreatesAgreementWithoutGrants(t *testing.T) {
 	}
 }
 
+// confirmRequest builds a Space-party confirm request for partySpaceID. A
+// Space party's reporting Space IS its own party Space (mutateConfirmation
+// enforces this), so ReportingSpaceID here is partySpaceID -- NOT the
+// agreement's own (owner-declared) ReportingSpaceID field, which names only
+// the counterpart party and is wrong when the OWNER itself is confirming.
 func confirmRequest(request calendariusmodels.SaveFinancialAgreementRequest, partySpaceID coretypes.SpaceID, operationID string, expectedRevision int64) calendariusmodels.ConfirmFinancialAgreementRequest {
 	return calendariusmodels.ConfirmFinancialAgreementRequest{
-		ReportingSpaceID: request.ReportingSpaceID, OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
+		ReportingSpaceID: string(partySpaceID), OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
 		ExpectedRevision: expectedRevision, TermsRevision: 1, OperationID: operationID,
 		Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(partySpaceID)},
 	}
@@ -166,8 +171,12 @@ func TestConfirmBilateralAgreementAuthorization(t *testing.T) {
 
 	// user2 impersonating the owner's SpaceID fails authorization: user2 is not
 	// a member of space1, so the worker rejects it before any party check runs.
+	// ReportingSpaceID must match the claimed Party.SpaceID here (space1) --
+	// mutateConfirmation authorizes against ReportingSpaceID -- so this
+	// actually exercises the space1-membership rejection rather than the
+	// unrelated ReportingSpaceID/Party.SpaceID shape check.
 	wrongParty := calendariusmodels.ConfirmFinancialAgreementRequest{
-		ReportingSpaceID: request.ReportingSpaceID, OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
+		ReportingSpaceID: string(bilateralOwnerSpaceID), OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
 		ExpectedRevision: 1, TermsRevision: 1, OperationID: "operation-wrong-party",
 		Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(bilateralOwnerSpaceID)},
 	}
@@ -183,7 +192,7 @@ func TestConfirmBilateralAgreementAuthorization(t *testing.T) {
 	thirdUser := "user3"
 	seedNamedSpace(t, ctx, db, thirdSpace, thirdUser)
 	notAParty := calendariusmodels.ConfirmFinancialAgreementRequest{
-		ReportingSpaceID: request.ReportingSpaceID, OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
+		ReportingSpaceID: string(thirdSpace), OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
 		ExpectedRevision: 1, TermsRevision: 1, OperationID: "operation-not-a-party",
 		Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(thirdSpace)},
 	}
@@ -415,7 +424,7 @@ func TestBilateralAgreementRevokeAndReSave(t *testing.T) {
 	// owner CAN revoke it, which independently exercises the grant-revoke path
 	// for a party that still had live evidence.
 	revokeOwnerReq := calendariusmodels.RevokeFinancialAgreementGrantRequest{
-		ReportingSpaceID: request.ReportingSpaceID, OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
+		ReportingSpaceID: string(bilateralOwnerSpaceID), OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
 		ExpectedRevision: revokeResp.Revision, TermsRevision: 1, OperationID: "operation-revoke-owner",
 		Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(bilateralOwnerSpaceID)},
 	}
@@ -424,7 +433,7 @@ func TestBilateralAgreementRevokeAndReSave(t *testing.T) {
 	}
 	// Now revoking the owner again (already revoked) -> party conflict.
 	revokeOwnerAgain := calendariusmodels.RevokeFinancialAgreementGrantRequest{
-		ReportingSpaceID: request.ReportingSpaceID, OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
+		ReportingSpaceID: string(bilateralOwnerSpaceID), OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
 		ExpectedRevision: revokeResp.Revision + 1, TermsRevision: 1, OperationID: "operation-revoke-owner-again",
 		Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(bilateralOwnerSpaceID)},
 	}

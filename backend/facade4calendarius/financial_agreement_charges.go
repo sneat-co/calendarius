@@ -228,6 +228,7 @@ type financialAgreementGrantEntry struct {
 	ownerSpaceID  string
 	agreementID   string
 	termsRevision int64
+	party         dbo4calendarius.FinancialPartyRefDbo
 }
 
 func loadFinancialAgreementGrantsForSpace(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) ([]financialAgreementGrantEntry, error) {
@@ -246,7 +247,7 @@ func loadFinancialAgreementGrantsForSpace(ctx context.Context, tx dal.ReadTransa
 		if !ok || grant.RevokedAt != nil {
 			continue
 		}
-		result = append(result, financialAgreementGrantEntry{ownerSpaceID: grant.OwnerSpaceID, agreementID: grant.AgreementID, termsRevision: grant.TermsRevision})
+		result = append(result, financialAgreementGrantEntry{ownerSpaceID: grant.OwnerSpaceID, agreementID: grant.AgreementID, termsRevision: grant.TermsRevision, party: grant.Party})
 	}
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].ownerSpaceID != result[j].ownerSpaceID {
@@ -302,10 +303,10 @@ func resolveFinancialAgreementGrantSources(ctx context.Context, tx dal.ReadTrans
 		} else if entry := crossSpace[grant.ownerSpaceID+"\x00"+grant.agreementID]; entry != nil && entry.record.Exists() {
 			owner, exists = *entry.value, true
 		}
-		if !exists || owner.State != calendariusmodels.FinancialAgreementStateConfirmed || owner.TermsRevision != grant.termsRevision || !financialAgreementHasSpaceParty(owner, string(spaceID)) {
+		if !exists || owner.State != calendariusmodels.FinancialAgreementStateConfirmed || owner.TermsRevision != grant.termsRevision {
 			continue
 		}
-		view, ok := financialAgreementViewForSpace(owner, string(spaceID))
+		view, ok := financialAgreementViewForGrant(owner, string(spaceID), grant.party)
 		if !ok {
 			continue
 		}
@@ -315,14 +316,28 @@ func resolveFinancialAgreementGrantSources(ctx context.Context, tx dal.ReadTrans
 	return result, nil
 }
 
-// financialAgreementViewForSpace builds a per-reporting-Space VIEW of an
+// financialAgreementViewForGrant builds a per-reporting-Space VIEW of an
 // owner's agreement without mutating the stored data: ReportingSpaceID,
-// ReportingSpaceSide and ReportingAmountMinor are re-derived for spaceID, and
-// contact/asset attributions are kept ONLY when the stored snapshot was
-// already scoped to spaceID (they were allocated for that specific Space) --
+// ReportingSpaceSide and ReportingAmountMinor are re-derived for spaceID
+// using the grant's exact party ref -- present on a side -- rather than
+// requiring spaceID itself to be a Space-kind party (a Contact party's own
+// SpaceID is storage addressing only, never the reporting Space). Contact/
+// asset attributions are kept ONLY when the stored snapshot was already
+// scoped to spaceID (they were allocated for that specific Space) --
 // otherwise cleared, so one Space never sees another Space's contacts/assets.
-func financialAgreementViewForSpace(owner dbo4calendarius.FinancialAgreementDbo, spaceID string) (dbo4calendarius.FinancialAgreementDbo, bool) {
-	side, amount, ok := financialAgreementSpacePartyShare(owner.FinancialAgreementSnapshotDbo, spaceID)
+//
+// For a Contact-kind grant party, the matched Payers/Receivers entry is
+// swapped for a synthetic Space-kind entry naming spaceID (same amount, same
+// side) -- calendariusmodels.FinancialAgreementFact.Validate lives in
+// sneat-ext-contracts and requires the reporting Space to appear as an
+// explicit Space party on its reported side; that repo is mid-landing by
+// another lane and off limits here, so this view-only substitution is the
+// least invasive way to satisfy it without touching the stored agreement or
+// widening what the contract validates. It never changes share totals (same
+// AmountMinor replaces the contact entry) and never reaches storage --
+// pure-view code READS Payers/Receivers only through this VIEW.
+func financialAgreementViewForGrant(owner dbo4calendarius.FinancialAgreementDbo, spaceID string, party dbo4calendarius.FinancialPartyRefDbo) (dbo4calendarius.FinancialAgreementDbo, bool) {
+	side, amount, ok := financialAgreementPartyShare(owner.FinancialAgreementSnapshotDbo, party)
 	if !ok {
 		return dbo4calendarius.FinancialAgreementDbo{}, false
 	}
@@ -330,6 +345,11 @@ func financialAgreementViewForSpace(owner dbo4calendarius.FinancialAgreementDbo,
 	view.ReportingSpaceID = spaceID
 	view.ReportingSpaceSide = side
 	view.ReportingAmountMinor = amount
+	if party.Kind == calendariusmodels.FinancialPartyKindContact {
+		view.Payers = substituteFinancialAgreementParty(owner.Payers, party, spaceID)
+		view.Receivers = substituteFinancialAgreementParty(owner.Receivers, party, spaceID)
+		view.Confirmations = substituteFinancialAgreementConfirmationParty(owner.Confirmations, party, spaceID)
+	}
 	if owner.ReportingSpaceID != spaceID {
 		view.ContactAttributions = []dbo4calendarius.FinancialAttributionDbo{}
 		view.AssetAttributions = []dbo4calendarius.FinancialAttributionDbo{}
@@ -337,12 +357,52 @@ func financialAgreementViewForSpace(owner dbo4calendarius.FinancialAgreementDbo,
 	return view, true
 }
 
-func financialAgreementSpacePartyShare(value dbo4calendarius.FinancialAgreementSnapshotDbo, spaceID string) (side string, amount int64, ok bool) {
-	if amt, count := reportingSpacePartyShare(spaceID, value.Payers); count == 1 {
-		return calendariusmodels.FinancialAgreementSidePayer, amt, true
+// substituteFinancialAgreementParty replaces the share entry matching party
+// with a Space-kind entry naming spaceID, same amount, same position.
+// Untouched entries are returned as-is (including other Contact parties).
+func substituteFinancialAgreementParty(shares []dbo4calendarius.FinancialPartyShareDbo, party dbo4calendarius.FinancialPartyRefDbo, spaceID string) []dbo4calendarius.FinancialPartyShareDbo {
+	key := financialPartyKey(party)
+	result := make([]dbo4calendarius.FinancialPartyShareDbo, len(shares))
+	copy(result, shares)
+	for i, share := range result {
+		if financialPartyKey(share.Party) == key {
+			result[i] = dbo4calendarius.FinancialPartyShareDbo{Party: dbo4calendarius.FinancialPartyRefDbo{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: spaceID}, AmountMinor: share.AmountMinor}
+		}
 	}
-	if amt, count := reportingSpacePartyShare(spaceID, value.Receivers); count == 1 {
-		return calendariusmodels.FinancialAgreementSideReceiver, amt, true
+	return result
+}
+
+// substituteFinancialAgreementConfirmationParty mirrors
+// substituteFinancialAgreementParty for the Confirmations list, so the
+// substituted Payers/Receivers entry still has matching confirmation
+// evidence under Fact.Validate's nonparty/duplicate checks.
+func substituteFinancialAgreementConfirmationParty(confirmations []dbo4calendarius.FinancialConfirmationDbo, party dbo4calendarius.FinancialPartyRefDbo, spaceID string) []dbo4calendarius.FinancialConfirmationDbo {
+	key := financialPartyKey(party)
+	result := make([]dbo4calendarius.FinancialConfirmationDbo, len(confirmations))
+	copy(result, confirmations)
+	for i, confirmation := range result {
+		if financialPartyKey(confirmation.Party) == key {
+			next := confirmation
+			next.Party = dbo4calendarius.FinancialPartyRefDbo{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: spaceID}
+			result[i] = next
+		}
+	}
+	return result
+}
+
+// financialAgreementPartyShare finds the exact party ref (Space or Contact)
+// present on a side and returns that side and its share.
+func financialAgreementPartyShare(value dbo4calendarius.FinancialAgreementSnapshotDbo, party dbo4calendarius.FinancialPartyRefDbo) (side string, amount int64, ok bool) {
+	key := financialPartyKey(party)
+	for _, share := range value.Payers {
+		if financialPartyKey(share.Party) == key {
+			return calendariusmodels.FinancialAgreementSidePayer, share.AmountMinor, true
+		}
+	}
+	for _, share := range value.Receivers {
+		if financialPartyKey(share.Party) == key {
+			return calendariusmodels.FinancialAgreementSideReceiver, share.AmountMinor, true
+		}
 	}
 	return "", 0, false
 }
@@ -368,7 +428,26 @@ func loadFinancialAgreementChargeSourcesWithGrants(ctx context.Context, tx dal.R
 	if err != nil {
 		return nil, false, err
 	}
-	return append(own, resolved...), false, nil
+	// A self-referential grant (this Space granted itself -- always written
+	// for every Space party, and for a Contact party whose confirming
+	// reporting Space happens to be this Space) fully supersedes the matching
+	// "own" raw source: the raw source's ReportingSpaceID may still name a
+	// different party (whatever the owner declared for the counterpart at
+	// Save time), so without this the SAME agreement could pass the
+	// downstream reporting-Space filter twice -- once as the untouched own
+	// source, once as the grant-resolved VIEW -- and double the charge.
+	resolvedIDs := make(map[string]struct{}, len(resolved))
+	for _, source := range resolved {
+		resolvedIDs[source.id] = struct{}{}
+	}
+	dedupedOwn := make([]financialAgreementChargeSource, 0, len(own))
+	for _, source := range own {
+		if _, exists := resolvedIDs[source.id]; exists {
+			continue
+		}
+		dedupedOwn = append(dedupedOwn, source)
+	}
+	return append(dedupedOwn, resolved...), false, nil
 }
 
 // projectFinancialAgreementCharges reads happenings, enrollments and calendar

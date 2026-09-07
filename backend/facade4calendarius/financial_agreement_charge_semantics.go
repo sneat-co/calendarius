@@ -20,8 +20,8 @@ const (
 var errAmbiguousFinancialAgreementSides = errors.New("reporting Space appears on mixed financial sides")
 
 func financialAgreementChargeDirection(value dbo4calendarius.FinancialAgreementSnapshotDbo) (string, error) {
-	payerShare, payerCount := reportingSpacePartyShare(value.ReportingSpaceID, value.Payers)
-	receiverShare, receiverCount := reportingSpacePartyShare(value.ReportingSpaceID, value.Receivers)
+	payerShare, payerCount := reportingSpacePartyShare(value, value.Payers)
+	receiverShare, receiverCount := reportingSpacePartyShare(value, value.Receivers)
 	switch {
 	case payerCount == 1 && receiverCount == 0:
 		return financialChargeDirectionExpense, nil
@@ -34,11 +34,24 @@ func financialAgreementChargeDirection(value dbo4calendarius.FinancialAgreementS
 	}
 }
 
-func reportingSpacePartyShare(spaceID string, values []dbo4calendarius.FinancialPartyShareDbo) (amount int64, count int) {
+// reportingSpacePartyShare sums the shares on one side that belong to
+// snapshot.ReportingSpaceID: a Space-kind party matches by its own SpaceID;
+// a Contact-kind party matches when an unrevoked-or-just-revoked confirmation
+// recorded ReportingSpaceID for it (its own SpaceID is storage addressing
+// only, never the reporting Space).
+func reportingSpacePartyShare(snapshot dbo4calendarius.FinancialAgreementSnapshotDbo, values []dbo4calendarius.FinancialPartyShareDbo) (amount int64, count int) {
 	for _, value := range values {
-		if value.Party.Kind == calendariusmodels.FinancialPartyKindSpace && value.Party.SpaceID == spaceID {
-			amount += value.AmountMinor
-			count++
+		switch value.Party.Kind {
+		case calendariusmodels.FinancialPartyKindSpace:
+			if value.Party.SpaceID == snapshot.ReportingSpaceID {
+				amount += value.AmountMinor
+				count++
+			}
+		case calendariusmodels.FinancialPartyKindContact:
+			if snapshot.ReportingSpaceID != "" && financialAgreementConfirmedReportingSpace(snapshot.Confirmations, value.Party) == snapshot.ReportingSpaceID {
+				amount += value.AmountMinor
+				count++
+			}
 		}
 	}
 	return amount, count

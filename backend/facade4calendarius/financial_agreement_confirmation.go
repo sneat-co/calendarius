@@ -27,6 +27,27 @@ const (
 
 var ErrFinancialAgreementPartyConflict = errors.New("financial agreement party conflict")
 
+// FinancialAgreementContactUserResolver resolves the userID linked (via the
+// standard Contactus/Invitus userID link) to a Contact party's contact
+// record, so a Contact-kind party can be confirmed by the person it names
+// rather than by a hand-typed Space ID. A nil resolver means Contact parties
+// can never confirm -- callers get a clear error instead of an authorization
+// bypass.
+type FinancialAgreementContactUserResolver interface {
+	ResolveContactUserID(ctx context.Context, reader dal.ReadSession, spaceID coretypes.SpaceID, contactID string) (userID string, err error)
+}
+
+var defaultFinancialAgreementContactUserResolver FinancialAgreementContactUserResolver
+
+// ConfigureFinancialAgreementContactUserResolver is composition-only startup
+// wiring, mirroring ConfigureFinancialAgreementReferenceValidators. Contactus
+// retains ownership of the userID link.
+func ConfigureFinancialAgreementContactUserResolver(resolver FinancialAgreementContactUserResolver) {
+	defaultFinancialAgreementContactUserResolver = resolver
+}
+
+var errFinancialAgreementContactResolverUnavailable = errors.New("financial agreement contact-party confirmation resolver is unavailable")
+
 type FinancialAgreementConfirmationResponse struct {
 	AgreementID string `json:"agreementID"`
 	Revision    int64  `json:"revision"`
@@ -70,6 +91,11 @@ type FinancialAgreementOfferView struct {
 	AcceptedPrice    calendariusmodels.AcceptedPriceTerms    `json:"acceptedPrice"`
 	EffectiveFromISO string                                  `json:"effectiveFromISO"`
 	EffectiveToISO   string                                  `json:"effectiveToISO,omitempty"`
+	// YourParty is the exact party ref the caller is authorized to confirm or
+	// revoke -- either the Space party matching PartySpaceID, or the Contact
+	// party the caller is the linked user of. The page uses this instead of
+	// guessing which party it is.
+	YourParty calendariusmodels.FinancialPartyRef `json:"yourParty"`
 }
 
 func (s *FinancialAgreementService) ReadOffer(ctx context.Context, userID string, request FinancialAgreementOfferReadRequest) (result FinancialAgreementOfferView, err error) {
@@ -97,7 +123,11 @@ func (s *FinancialAgreementService) ReadOffer(ctx context.Context, userID string
 			(agreement.State != calendariusmodels.FinancialAgreementStateOffered && agreement.State != calendariusmodels.FinancialAgreementStateConfirmed) {
 			return ErrFinancialAgreementNotFound
 		}
-		if !financialAgreementHasSpaceParty(*agreement, request.PartySpaceID) {
+		yourParty, authorized, err := s.resolveFinancialAgreementCaller(txCtx, tx, userID, *agreement, request.PartySpaceID)
+		if err != nil {
+			return err
+		}
+		if !authorized {
 			return facade.ErrUnauthorized
 		}
 		happeningRecord = dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(coretypes.SpaceID(request.OwnerSpaceID), agreement.HappeningID), happening)
@@ -111,7 +141,7 @@ func (s *FinancialAgreementService) ReadOffer(ctx context.Context, userID string
 		if err := fact.Validate(); err != nil {
 			return fmt.Errorf("invalid persisted financial agreement: %w", err)
 		}
-		result = FinancialAgreementOfferView{OwnerSpaceID: fact.OwnerSpaceID, ReportingSpaceID: fact.ReportingSpaceID, AgreementID: fact.AgreementID, HappeningID: fact.HappeningID, HappeningTitle: happening.Title, Revision: fact.Revision, TermsRevision: fact.TermsRevision, State: fact.State, Payers: fact.Payers, Receivers: fact.Receivers, AcceptedPrice: fact.AcceptedPrice, EffectiveFromISO: fact.EffectiveFromISO, EffectiveToISO: fact.EffectiveToISO}
+		result = FinancialAgreementOfferView{OwnerSpaceID: fact.OwnerSpaceID, ReportingSpaceID: fact.ReportingSpaceID, AgreementID: fact.AgreementID, HappeningID: fact.HappeningID, HappeningTitle: happening.Title, Revision: fact.Revision, TermsRevision: fact.TermsRevision, State: fact.State, Payers: fact.Payers, Receivers: fact.Receivers, AcceptedPrice: fact.AcceptedPrice, EffectiveFromISO: fact.EffectiveFromISO, EffectiveToISO: fact.EffectiveToISO, YourParty: yourParty}
 		return nil
 	})
 	return result, err
@@ -138,7 +168,12 @@ func (s *FinancialAgreementService) Revoke(ctx context.Context, userID string, r
 }
 
 func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, userID string, request calendariusmodels.ConfirmFinancialAgreementRequest, revoke bool) (result FinancialAgreementConfirmationResponse, err error) {
-	partySpace := coretypes.SpaceID(request.Party.SpaceID)
+	// The confirming Space is always ReportingSpaceID -- for a Space-kind
+	// party that equals Party.SpaceID by construction (checked below); for a
+	// Contact-kind party, Party.SpaceID is only the CONTACT's owning Space
+	// (storage addressing), so membership must be checked against the
+	// confirming user's own Space, chosen at confirm time.
+	partySpace := coretypes.SpaceID(request.ReportingSpaceID)
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, s.db), userID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(userCtx, partySpace, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, _ *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
 		agreement := new(dbo4calendarius.FinancialAgreementDbo)
@@ -165,10 +200,38 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 		if agreement.Revision != request.ExpectedRevision || agreement.TermsRevision != request.TermsRevision {
 			return ErrFinancialAgreementConflict
 		}
-		if request.Party.Kind != calendariusmodels.FinancialPartyKindSpace || request.Party.SpaceID == "" || !financialAgreementHasExactParty(*agreement, request.Party) {
+		if request.Party.SpaceID == "" || !financialAgreementHasExactParty(*agreement, request.Party) {
 			return ErrFinancialAgreementPartyConflict
 		}
-		if request.OwnerSpaceID != request.ReportingSpaceID && agreement.ReportingSpaceID != request.ReportingSpaceID {
+		switch request.Party.Kind {
+		case calendariusmodels.FinancialPartyKindSpace:
+			// A Space party's reporting Space IS its party Space -- never let
+			// ReportingSpaceID name a different Space than the one authorized
+			// above by RunModuleSpaceWorkerWithUserCtx(partySpace).
+			if request.Party.SpaceID != request.ReportingSpaceID {
+				return ErrFinancialAgreementPartyConflict
+			}
+			if request.OwnerSpaceID != request.ReportingSpaceID && agreement.ReportingSpaceID != request.ReportingSpaceID {
+				return ErrFinancialAgreementPartyConflict
+			}
+		case calendariusmodels.FinancialPartyKindContact:
+			// The Contact party's reporting Space is chosen at confirm time by
+			// the linked user, not fixed on the agreement -- so the strict
+			// ReportingSpaceID-must-equal-the-agreement's rule does not apply
+			// here. Authorization instead comes from the standard
+			// Contactus/Invitus userID link: the confirming user must be the
+			// person that contact record resolves to.
+			if s.ContactUserResolver == nil {
+				return errFinancialAgreementContactResolverUnavailable
+			}
+			linkedUserID, resolveErr := s.ContactUserResolver.ResolveContactUserID(txCtx, tx, coretypes.SpaceID(request.Party.SpaceID), request.Party.ContactID)
+			if resolveErr != nil {
+				return resolveErr
+			}
+			if linkedUserID == "" || linkedUserID != userID {
+				return ErrFinancialAgreementPartyConflict
+			}
+		default:
 			return ErrFinancialAgreementPartyConflict
 		}
 		if !revoke && agreement.State != calendariusmodels.FinancialAgreementStateOffered {
@@ -198,7 +261,7 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 			if confirmationIndex >= 0 && next.Confirmations[confirmationIndex].RevokedAt == nil {
 				return ErrFinancialAgreementPartyConflict
 			}
-			entry := dbo4calendarius.FinancialConfirmationDbo{Party: financialPartyRefDbo(request.Party), TermsRevision: request.TermsRevision, ActorUserID: userID, ConfirmedAt: now}
+			entry := dbo4calendarius.FinancialConfirmationDbo{Party: financialPartyRefDbo(request.Party), ReportingSpaceID: request.ReportingSpaceID, TermsRevision: request.TermsRevision, ActorUserID: userID, ConfirmedAt: now}
 			if confirmationIndex >= 0 {
 				next.Confirmations[confirmationIndex] = entry
 			} else {
@@ -303,6 +366,37 @@ func financialAgreementHasSpaceParty(value dbo4calendarius.FinancialAgreementDbo
 	return financialAgreementHasExactParty(value, calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: spaceID})
 }
 
+// resolveFinancialAgreementCaller authorizes a ReadOffer caller: either a
+// member of a Space party's Space (partySpaceID, already proven by the
+// enclosing RunModuleSpaceWorkerWithUserCtx), or the linked user (standard
+// Contactus/Invitus userID link) of a Contact party -- checked here since
+// ReadOffer accepts any of the agreement's Contact parties, not just one
+// pre-selected by the caller. It returns the exact party the caller may act
+// on, so the page never has to guess it.
+func (s *FinancialAgreementService) resolveFinancialAgreementCaller(ctx context.Context, reader dal.ReadSession, userID string, agreement dbo4calendarius.FinancialAgreementDbo, partySpaceID string) (calendariusmodels.FinancialPartyRef, bool, error) {
+	if financialAgreementHasSpaceParty(agreement, partySpaceID) {
+		return calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: partySpaceID}, true, nil
+	}
+	if s.ContactUserResolver == nil {
+		return calendariusmodels.FinancialPartyRef{}, false, nil
+	}
+	for _, side := range [][]dbo4calendarius.FinancialPartyShareDbo{agreement.Payers, agreement.Receivers} {
+		for _, share := range side {
+			if share.Party.Kind != calendariusmodels.FinancialPartyKindContact {
+				continue
+			}
+			linkedUserID, err := s.ContactUserResolver.ResolveContactUserID(ctx, reader, coretypes.SpaceID(share.Party.SpaceID), share.Party.ContactID)
+			if err != nil {
+				return calendariusmodels.FinancialPartyRef{}, false, err
+			}
+			if linkedUserID != "" && linkedUserID == userID {
+				return calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: share.Party.SpaceID, ContactID: share.Party.ContactID}, true, nil
+			}
+		}
+	}
+	return calendariusmodels.FinancialPartyRef{}, false, nil
+}
+
 func financialAgreementAllPartiesConfirmed(value dbo4calendarius.FinancialAgreementSnapshotDbo) bool {
 	confirmed := map[string]bool{}
 	for _, item := range value.Confirmations {
@@ -320,7 +414,14 @@ func financialAgreementAllPartiesConfirmed(value dbo4calendarius.FinancialAgreem
 	return true
 }
 
-// financialAgreementGrantRecords is every Space party's grant record for one
+// financialAgreementGrantTarget is one reporting Space and the exact party
+// ref (Space or Contact) it holds its grant for.
+type financialAgreementGrantTarget struct {
+	spaceID string
+	party   dbo4calendarius.FinancialPartyRefDbo
+}
+
+// financialAgreementGrantRecords is every party's grant record for one
 // agreement, pre-loaded (Get) before any write happens in the enclosing
 // transaction -- Firestore transactions require all reads to precede all
 // writes, so this cannot be interleaved with the agreement/history/operation
@@ -328,35 +429,65 @@ func financialAgreementAllPartiesConfirmed(value dbo4calendarius.FinancialAgreem
 type financialAgreementGrantRecords struct {
 	ownerSpaceID string
 	agreementID  string
-	spaceIDs     []string
+	targets      []financialAgreementGrantTarget
 	records      map[string]dalrecord.Record
 }
 
-func financialAgreementGrantSpaces(value dbo4calendarius.FinancialAgreementSnapshotDbo) []string {
+// financialAgreementConfirmedReportingSpace returns the reporting Space a
+// party's confirmation (active or just-revoked) recorded, or "" if that
+// party never confirmed. RevokedAt is deliberately NOT checked here: a grant
+// target list must still resolve the just-revoked party so its own grant
+// record gets revoked too (writeFinancialAgreementGrants is only ever called
+// while every party is actively confirmed, so this never over-grants).
+func financialAgreementConfirmedReportingSpace(confirmations []dbo4calendarius.FinancialConfirmationDbo, party dbo4calendarius.FinancialPartyRefDbo) string {
+	key := financialPartyKey(party)
+	for _, confirmation := range confirmations {
+		if financialPartyKey(confirmation.Party) == key {
+			return confirmation.ReportingSpaceID
+		}
+	}
+	return ""
+}
+
+// financialAgreementGrantTargets derives every reporting Space that should
+// hold a grant once the agreement is confirmed: every Space party (by its own
+// SpaceID) and every Contact party that has an unrevoked confirmation naming
+// the reporting Space it confirmed from.
+func financialAgreementGrantTargets(value dbo4calendarius.FinancialAgreementSnapshotDbo) []financialAgreementGrantTarget {
 	seen := map[string]struct{}{}
-	spaceIDs := make([]string, 0, 2)
+	targets := make([]financialAgreementGrantTarget, 0, 2)
 	for _, side := range [][]dbo4calendarius.FinancialPartyShareDbo{value.Payers, value.Receivers} {
 		for _, share := range side {
-			if share.Party.Kind == calendariusmodels.FinancialPartyKindSpace {
+			switch share.Party.Kind {
+			case calendariusmodels.FinancialPartyKindSpace:
 				if _, exists := seen[share.Party.SpaceID]; !exists {
 					seen[share.Party.SpaceID] = struct{}{}
-					spaceIDs = append(spaceIDs, share.Party.SpaceID)
+					targets = append(targets, financialAgreementGrantTarget{spaceID: share.Party.SpaceID, party: share.Party})
+				}
+			case calendariusmodels.FinancialPartyKindContact:
+				reportingSpaceID := financialAgreementConfirmedReportingSpace(value.Confirmations, share.Party)
+				if reportingSpaceID == "" {
+					continue
+				}
+				if _, exists := seen[reportingSpaceID]; !exists {
+					seen[reportingSpaceID] = struct{}{}
+					targets = append(targets, financialAgreementGrantTarget{spaceID: reportingSpaceID, party: share.Party})
 				}
 			}
 		}
 	}
-	return spaceIDs
+	return targets
 }
 
 func loadFinancialAgreementGrantRecords(ctx context.Context, tx dal.ReadwriteTransaction, ownerSpaceID, agreementID string, value dbo4calendarius.FinancialAgreementSnapshotDbo) (financialAgreementGrantRecords, error) {
-	spaceIDs := financialAgreementGrantSpaces(value)
-	result := financialAgreementGrantRecords{ownerSpaceID: ownerSpaceID, agreementID: agreementID, spaceIDs: spaceIDs, records: make(map[string]dalrecord.Record, len(spaceIDs))}
-	multiGet := make([]dalrecord.Record, len(spaceIDs))
-	for i, spaceID := range spaceIDs {
+	targets := financialAgreementGrantTargets(value)
+	result := financialAgreementGrantRecords{ownerSpaceID: ownerSpaceID, agreementID: agreementID, targets: targets, records: make(map[string]dalrecord.Record, len(targets))}
+	multiGet := make([]dalrecord.Record, len(targets))
+	for i, target := range targets {
 		grant := new(dbo4calendarius.FinancialAgreementGrantDbo)
-		record := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementGrantKey(coretypes.SpaceID(spaceID), ownerSpaceID, agreementID), grant)
+		record := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementGrantKey(coretypes.SpaceID(target.spaceID), ownerSpaceID, agreementID), grant)
 		multiGet[i] = record
-		result.records[spaceID] = record
+		result.records[target.spaceID] = record
 	}
 	if len(multiGet) == 0 {
 		return result, nil
@@ -368,9 +499,9 @@ func loadFinancialAgreementGrantRecords(ctx context.Context, tx dal.ReadwriteTra
 }
 
 func writeFinancialAgreementGrants(ctx context.Context, tx dal.ReadwriteTransaction, grants financialAgreementGrantRecords, value dbo4calendarius.FinancialAgreementSnapshotDbo, actor string, now time.Time) error {
-	for _, spaceID := range grants.spaceIDs {
-		record := grants.records[spaceID]
-		grant := &dbo4calendarius.FinancialAgreementGrantDbo{OwnerSpaceID: grants.ownerSpaceID, AgreementID: grants.agreementID, ReportingSpaceID: spaceID, TermsRevision: value.TermsRevision, GrantedAt: now, GrantedBy: actor}
+	for _, target := range grants.targets {
+		record := grants.records[target.spaceID]
+		grant := &dbo4calendarius.FinancialAgreementGrantDbo{OwnerSpaceID: grants.ownerSpaceID, AgreementID: grants.agreementID, ReportingSpaceID: target.spaceID, TermsRevision: value.TermsRevision, Party: target.party, GrantedAt: now, GrantedBy: actor}
 		next := dalrecord.NewRecordWithData(record.Key(), grant)
 		if record.Exists() {
 			if err := tx.Set(ctx, next); err != nil {
@@ -384,8 +515,8 @@ func writeFinancialAgreementGrants(ctx context.Context, tx dal.ReadwriteTransact
 }
 
 func revokeFinancialAgreementGrants(ctx context.Context, tx dal.ReadwriteTransaction, grants financialAgreementGrantRecords, now time.Time) error {
-	for _, spaceID := range grants.spaceIDs {
-		record := grants.records[spaceID]
+	for _, target := range grants.targets {
+		record := grants.records[target.spaceID]
 		if !record.Exists() {
 			continue
 		}

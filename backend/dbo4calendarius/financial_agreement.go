@@ -73,11 +73,17 @@ type AcceptedFinancialPriceDbo struct {
 }
 
 type FinancialConfirmationDbo struct {
-	Party         FinancialPartyRefDbo `json:"party" firestore:"party"`
-	TermsRevision int64                `json:"termsRevision" firestore:"termsRevision"`
-	ActorUserID   string               `json:"actorUserID" firestore:"actorUserID"`
-	ConfirmedAt   time.Time            `json:"confirmedAt" firestore:"confirmedAt"`
-	RevokedAt     *time.Time           `json:"revokedAt,omitempty" firestore:"revokedAt,omitempty"`
+	Party FinancialPartyRefDbo `json:"party" firestore:"party"`
+	// ReportingSpaceID is the Space the confirming user acted from. For a
+	// Space-kind party this always equals Party.SpaceID. For a Contact-kind
+	// party (Party.SpaceID is the CONTACT's owning Space, storage addressing
+	// only) this is the confirming user's own Space, chosen at confirm time --
+	// the only place that binding is recorded.
+	ReportingSpaceID string     `json:"reportingSpaceID" firestore:"reportingSpaceID"`
+	TermsRevision    int64      `json:"termsRevision" firestore:"termsRevision"`
+	ActorUserID      string     `json:"actorUserID" firestore:"actorUserID"`
+	ConfirmedAt      time.Time  `json:"confirmedAt" firestore:"confirmedAt"`
+	RevokedAt        *time.Time `json:"revokedAt,omitempty" firestore:"revokedAt,omitempty"`
 }
 
 type FinancialAgreementSnapshotDbo struct {
@@ -130,13 +136,18 @@ type FinancialAgreementOperationDbo struct {
 // FinancialAgreementGrantDbo is deliberately reference-only. The reporting
 // Space receives no copied prices, schedule, contacts, enrollment or assets.
 type FinancialAgreementGrantDbo struct {
-	OwnerSpaceID     string     `json:"ownerSpaceID" firestore:"ownerSpaceID"`
-	AgreementID      string     `json:"agreementID" firestore:"agreementID"`
-	ReportingSpaceID string     `json:"reportingSpaceID" firestore:"reportingSpaceID"`
-	TermsRevision    int64      `json:"termsRevision" firestore:"termsRevision"`
-	GrantedAt        time.Time  `json:"grantedAt" firestore:"grantedAt"`
-	GrantedBy        string     `json:"grantedBy" firestore:"grantedBy"`
-	RevokedAt        *time.Time `json:"revokedAt,omitempty" firestore:"revokedAt,omitempty"`
+	OwnerSpaceID     string `json:"ownerSpaceID" firestore:"ownerSpaceID"`
+	AgreementID      string `json:"agreementID" firestore:"agreementID"`
+	ReportingSpaceID string `json:"reportingSpaceID" firestore:"reportingSpaceID"`
+	TermsRevision    int64  `json:"termsRevision" firestore:"termsRevision"`
+	// Party is the exact party ref (Space or Contact) this grant stands for,
+	// so the reporting Space's charge view can be resolved even when it was
+	// granted through a Contact party whose own SpaceID (storage addressing
+	// only) is the owner's Space, not this reporting Space.
+	Party     FinancialPartyRefDbo `json:"party" firestore:"party"`
+	GrantedAt time.Time            `json:"grantedAt" firestore:"grantedAt"`
+	GrantedBy string               `json:"grantedBy" firestore:"grantedBy"`
+	RevokedAt *time.Time           `json:"revokedAt,omitempty" firestore:"revokedAt,omitempty"`
 }
 
 func NewFinancialAgreementKey(spaceID coretypes.SpaceID, agreementID string) *record.Key {
