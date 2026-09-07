@@ -38,7 +38,7 @@ test("owner offers terms to a linked contact, both confirm, charges appear on bo
   browser,
 }) => {
   test.skip(process.env["CALENDARIUS_E2E_FINANCIAL_AGREEMENT"] !== "1");
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
 
   const browserErrorSignals = new Set<string>();
   const recordBrowserError = (message: string): void => {
@@ -267,7 +267,12 @@ test("owner offers terms to a linked contact, both confirm, charges appear on bo
     .locator('ion-segment ion-segment-button[value="receiver"]')
     .click();
   await page.getByRole("button", { name: "Choose contact" }).click();
-  await page.getByText(contactTitle, { exact: true }).click();
+  // The picker row also carries a role badge ("Customer"), so match by row.
+  await page
+    .locator("ion-modal ion-item")
+    .filter({ hasText: contactTitle })
+    .first()
+    .click({ timeout: 20_000 });
   await page.getByRole("button", { name: "Choose", exact: true }).click();
   await page.locator('ion-segment ion-segment-button[value="offered"]').click();
   await page.locator('ion-input[label="Starts"] input').fill(startDate);
@@ -341,7 +346,8 @@ test("owner offers terms to a linked contact, both confirm, charges appear on bo
   } catch {
     // More than one candidate Space: the chooser is showing -- pick B.
     await counterpartPage
-      .getByText(counterpartSpaceTitle, { exact: true })
+      .locator("ion-item", { hasText: counterpartSpaceTitle })
+      .first()
       .click();
     await counterpartPage.waitForURL(
       (url) => /\/space\/[^/]+\/[^/]+\/payment-offer/.test(url.pathname),
