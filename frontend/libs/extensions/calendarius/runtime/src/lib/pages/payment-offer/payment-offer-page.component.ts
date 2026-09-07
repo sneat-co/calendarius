@@ -23,7 +23,6 @@ import {
   IonToolbar,
 } from "@ionic/angular";
 import { Decimal64p2Pipe } from "@sneat/components";
-import { ErrorLogger, IErrorLogger } from "@sneat/core";
 import {
   IFinancialAgreementOfferView,
   IFinancialPartyShare,
@@ -65,7 +64,6 @@ type LoadState = "loading" | "ready" | "error";
 })
 export class PaymentOfferPageComponent extends CalendarBasePage {
   private readonly happeningService = inject(HappeningService);
-  private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
 
   protected readonly $loadState = signal<LoadState>("loading");
   protected readonly $errorMessage = signal<string | undefined>(undefined);
