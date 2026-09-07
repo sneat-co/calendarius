@@ -110,7 +110,6 @@ func (s *FinancialAgreementService) ReadOffer(ctx context.Context, userID string
 		agreement := new(dbo4calendarius.FinancialAgreementDbo)
 		happening := new(dbo4calendarius.HappeningDbo)
 		agreementRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(coretypes.SpaceID(request.OwnerSpaceID), request.AgreementID), agreement)
-		happeningRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(coretypes.SpaceID(request.OwnerSpaceID), ""), happening)
 		// The happening ID is loaded from the agreement, so load the agreement
 		// first and then the exact happening in the same transaction.
 		if err := tx.Get(txCtx, agreementRecord); err != nil {
@@ -130,7 +129,7 @@ func (s *FinancialAgreementService) ReadOffer(ctx context.Context, userID string
 		if !authorized {
 			return facade.ErrUnauthorized
 		}
-		happeningRecord = dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(coretypes.SpaceID(request.OwnerSpaceID), agreement.HappeningID), happening)
+		happeningRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(coretypes.SpaceID(request.OwnerSpaceID), agreement.HappeningID), happening)
 		if err := tx.Get(txCtx, happeningRecord); err != nil {
 			return err
 		}

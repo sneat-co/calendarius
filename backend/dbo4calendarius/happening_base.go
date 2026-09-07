@@ -106,7 +106,7 @@ func (v *HappeningBase) Validate() error {
 	if err := dbmodels.ValidateTitle(v.Title); err != nil {
 		return err
 	}
-	if len(v.Slots) == 0 && v.Kind != HappeningKindEvent && !(v.SourceLinkedDateTask != nil && v.Type == HappeningTypeSingle && v.Kind == HappeningKindTask && v.Status != HappeningStatusActive) {
+	if len(v.Slots) == 0 && v.Kind != HappeningKindEvent && (v.SourceLinkedDateTask == nil || v.Type != HappeningTypeSingle || v.Kind != HappeningKindTask || v.Status == HappeningStatusActive) {
 		return validation.NewErrRecordIsMissingRequiredField(SlotsField)
 	}
 

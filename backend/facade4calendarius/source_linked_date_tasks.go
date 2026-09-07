@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/record"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
@@ -80,7 +79,7 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 		receipt := new(dbo4calendarius.SourceLinkedDateTaskReceiptDbo)
 		receiptID := sourceLinkedDateTaskReceiptID(request.Source, actorUserID, request.OperationID)
 		receiptRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewSourceLinkedDateTaskReceiptKey(spaceID, receiptID), receipt)
-		if getErr := params.GetRecords(txCtx, tx, happeningRecord, receiptRecord); getErr != nil && !record.IsNotFound(getErr) {
+		if getErr := params.GetRecords(txCtx, tx, happeningRecord, receiptRecord); getErr != nil && !dalrecord.IsNotFound(getErr) {
 			return getErr
 		}
 		if receiptRecord.Exists() {
