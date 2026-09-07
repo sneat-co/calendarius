@@ -90,7 +90,11 @@ func (s *FinancialAgreementService) ReadOffer(ctx context.Context, userID string
 		if err := tx.Get(txCtx, agreementRecord); err != nil {
 			return err
 		}
-		if !agreementRecord.Exists() || agreement.State != calendariusmodels.FinancialAgreementStateOffered || agreement.OwnerSpaceID != request.OwnerSpaceID {
+		// offered and confirmed are both exposed here: the counterpart UI reads a
+		// confirmed agreement to offer a Revoke action, not only to accept an
+		// offer. Every other state (ended, cancelled) stays not-found.
+		if !agreementRecord.Exists() || agreement.OwnerSpaceID != request.OwnerSpaceID ||
+			(agreement.State != calendariusmodels.FinancialAgreementStateOffered && agreement.State != calendariusmodels.FinancialAgreementStateConfirmed) {
 			return ErrFinancialAgreementNotFound
 		}
 		if !financialAgreementHasSpaceParty(*agreement, request.PartySpaceID) {
@@ -212,6 +216,21 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 		if err := nextFact.Validate(); err != nil {
 			return fmt.Errorf("resolved confirmation is invalid: %w", err)
 		}
+		// Firestore transactions require every read to precede every write. The
+		// grant records this confirmation/revoke may touch must therefore be
+		// loaded here -- before the agreement/history/operation writes below --
+		// not lazily inside writeFinancialAgreementGrants/revokeFinancialAgreementGrants,
+		// which used to Get each grant record AFTER those writes had already
+		// happened and failed with "read after write in transaction" the moment
+		// a cross-Space confirmation actually reached the confirmed state.
+		var grants financialAgreementGrantRecords
+		var loadErr error
+		if next.State == calendariusmodels.FinancialAgreementStateConfirmed || (revoke && next.State != calendariusmodels.FinancialAgreementStateConfirmed) {
+			grants, loadErr = loadFinancialAgreementGrantRecords(txCtx, tx, request.OwnerSpaceID, request.AgreementID, next)
+			if loadErr != nil {
+				return loadErr
+			}
+		}
 		nextDbo := *agreement
 		nextDbo.FinancialAgreementSnapshotDbo = next
 		nextDbo.Revision = nextRevision
@@ -227,11 +246,11 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 			return err
 		}
 		if next.State == calendariusmodels.FinancialAgreementStateConfirmed {
-			if err := writeFinancialAgreementGrants(txCtx, tx, request.OwnerSpaceID, request.AgreementID, next, userID, now); err != nil {
+			if err := writeFinancialAgreementGrants(txCtx, tx, grants, next, userID, now); err != nil {
 				return err
 			}
 		} else if revoke {
-			if err := revokeFinancialAgreementGrants(txCtx, tx, request.OwnerSpaceID, request.AgreementID, next, now); err != nil {
+			if err := revokeFinancialAgreementGrants(txCtx, tx, grants, now); err != nil {
 				return err
 			}
 		}
@@ -301,53 +320,79 @@ func financialAgreementAllPartiesConfirmed(value dbo4calendarius.FinancialAgreem
 	return true
 }
 
-func writeFinancialAgreementGrants(ctx context.Context, tx dal.ReadwriteTransaction, ownerSpaceID, agreementID string, value dbo4calendarius.FinancialAgreementSnapshotDbo, actor string, now time.Time) error {
-	spaces := map[string]struct{}{}
+// financialAgreementGrantRecords is every Space party's grant record for one
+// agreement, pre-loaded (Get) before any write happens in the enclosing
+// transaction -- Firestore transactions require all reads to precede all
+// writes, so this cannot be interleaved with the agreement/history/operation
+// writes that surround it in mutateConfirmation.
+type financialAgreementGrantRecords struct {
+	ownerSpaceID string
+	agreementID  string
+	spaceIDs     []string
+	records      map[string]dalrecord.Record
+}
+
+func financialAgreementGrantSpaces(value dbo4calendarius.FinancialAgreementSnapshotDbo) []string {
+	seen := map[string]struct{}{}
+	spaceIDs := make([]string, 0, 2)
 	for _, side := range [][]dbo4calendarius.FinancialPartyShareDbo{value.Payers, value.Receivers} {
 		for _, share := range side {
 			if share.Party.Kind == calendariusmodels.FinancialPartyKindSpace {
-				spaces[share.Party.SpaceID] = struct{}{}
+				if _, exists := seen[share.Party.SpaceID]; !exists {
+					seen[share.Party.SpaceID] = struct{}{}
+					spaceIDs = append(spaceIDs, share.Party.SpaceID)
+				}
 			}
 		}
 	}
-	for spaceID := range spaces {
-		key := dbo4calendarius.NewFinancialAgreementGrantKey(coretypes.SpaceID(spaceID), ownerSpaceID, agreementID)
-		grant := &dbo4calendarius.FinancialAgreementGrantDbo{OwnerSpaceID: ownerSpaceID, AgreementID: agreementID, ReportingSpaceID: spaceID, TermsRevision: value.TermsRevision, GrantedAt: now, GrantedBy: actor}
-		record := dalrecord.NewRecordWithData(key, grant)
-		if err := tx.Get(ctx, record); err != nil && !dalrecord.IsNotFound(err) {
-			return err
-		}
+	return spaceIDs
+}
+
+func loadFinancialAgreementGrantRecords(ctx context.Context, tx dal.ReadwriteTransaction, ownerSpaceID, agreementID string, value dbo4calendarius.FinancialAgreementSnapshotDbo) (financialAgreementGrantRecords, error) {
+	spaceIDs := financialAgreementGrantSpaces(value)
+	result := financialAgreementGrantRecords{ownerSpaceID: ownerSpaceID, agreementID: agreementID, spaceIDs: spaceIDs, records: make(map[string]dalrecord.Record, len(spaceIDs))}
+	multiGet := make([]dalrecord.Record, len(spaceIDs))
+	for i, spaceID := range spaceIDs {
+		grant := new(dbo4calendarius.FinancialAgreementGrantDbo)
+		record := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementGrantKey(coretypes.SpaceID(spaceID), ownerSpaceID, agreementID), grant)
+		multiGet[i] = record
+		result.records[spaceID] = record
+	}
+	if len(multiGet) == 0 {
+		return result, nil
+	}
+	if err := tx.GetMulti(ctx, multiGet); err != nil && !dalrecord.IsNotFound(err) {
+		return result, err
+	}
+	return result, nil
+}
+
+func writeFinancialAgreementGrants(ctx context.Context, tx dal.ReadwriteTransaction, grants financialAgreementGrantRecords, value dbo4calendarius.FinancialAgreementSnapshotDbo, actor string, now time.Time) error {
+	for _, spaceID := range grants.spaceIDs {
+		record := grants.records[spaceID]
+		grant := &dbo4calendarius.FinancialAgreementGrantDbo{OwnerSpaceID: grants.ownerSpaceID, AgreementID: grants.agreementID, ReportingSpaceID: spaceID, TermsRevision: value.TermsRevision, GrantedAt: now, GrantedBy: actor}
+		next := dalrecord.NewRecordWithData(record.Key(), grant)
 		if record.Exists() {
-			if err := tx.Set(ctx, record); err != nil {
+			if err := tx.Set(ctx, next); err != nil {
 				return err
 			}
-		} else if err := tx.Insert(ctx, record); err != nil {
+		} else if err := tx.Insert(ctx, next); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func revokeFinancialAgreementGrants(ctx context.Context, tx dal.ReadwriteTransaction, ownerSpaceID, agreementID string, value dbo4calendarius.FinancialAgreementSnapshotDbo, now time.Time) error {
-	spaces := map[string]struct{}{}
-	for _, side := range [][]dbo4calendarius.FinancialPartyShareDbo{value.Payers, value.Receivers} {
-		for _, share := range side {
-			if share.Party.Kind == calendariusmodels.FinancialPartyKindSpace {
-				spaces[share.Party.SpaceID] = struct{}{}
-			}
+func revokeFinancialAgreementGrants(ctx context.Context, tx dal.ReadwriteTransaction, grants financialAgreementGrantRecords, now time.Time) error {
+	for _, spaceID := range grants.spaceIDs {
+		record := grants.records[spaceID]
+		if !record.Exists() {
+			continue
 		}
-	}
-	for spaceID := range spaces {
-		grant := new(dbo4calendarius.FinancialAgreementGrantDbo)
-		record := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementGrantKey(coretypes.SpaceID(spaceID), ownerSpaceID, agreementID), grant)
-		if err := tx.Get(ctx, record); err != nil && !dalrecord.IsNotFound(err) {
+		grant := record.Data().(*dbo4calendarius.FinancialAgreementGrantDbo)
+		grant.RevokedAt = &now
+		if err := tx.Set(ctx, record); err != nil {
 			return err
-		}
-		if record.Exists() {
-			grant.RevokedAt = &now
-			if err := tx.Set(ctx, record); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
