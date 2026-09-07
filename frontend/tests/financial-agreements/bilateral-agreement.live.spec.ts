@@ -181,6 +181,10 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
     .last()
     .click();
   await page.locator("ion-alert").getByRole("button", { name: "OK" }).click();
+  // The owner receives; the counterpart Space pays.
+  await page
+    .locator('ion-segment ion-segment-button[value="receiver"]')
+    .click();
   await page.locator('ion-segment ion-segment-button[value="space"]').click();
   await page
     .locator('ion-input[label="Their Space ID"] input')
@@ -239,7 +243,7 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
     `/space/group/${counterpartSpaceID}/payment-offer?owner=${ownerSpaceID}&agreement=${agreementID}`,
   );
   await expect(
-    counterpartPage.getByText("Your Space pays EUR 40.00"),
+    counterpartPage.getByText(/Your Space pays\s*(EUR\s*|€)40\.00/),
   ).toBeVisible({
     timeout: 15_000,
   });

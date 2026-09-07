@@ -337,6 +337,11 @@ export class HappeningPricesComponent {
       this.otherPartyKind.set("space");
       this.counterpartSpaceID.set(counterpartSpace.spaceID);
       this.counterparty.set(undefined);
+      // A Space offer stores the COUNTERPART's side as the reporting side;
+      // our own segment is its mirror.
+      this.reportingSide.set(
+        agreement.reportingSpaceSide === "payer" ? "receiver" : "payer",
+      );
       return;
     }
     this.otherPartyKind.set("contact");
