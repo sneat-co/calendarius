@@ -59,11 +59,11 @@ func (p *FinancialOccurrenceProvider) ResolveFinancialAgreementCharge(ctx contex
 	}
 	userCtx := facade.NewContextWithUser(ctx, facade.NewUserContext(actorUserID))
 	err = dal4spaceus.RunModuleSpaceWorkerTx(userCtx, tx, coretypes.SpaceID(query.ReportingSpaceID), const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, moduleParams *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
-		sources, loadErr := loadFinancialAgreementChargeSources(txCtx, tx, coretypes.SpaceID(query.ReportingSpaceID))
+		sources, incomplete, loadErr := loadFinancialAgreementChargeSourcesWithGrants(txCtx, tx, coretypes.SpaceID(query.ReportingSpaceID))
 		if loadErr != nil {
 			return loadErr
 		}
-		if len(sources) > maxFinancialAgreementChargeSources {
+		if incomplete {
 			return calendariusmodels.ErrFinancialOccurrenceQueryTooBroad
 		}
 		charges, projectionErr := projectFinancialAgreementCharges(txCtx, tx, moduleParams, query, sources)
@@ -105,11 +105,11 @@ func (p *FinancialOccurrenceProvider) ListFinancialAgreementCharges(ctx context.
 	}
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, p.db), actorUserID)
 	err = dal4calendarius.RunCalendariusSpaceWorker(userCtx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(query.ReportingSpaceID)}, func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, moduleParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
-		agreements, loadErr := loadFinancialAgreementChargeSources(txCtx, tx, coretypes.SpaceID(query.ReportingSpaceID))
+		agreements, incomplete, loadErr := loadFinancialAgreementChargeSourcesWithGrants(txCtx, tx, coretypes.SpaceID(query.ReportingSpaceID))
 		if loadErr != nil {
 			return loadErr
 		}
-		if len(agreements) > maxFinancialAgreementChargeSources {
+		if incomplete {
 			page.SnapshotConsistent = false
 			page.IncompleteReason = "source_limit"
 			return page.Validate()
@@ -155,12 +155,17 @@ func (p *FinancialOccurrenceProvider) ListFinancialAgreementCharges(ctx context.
 	return page, err
 }
 
+// loadFinancialAgreementCoverages reads the coverage-issuing enrollment for
+// every source. A source's enrollment lives under its OWNER's Space, not
+// necessarily under the reporting spaceID being queried here (a grant-resolved
+// source is owned by a different Space than the one asking) -- so each
+// enrollment record is keyed by source.value.OwnerSpaceID, not spaceID.
 func loadFinancialAgreementCoverages(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID, sources []financialAgreementChargeSource) ([]calendariusmodels.FinancialAgreementCoverageFact, error) {
 	records := make([]record.Record, len(sources))
 	values := make([]*dbo4calendarius.FinancialAgreementEnrollmentDbo, len(sources))
 	for i, source := range sources {
 		values[i] = new(dbo4calendarius.FinancialAgreementEnrollmentDbo)
-		records[i] = dbo4calendarius.NewFinancialAgreementEnrollmentRecord(spaceID, source.value.EnrollmentID, values[i])
+		records[i] = dbo4calendarius.NewFinancialAgreementEnrollmentRecord(coretypes.SpaceID(source.value.OwnerSpaceID), source.value.EnrollmentID, values[i])
 	}
 	if len(records) > 0 {
 		if err := tx.GetMulti(ctx, records); err != nil && !record.IsNotFound(err) {
@@ -171,7 +176,7 @@ func loadFinancialAgreementCoverages(ctx context.Context, tx dal.ReadTransaction
 	for i, source := range sources {
 		value := source.value
 		enrollment := values[i]
-		if value.OwnerSpaceID != string(spaceID) || value.ReportingSpaceID != string(spaceID) || (value.State != calendariusmodels.FinancialAgreementStateRecordedExternal && value.State != calendariusmodels.FinancialAgreementStateConfirmed) || !records[i].Exists() || enrollment.IdentityStatus != financialEnrollmentIdentityVerified || enrollment.HappeningID != value.HappeningID {
+		if value.ReportingSpaceID != string(spaceID) || (value.State != calendariusmodels.FinancialAgreementStateRecordedExternal && value.State != calendariusmodels.FinancialAgreementStateConfirmed) || !records[i].Exists() || enrollment.IdentityStatus != financialEnrollmentIdentityVerified || enrollment.HappeningID != value.HappeningID {
 			continue
 		}
 		subjects := make([]calendariusmodels.FinancialEnrollmentSubjectRef, len(enrollment.SubjectRefs))
@@ -216,13 +221,170 @@ func loadFinancialAgreementChargeSources(ctx context.Context, tx dal.ReadTransac
 	return result, nil
 }
 
-func projectFinancialAgreementCharges(ctx context.Context, tx dal.ReadTransaction, moduleParams *dal4calendarius.CalendariusSpaceWorkerParams, query calendariusmodels.FinancialAgreementChargeQuery, sources []financialAgreementChargeSource) ([]calendariusmodels.FinancialAgreementChargeFact, error) {
+// financialAgreementGrantEntry is one unrevoked reference-only grant this
+// Space holds. It never carries prices, schedule, contacts, or enrollment --
+// only enough identity to look up the OWNER's agreement.
+type financialAgreementGrantEntry struct {
+	ownerSpaceID  string
+	agreementID   string
+	termsRevision int64
+}
+
+func loadFinancialAgreementGrantsForSpace(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) ([]financialAgreementGrantEntry, error) {
+	parent := dbo4spaceus.NewSpaceModuleKey(spaceID, const4calendarius.ExtensionID)
+	collection := dal.NewCollectionRef(dbo4calendarius.FinancialAgreementGrantsCollection, "", parent)
+	query := dal.From(collection).NewQuery().Limit(maxFinancialAgreementChargeSources + 1).SelectIntoRecord(func() record.Record {
+		return record.NewRecordWithIncompleteKey(dbo4calendarius.FinancialAgreementGrantsCollection, reflect.String, new(dbo4calendarius.FinancialAgreementGrantDbo))
+	})
+	records, err := dal.ExecuteQueryAndReadAllToRecords(ctx, query, tx)
+	if err != nil {
+		return nil, fmt.Errorf("load financial agreement grants: %w", err)
+	}
+	result := make([]financialAgreementGrantEntry, 0, len(records))
+	for _, item := range records {
+		grant, ok := item.Data().(*dbo4calendarius.FinancialAgreementGrantDbo)
+		if !ok || grant.RevokedAt != nil {
+			continue
+		}
+		result = append(result, financialAgreementGrantEntry{ownerSpaceID: grant.OwnerSpaceID, agreementID: grant.AgreementID, termsRevision: grant.TermsRevision})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].ownerSpaceID != result[j].ownerSpaceID {
+			return result[i].ownerSpaceID < result[j].ownerSpaceID
+		}
+		return result[i].agreementID < result[j].agreementID
+	})
+	return result, nil
+}
+
+// resolveFinancialAgreementGrantSources turns unrevoked grants into
+// charge-projectable sources by reading each grant's OWNER agreement (from
+// the pre-loaded own sources when this Space is itself the owner, otherwise
+// with a fresh cross-Space read) and building a per-reporting-Space VIEW: a
+// stale/mismatched/revoked/non-party grant silently yields nothing rather
+// than erroring, since a grant is reference-only and never itself the source
+// of truth.
+func resolveFinancialAgreementGrantSources(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID, own []financialAgreementChargeSource, grants []financialAgreementGrantEntry) ([]financialAgreementChargeSource, error) {
+	ownByID := make(map[string]dbo4calendarius.FinancialAgreementDbo, len(own))
+	for _, source := range own {
+		ownByID[source.id] = source.value
+	}
+	type crossSpaceRead struct {
+		record record.Record
+		value  *dbo4calendarius.FinancialAgreementDbo
+	}
+	crossSpace := make(map[string]*crossSpaceRead, len(grants))
+	multiGet := make([]record.Record, 0, len(grants))
+	for _, grant := range grants {
+		if grant.ownerSpaceID == string(spaceID) {
+			continue // resolved from the pre-loaded own sources below, no extra read needed
+		}
+		key := grant.ownerSpaceID + "\x00" + grant.agreementID
+		if _, exists := crossSpace[key]; exists {
+			continue
+		}
+		value := new(dbo4calendarius.FinancialAgreementDbo)
+		rec := record.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(coretypes.SpaceID(grant.ownerSpaceID), grant.agreementID), value)
+		crossSpace[key] = &crossSpaceRead{record: rec, value: value}
+		multiGet = append(multiGet, rec)
+	}
+	if len(multiGet) > 0 {
+		if err := tx.GetMulti(ctx, multiGet); err != nil && !record.IsNotFound(err) {
+			return nil, fmt.Errorf("load financial agreement grant owners: %w", err)
+		}
+	}
+	result := make([]financialAgreementChargeSource, 0, len(grants))
+	for _, grant := range grants {
+		var owner dbo4calendarius.FinancialAgreementDbo
+		var exists bool
+		if grant.ownerSpaceID == string(spaceID) {
+			owner, exists = ownByID[grant.agreementID]
+		} else if entry := crossSpace[grant.ownerSpaceID+"\x00"+grant.agreementID]; entry != nil && entry.record.Exists() {
+			owner, exists = *entry.value, true
+		}
+		if !exists || owner.State != calendariusmodels.FinancialAgreementStateConfirmed || owner.TermsRevision != grant.termsRevision || !financialAgreementHasSpaceParty(owner, string(spaceID)) {
+			continue
+		}
+		view, ok := financialAgreementViewForSpace(owner, string(spaceID))
+		if !ok {
+			continue
+		}
+		result = append(result, financialAgreementChargeSource{id: grant.agreementID, value: view})
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].id < result[j].id })
+	return result, nil
+}
+
+// financialAgreementViewForSpace builds a per-reporting-Space VIEW of an
+// owner's agreement without mutating the stored data: ReportingSpaceID,
+// ReportingSpaceSide and ReportingAmountMinor are re-derived for spaceID, and
+// contact/asset attributions are kept ONLY when the stored snapshot was
+// already scoped to spaceID (they were allocated for that specific Space) --
+// otherwise cleared, so one Space never sees another Space's contacts/assets.
+func financialAgreementViewForSpace(owner dbo4calendarius.FinancialAgreementDbo, spaceID string) (dbo4calendarius.FinancialAgreementDbo, bool) {
+	side, amount, ok := financialAgreementSpacePartyShare(owner.FinancialAgreementSnapshotDbo, spaceID)
+	if !ok {
+		return dbo4calendarius.FinancialAgreementDbo{}, false
+	}
+	view := owner
+	view.ReportingSpaceID = spaceID
+	view.ReportingSpaceSide = side
+	view.ReportingAmountMinor = amount
+	if owner.ReportingSpaceID != spaceID {
+		view.ContactAttributions = []dbo4calendarius.FinancialAttributionDbo{}
+		view.AssetAttributions = []dbo4calendarius.FinancialAttributionDbo{}
+	}
+	return view, true
+}
+
+func financialAgreementSpacePartyShare(value dbo4calendarius.FinancialAgreementSnapshotDbo, spaceID string) (side string, amount int64, ok bool) {
+	if amt, count := reportingSpacePartyShare(spaceID, value.Payers); count == 1 {
+		return calendariusmodels.FinancialAgreementSidePayer, amt, true
+	}
+	if amt, count := reportingSpacePartyShare(spaceID, value.Receivers); count == 1 {
+		return calendariusmodels.FinancialAgreementSideReceiver, amt, true
+	}
+	return "", 0, false
+}
+
+// loadFinancialAgreementChargeSourcesWithGrants combines this Space's own
+// agreements with grant-resolved views of agreements owned elsewhere. Own
+// agreements and grants share ONE bounded 64-source budget (mirroring the
+// pre-existing own-agreements-only limit); exceeding it reports incomplete
+// exactly like the prior single-collection overflow did.
+func loadFinancialAgreementChargeSourcesWithGrants(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID) (sources []financialAgreementChargeSource, incomplete bool, err error) {
+	own, err := loadFinancialAgreementChargeSources(ctx, tx, spaceID)
+	if err != nil {
+		return nil, false, err
+	}
+	grants, err := loadFinancialAgreementGrantsForSpace(ctx, tx, spaceID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(own) > maxFinancialAgreementChargeSources || len(grants) > maxFinancialAgreementChargeSources || len(own)+len(grants) > maxFinancialAgreementChargeSources {
+		return nil, true, nil
+	}
+	resolved, err := resolveFinancialAgreementGrantSources(ctx, tx, spaceID, own, grants)
+	if err != nil {
+		return nil, false, err
+	}
+	return append(own, resolved...), false, nil
+}
+
+// projectFinancialAgreementCharges reads happenings, enrollments and calendar
+// days for the "active" sources and projects them into charge facts. Sources
+// may be owned by Spaces other than query.ReportingSpaceID (grant-resolved
+// views built by resolveFinancialAgreementGrantSources already carry
+// ReportingSpaceID == query.ReportingSpaceID, so that -- not OwnerSpaceID --
+// is what selects a source into scope here); every read below is therefore
+// keyed by the individual source's OWNER Space, never by query.ReportingSpaceID.
+func projectFinancialAgreementCharges(ctx context.Context, tx dal.ReadTransaction, _ *dal4calendarius.CalendariusSpaceWorkerParams, query calendariusmodels.FinancialAgreementChargeQuery, sources []financialAgreementChargeSource) ([]calendariusmodels.FinancialAgreementChargeFact, error) {
 	from, _ := time.Parse("2006-01", query.FromMonthISO)
 	exclusiveEnd := from.AddDate(0, query.Months, 0)
 	active := make([]financialAgreementChargeSource, 0, len(sources))
 	for _, source := range sources {
 		value := source.value
-		if value.OwnerSpaceID != query.ReportingSpaceID || value.ReportingSpaceID != query.ReportingSpaceID {
+		if value.ReportingSpaceID != query.ReportingSpaceID {
 			continue
 		}
 		if value.State != calendariusmodels.FinancialAgreementStateRecordedExternal && value.State != calendariusmodels.FinancialAgreementStateConfirmed {
@@ -240,41 +402,43 @@ func projectFinancialAgreementCharges(ctx context.Context, tx dal.ReadTransactio
 	if len(active) == 0 {
 		return []calendariusmodels.FinancialAgreementChargeFact{}, nil
 	}
-	happenings := make(map[string]*dbo4calendarius.HappeningEntry)
+	type happeningKey struct{ ownerSpaceID, happeningID string }
+	happenings := make(map[happeningKey]*dbo4calendarius.HappeningEntry)
 	enrollments := make(map[string]*dbo4calendarius.FinancialAgreementEnrollmentDbo)
 	records := make([]record.Record, 0, len(active)*2)
 	for _, source := range active {
-		if _, exists := happenings[source.value.HappeningID]; !exists {
-			entry := dbo4calendarius.NewHappeningEntry(coretypes.SpaceID(query.ReportingSpaceID), source.value.HappeningID)
-			happenings[source.value.HappeningID] = &entry
+		key := happeningKey{ownerSpaceID: source.value.OwnerSpaceID, happeningID: source.value.HappeningID}
+		if _, exists := happenings[key]; !exists {
+			entry := dbo4calendarius.NewHappeningEntry(coretypes.SpaceID(source.value.OwnerSpaceID), source.value.HappeningID)
+			happenings[key] = &entry
 			records = append(records, entry.Record)
 		}
 		enrollment := new(dbo4calendarius.FinancialAgreementEnrollmentDbo)
 		enrollments[source.id] = enrollment
-		records = append(records, dbo4calendarius.NewFinancialAgreementEnrollmentRecord(coretypes.SpaceID(query.ReportingSpaceID), source.value.EnrollmentID, enrollment))
+		records = append(records, dbo4calendarius.NewFinancialAgreementEnrollmentRecord(coretypes.SpaceID(source.value.OwnerSpaceID), source.value.EnrollmentID, enrollment))
 	}
 	if err := tx.GetMulti(ctx, records); err != nil && !record.IsNotFound(err) {
 		return nil, fmt.Errorf("load financial agreement charge owners: %w", err)
 	}
-	params := make([]*dal4calendarius.HappeningWorkerParams, 0, len(happenings))
-	for _, entry := range happenings {
+	daySources := make([]agreementHappeningDaySource, 0, len(happenings))
+	for key, entry := range happenings {
 		if entry.Record.Exists() {
-			params = append(params, &dal4calendarius.HappeningWorkerParams{CalendariusSpaceWorkerParams: moduleParams, Happening: *entry})
+			daySources = append(daySources, agreementHappeningDaySource{ownerSpaceID: coretypes.SpaceID(key.ownerSpaceID), happening: *entry.Data})
 		}
 	}
-	days, err := loadAgreementChargeDays(ctx, tx, params, from, exclusiveEnd, coretypes.SpaceID(query.ReportingSpaceID))
+	days, err := loadAgreementChargeDays(ctx, tx, daySources, from, exclusiveEnd)
 	if err != nil {
 		return nil, err
 	}
 	result := make([]calendariusmodels.FinancialAgreementChargeFact, 0)
 	for _, source := range active {
-		entry := happenings[source.value.HappeningID]
+		entry := happenings[happeningKey{ownerSpaceID: source.value.OwnerSpaceID, happeningID: source.value.HappeningID}]
 		enrollment := enrollments[source.id]
 		if entry == nil || !entry.Record.Exists() || enrollment.IdentityStatus != financialEnrollmentIdentityVerified || enrollment.HappeningID != source.value.HappeningID {
 			result = append(result, unavailableAgreementCharge(source, from, "source_identity_unavailable"))
 			continue
 		}
-		projected, err := projectOneFinancialAgreementCharges(source, *entry.Data, from, exclusiveEnd, days)
+		projected, err := projectOneFinancialAgreementCharges(source, *entry.Data, from, exclusiveEnd, days[source.value.OwnerSpaceID])
 		if err != nil {
 			return nil, err
 		}
@@ -283,22 +447,42 @@ func projectFinancialAgreementCharges(ctx context.Context, tx dal.ReadTransactio
 	return result, nil
 }
 
-func loadAgreementChargeDays(ctx context.Context, tx dal.ReadTransaction, sources []*dal4calendarius.HappeningWorkerParams, from, exclusiveEnd time.Time, spaceID coretypes.SpaceID) (map[string]*dbo4calendarius.CalendarDayDbo, error) {
-	days := make(map[string]*dbo4calendarius.CalendarDayDbo)
+// agreementHappeningDaySource is the minimal per-source input
+// loadAgreementChargeDays needs: which Space's calendar owns the happening
+// (and therefore its adjustment/cancellation days), and the happening data
+// itself. This intentionally does not reuse dal4calendarius.HappeningWorkerParams
+// -- that type carries a single Space's worker params, but sources here span
+// multiple owner Spaces once grant-resolved (cross-Space) sources are involved.
+type agreementHappeningDaySource struct {
+	ownerSpaceID coretypes.SpaceID
+	happening    dbo4calendarius.HappeningDbo
+}
+
+// loadAgreementChargeDays returns calendar-day adjustments/cancellations
+// keyed first by owner Space (each Space's calendar days are a distinct
+// collection) and then by date, since two different owner Spaces can
+// otherwise collide on the same date string.
+func loadAgreementChargeDays(ctx context.Context, tx dal.ReadTransaction, sources []agreementHappeningDaySource, from, exclusiveEnd time.Time) (map[string]map[string]*dbo4calendarius.CalendarDayDbo, error) {
+	days := make(map[string]map[string]*dbo4calendarius.CalendarDayDbo)
 	records := make([]record.Record, 0)
 	for _, source := range sources {
-		_, location, ok := agreementOwnerTimezone(*source.Happening.Data)
+		_, location, ok := agreementOwnerTimezone(source.happening)
 		if !ok {
 			continue
 		}
-		for _, occurrence := range dbo4calendarius.Occurrences(source.Happening.Data.Slots, nil, from, exclusiveEnd, location) {
+		ownerDays, exists := days[string(source.ownerSpaceID)]
+		if !exists {
+			ownerDays = make(map[string]*dbo4calendarius.CalendarDayDbo)
+			days[string(source.ownerSpaceID)] = ownerDays
+		}
+		for _, occurrence := range dbo4calendarius.Occurrences(source.happening.Slots, nil, from, exclusiveEnd, location) {
 			date := occurrence.Start.UTC().Format(time.DateOnly)
-			if _, exists := days[date]; exists {
+			if _, exists := ownerDays[date]; exists {
 				continue
 			}
 			day := new(dbo4calendarius.CalendarDayDbo)
-			days[date] = day
-			records = append(records, record.NewRecordWithData(dbo4calendarius.NewCalendarDayKey(spaceID, date), day))
+			ownerDays[date] = day
+			records = append(records, record.NewRecordWithData(dbo4calendarius.NewCalendarDayKey(source.ownerSpaceID, date), day))
 		}
 	}
 	if len(records) > 0 {
