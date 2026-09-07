@@ -58,11 +58,20 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 	if err = request.Validate(); err != nil {
 		return result, fmt.Errorf("%w: %v", ErrFinancialAgreementInvalidRequest, err)
 	}
-	// The first slice supports honest own-Space externally recorded agreements.
-	// Cross-Space views require the confirmation/grant command and cannot be
-	// fabricated by naming another reporting Space here.
-	if request.State != calendariusmodels.FinancialAgreementStateRecordedExternal || request.OwnerSpaceID != request.ReportingSpaceID {
-		return result, fmt.Errorf("%w: cross-Space agreement requires confirmation grant", ErrFinancialAgreementInvalidRequest)
+	// Recorded external agreements are deliberately restricted to one Space.
+	// Cross-Space offers are allowed only as the unconfirmed source-owned terms;
+	// confirmation is a separate party-authorized command.
+	if request.State == calendariusmodels.FinancialAgreementStateRecordedExternal && request.OwnerSpaceID != request.ReportingSpaceID {
+		return result, fmt.Errorf("%w: cross-Space recorded agreement requires confirmation grant", ErrFinancialAgreementInvalidRequest)
+	}
+	if request.State == calendariusmodels.FinancialAgreementStateOffered && request.OwnerSpaceID != request.ReportingSpaceID {
+		for _, side := range [][]calendariusmodels.FinancialPartyWeight{request.Payers, request.Receivers} {
+			for _, party := range side {
+				if party.Party.Kind != calendariusmodels.FinancialPartyKindSpace {
+					return result, fmt.Errorf("%w: cross-Space offers support Space parties only", ErrFinancialAgreementInvalidRequest)
+				}
+			}
+		}
 	}
 	fingerprint, err := financialAgreementFingerprint(request)
 	if err != nil {
@@ -298,5 +307,5 @@ func agreementSnapshot(request calendariusmodels.SaveFinancialAgreementRequest, 
 		return result
 	}
 	reporting := reportingShare(request.ReportingSpaceID, request.ReportingSpaceSide, payers, receivers)
-	return dbo4calendarius.FinancialAgreementSnapshotDbo{OwnerSpaceID: request.OwnerSpaceID, ReportingSpaceID: request.ReportingSpaceID, EnrollmentID: request.EnrollmentID, HappeningID: request.HappeningID, TermsRevision: request.ExpectedRevision + 1, State: request.State, ReportingSpaceSide: request.ReportingSpaceSide, ReportingAmountMinor: reporting, Payers: toParties(payers), Receivers: toParties(receivers), ContactAttributions: toAttributions(contacts), AssetAttributions: toAttributions(assets), AcceptedPrice: dbo4calendarius.AcceptedFinancialPriceDbo{PriceID: request.PriceID, PriceRevision: priceRevision, AmountMinor: int64(price.Amount.Value), Currency: string(price.Amount.Currency), Quantity: request.Quantity, TermUnit: string(price.Term.Unit), TermLength: int64(price.Term.Length)}, EffectiveFromISO: request.EffectiveFromISO, EffectiveToISO: request.EffectiveToISO, ExternallyRecorded: true, Confirmations: []dbo4calendarius.FinancialConfirmationDbo{}}
+	return dbo4calendarius.FinancialAgreementSnapshotDbo{OwnerSpaceID: request.OwnerSpaceID, ReportingSpaceID: request.ReportingSpaceID, EnrollmentID: request.EnrollmentID, HappeningID: request.HappeningID, TermsRevision: request.ExpectedRevision + 1, State: request.State, ReportingSpaceSide: request.ReportingSpaceSide, ReportingAmountMinor: reporting, Payers: toParties(payers), Receivers: toParties(receivers), ContactAttributions: toAttributions(contacts), AssetAttributions: toAttributions(assets), AcceptedPrice: dbo4calendarius.AcceptedFinancialPriceDbo{PriceID: request.PriceID, PriceRevision: priceRevision, AmountMinor: int64(price.Amount.Value), Currency: string(price.Amount.Currency), Quantity: request.Quantity, TermUnit: string(price.Term.Unit), TermLength: int64(price.Term.Length)}, EffectiveFromISO: request.EffectiveFromISO, EffectiveToISO: request.EffectiveToISO, ExternallyRecorded: request.State == calendariusmodels.FinancialAgreementStateRecordedExternal, Confirmations: []dbo4calendarius.FinancialConfirmationDbo{}}
 }
