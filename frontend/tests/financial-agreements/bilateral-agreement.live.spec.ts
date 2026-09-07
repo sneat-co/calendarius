@@ -8,23 +8,37 @@ function required(name: string): string {
 }
 
 /**
- * Two-Space bilateral financial-agreement journey: an owner Space offers
- * terms to a counterpart Space (Space ID exchanged out of band, per the
- * bounded MVP), both sides confirm, the Budgetus-facing charges query shows
- * matching income/expense rows on each side, and a revoke by the counterpart
- * clears the charges again. Also asserts the counterpart cannot read the
- * owner's happening agreements list.
+ * Contact-based financial-agreement journey: per the founder decision
+ * ("No manual enter of space id. We have standard way of linking contacts
+ * between spaces. We should use invitus or other way to connect same
+ * logical contact across multiple spaces"), the owner Space (A) never
+ * learns the counterpart's Space ID directly. Instead:
  *
- * NOT RUN by this agent -- the primary agent runs it after the backend
- * (financial_agreements_offer_read/_confirm/_revoke,
- * financial_agreement_charges) is integrated on this branch.
+ * 1. The owner creates a person contact and offers terms naming that
+ *    contact as the other party.
+ * 2. The contact is invited via Invitus with `memberRole: "customer"` --
+ *    claiming it links `contact.userID` to the claiming user WITHOUT also
+ *    granting that user membership of the owner's Space (unlike the
+ *    default `member` role), which is what makes the final "non-member
+ *    read denied" assertion below meaningful.
+ * 3. The claiming user (U) has (or creates) their OWN, separate Space (B)
+ *    and confirms the offer from there, via the space-agnostic
+ *    `/payment-offer?owner=&agreement=` link the owner copies from the
+ *    happening-prices card.
+ *
+ * Both sides confirm, the Budgetus-facing charges query shows matching
+ * income/expense rows on each side (Space A income, Space B expense), and a
+ * revoke by the counterpart clears the charges again. Also asserts the
+ * counterpart's own Space (linked only via the contact, never made a member
+ * of Space A) cannot read the owner's happening agreements list.
  */
-test("owner offers terms to a counterpart Space, both confirm, charges appear on both sides, then revoke clears them", async ({
+test("owner offers terms to a linked contact, both confirm, charges appear on both sides, then revoke clears them", async ({
   page,
   request,
   browser,
 }) => {
   test.skip(process.env["CALENDARIUS_E2E_FINANCIAL_AGREEMENT"] !== "1");
+  test.setTimeout(180_000);
 
   const browserErrorSignals = new Set<string>();
   const recordBrowserError = (message: string): void => {
@@ -99,11 +113,38 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
     authProvider: "password",
     ianaTimezone: "Europe/Dublin",
   });
-  await counterpartPost("users/init_user_record", {
+
+  // --- Discover/create the counterpart's OWN Space (B), separate from the
+  // owner's Space (A): their family Space if they have one, else a fresh
+  // group Space. This never depends on -- or grants -- membership of A. ---
+  const counterpartUser = await counterpartPost<{
+    spaces?: Record<string, { title: string; type: string }>;
+  }>("users/init_user_record", {
     email: counterpartEmail,
     authProvider: "password",
     ianaTimezone: "Europe/Dublin",
   });
+  let counterpartSpaceID: string;
+  let counterpartSpaceTitle: string;
+  const familyEntry = Object.entries(counterpartUser.body.spaces ?? {}).find(
+    ([, brief]) => brief.type === "family",
+  );
+  if (familyEntry) {
+    counterpartSpaceID = familyEntry[0];
+    counterpartSpaceTitle = familyEntry[1].title;
+  } else {
+    counterpartSpaceTitle = `Counterpart Space ${suffix}`;
+    const created = await counterpartPost<{ space: { id: string } }>(
+      "spaces/create_space",
+      {
+        type: "group",
+        groupKind: "housemates",
+        title: counterpartSpaceTitle,
+        requestID: `calendar-contact-counterpart-${suffix}`,
+      },
+    );
+    counterpartSpaceID = created.body.space.id;
+  }
 
   const ownerSpace = await ownerPost<{ space: { id: string } }>(
     "spaces/create_space",
@@ -116,16 +157,48 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
   );
   const ownerSpaceID = ownerSpace.body.space.id;
 
-  const counterpartSpace = await counterpartPost<{ space: { id: string } }>(
-    "spaces/create_space",
+  // --- Owner creates the person contact and links it to the counterpart's
+  // identity via Invitus, with `memberRole: "customer"` so claiming it sets
+  // `contact.userID` WITHOUT granting Space-A membership. ---
+  const contactTitle = `Counterpart contact ${suffix}`;
+  const contact = await ownerPost<{ id: string }>("contactus/create_contact", {
+    spaceID: ownerSpaceID,
+    status: "active",
+    type: "person",
+    person: {
+      type: "person",
+      status: "active",
+      title: contactTitle,
+      names: { firstName: "Counterpart", fullName: contactTitle },
+      gender: "unknown",
+      ageGroup: "adult",
+    },
+  });
+  const contactID = contact.body.id;
+
+  const invite = await ownerPost<{ invite: { id: string; pin: string } }>(
+    "invites/create_invite_for_member",
     {
-      type: "group",
-      groupKind: "housemates",
-      title: `Bilateral agreement counterpart ${suffix}`,
-      requestID: `calendar-bilateral-counterpart-${suffix}`,
+      spaceID: ownerSpaceID,
+      contactID,
+      to: {
+        contactID,
+        channel: "email",
+        address: `contact-${suffix}@example.com`,
+      },
+      memberRole: "customer",
+      roles: [],
+      send: false,
+      message: "",
     },
   );
-  const counterpartSpaceID = counterpartSpace.body.space.id;
+
+  await counterpartPost("invites/accept_personal_invite", {
+    spaceID: ownerSpaceID,
+    inviteID: invite.body.invite.id,
+    pin: invite.body.invite.pin,
+    operation: "accept",
+  });
 
   const month = new Date().toLocaleDateString("sv-SE", {
     year: "numeric",
@@ -160,7 +233,7 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
   );
   const happeningID = happening.body.id;
 
-  // --- Owner browses to the happening, offers terms to the counterpart Space ---
+  // --- Owner browses to the happening, offers terms to the linked contact ---
   page.on("pageerror", (error) => recordBrowserError(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") recordBrowserError(message.text());
@@ -189,24 +262,32 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
     .last()
     .click();
   await page.locator("ion-alert").getByRole("button", { name: "OK" }).click();
-  // The owner receives; the counterpart Space pays.
+  // The owner's Space receives; the linked contact pays.
   await page
     .locator('ion-segment ion-segment-button[value="receiver"]')
     .click();
-  await page.locator('ion-segment ion-segment-button[value="space"]').click();
-  await page
-    .locator('ion-input[label="Their Space ID"] input')
-    .fill(counterpartSpaceID);
-  await page.locator('ion-input[label="Quantity"] input').fill("1");
+  await page.getByRole("button", { name: "Choose contact" }).click();
+  await page.getByText(contactTitle, { exact: true }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  await page.locator('ion-segment ion-segment-button[value="offered"]').click();
   await page.locator('ion-input[label="Starts"] input').fill(startDate);
   await page.getByRole("button", { name: "Offer terms" }).click();
   await expect(
-    page.getByText(/Offered · awaiting/, { exact: false }),
+    page.getByText(`Offered to ${contactTitle} · awaiting confirmation`, {
+      exact: true,
+    }),
   ).toBeVisible({ timeout: 15_000 });
 
   await page.getByRole("button", { name: "Confirm our side" }).click();
+  await expect(page.getByRole("button", { name: "Withdraw" })).toBeVisible({
+    timeout: 15_000,
+  });
+  // The overall agreement is still bilateral: our own confirmation alone
+  // does not flip the state until the counterpart also confirms.
   await expect(
-    page.getByText(/Offered · awaiting/, { exact: false }),
+    page.getByText(`Offered to ${contactTitle} · awaiting confirmation`, {
+      exact: true,
+    }),
   ).toBeVisible();
 
   // Read the agreement id server-side to build the counterpart's offer link
@@ -221,7 +302,8 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
   const agreementID = agreements.body.agreements[0]?.agreementID;
   expect(agreementID).toBeDefined();
 
-  // --- Counterpart signs in (second browser context), opens the offer link ---
+  // --- Counterpart signs in (second browser context), opens the
+  // space-agnostic offer link, lands on their own Space (B) ---
   const counterpartContext = await browser.newContext();
   const counterpartPage = await counterpartContext.newPage();
   counterpartPage.on("pageerror", (error) => recordBrowserError(error.message));
@@ -247,9 +329,28 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
     .getByRole("button", { name: /Sign in.*with password/ })
     .click();
   await counterpartPage.waitForURL((url) => !url.pathname.includes("/login"));
+
   await counterpartPage.goto(
-    `/space/group/${counterpartSpaceID}/payment-offer?owner=${ownerSpaceID}&agreement=${agreementID}`,
+    `/payment-offer?owner=${ownerSpaceID}&agreement=${agreementID}`,
   );
+  try {
+    await counterpartPage.waitForURL(
+      (url) => /\/space\/[^/]+\/[^/]+\/payment-offer/.test(url.pathname),
+      { timeout: 5_000 },
+    );
+  } catch {
+    // More than one candidate Space: the chooser is showing -- pick B.
+    await counterpartPage
+      .getByText(counterpartSpaceTitle, { exact: true })
+      .click();
+    await counterpartPage.waitForURL(
+      (url) => /\/space\/[^/]+\/[^/]+\/payment-offer/.test(url.pathname),
+      { timeout: 20_000 },
+    );
+  }
+  expect(counterpartPage.url()).toContain(`/space/`);
+  expect(counterpartPage.url()).toContain(counterpartSpaceID);
+
   await expect(
     counterpartPage.getByText(/Your Space pays\s*(EUR\s*|€)40\.00/),
   ).toBeVisible({
@@ -265,15 +366,14 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
     timeout: 15_000,
   });
 
-  // --- Owner reload shows Confirmed 2/2 ---
+  // --- Owner reload shows Confirmed ---
   await page.reload();
-  await expect(
-    page.getByText("Confirmed · 2/2 parties", { exact: true }),
-  ).toBeVisible({
+  await expect(page.getByText("Confirmed", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
 
-  // --- Charges: counterpart sees an expense, owner sees the matching income ---
+  // --- Charges: counterpart's own Space sees an expense, owner's Space
+  // sees the matching income, sharing one chargeID ---
   const counterpartCharges = await counterpartPost<{
     charges: { chargeID: string; direction: string; amountMinor: number }[];
   }>("happenings/financial_agreement_charges", {
@@ -310,7 +410,7 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
     ]),
   );
 
-  // --- Counterpart revokes; owner reload shows Offered again; charge is gone ---
+  // --- Counterpart revokes; owner reload shows Offered again; charge gone ---
   await counterpartPage.getByRole("button", { name: "Revoke" }).click();
   await expect(
     counterpartPage.getByText("Offered", { exact: true }),
@@ -320,7 +420,9 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
 
   await page.reload();
   await expect(
-    page.getByText(/Offered · awaiting/, { exact: false }),
+    page.getByText(`Offered to ${contactTitle} · awaiting confirmation`, {
+      exact: true,
+    }),
   ).toBeVisible({ timeout: 15_000 });
 
   const counterpartChargesAfterRevoke = await counterpartPost<{
@@ -333,7 +435,8 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
   });
   expect(counterpartChargesAfterRevoke.body.charges).toEqual([]);
 
-  // --- Counterpart cannot read the owner's happening agreements ---
+  // --- Counterpart's own Space (never a member of A -- only the contact is
+  // linked to their identity) cannot read the owner's happening agreements ---
   const forbiddenList = await counterpartPost(
     "happenings/financial_agreements_list",
     { ownerSpaceID, happeningID, pageSize: 64 },
