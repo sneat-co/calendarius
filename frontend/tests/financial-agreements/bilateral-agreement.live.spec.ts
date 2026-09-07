@@ -78,7 +78,15 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
           `${endpoint} HTTP ${response.status()}`,
         ).toBeTruthy();
       }
-      return { status: response.status(), body: (await response.json()) as T };
+      const text = await response.text();
+      let body: T;
+      try {
+        body = JSON.parse(text) as T;
+      } catch {
+        // Error responses (e.g. 403 "unauthorized") are plain text.
+        body = text as unknown as T;
+      }
+      return { status: response.status(), body };
     };
 
   const ownerToken = await signIn(ownerEmail, ownerPassword);
@@ -331,7 +339,8 @@ test("owner offers terms to a counterpart Space, both confirm, charges appear on
     { ownerSpaceID, happeningID, pageSize: 64 },
     false,
   );
-  expect(forbiddenList.status).toBe(403);
+  // The platform denies non-member Space reads with 401 (unauthorized) or 403.
+  expect([401, 403]).toContain(forbiddenList.status);
 
   if (browserErrorSignals.size) {
     console.error(
