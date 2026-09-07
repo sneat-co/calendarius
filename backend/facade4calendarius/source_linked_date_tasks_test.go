@@ -20,6 +20,29 @@ import (
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
+type uncomparableDateTaskTransaction struct {
+	dal.ReadwriteTransaction
+	payload []byte
+}
+
+func TestSourceTaskTransactionIdentityRejectsUncomparableWrapper(t *testing.T) {
+	// A struct containing an interface has a comparable type, but comparing its
+	// values can still panic when that interface holds a provider with slices.
+	wrapped := struct{ dal.ReadwriteTransaction }{
+		ReadwriteTransaction: uncomparableDateTaskTransaction{payload: []byte{1}},
+	}
+	if sameSourceTaskTransaction(wrapped, wrapped) {
+		t.Fatal("a value wrapper cannot establish transaction identity")
+	}
+	if !sameSourceTaskTransaction(&wrapped, &wrapped) {
+		t.Fatal("the same pointer must preserve transaction identity")
+	}
+	other := wrapped
+	if sameSourceTaskTransaction(&wrapped, &other) {
+		t.Fatal("distinct transaction wrappers must not share identity")
+	}
+}
+
 func linkedDateTaskRequest(operationID, dueDate string, revision int64, state calendariusmodels.SourceLinkedDateTaskState) calendariusmodels.MutateSourceLinkedDateTaskRequest {
 	return calendariusmodels.MutateSourceLinkedDateTaskRequest{OperationID: operationID, ExpectedRevision: revision, Source: calendariusmodels.SourceLinkedDateTaskRef{Namespace: "debtus", OwnerSpaceID: string(pricesTestSpaceID), RecordID: "bill1", LineID: "guest-share"}, Title: "Pay electricity bill", DueDate: dueDate, State: state, ActionID: "open-source", ActionDisposition: calendariusmodels.SourceLinkedDateTaskNavigate, Related: []calendariusmodels.SourceLinkedDateTaskRelatedRef{{ItemRef: coretypes.ItemRef{ExtID: "debtus", Collection: "sourceObligations", ItemID: "bill1"}, Role: "source"}}}
 }

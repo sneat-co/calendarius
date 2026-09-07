@@ -156,7 +156,7 @@ func sameSourceTaskTransaction(left, right dal.ReadwriteTransaction) bool {
 		return false
 	}
 	leftValue, rightValue := reflect.ValueOf(left), reflect.ValueOf(right)
-	if leftValue.Type() != rightValue.Type() || !leftValue.Type().Comparable() {
+	if leftValue.Type() != rightValue.Type() || !leftValue.Comparable() || !rightValue.Comparable() {
 		return false
 	}
 	return leftValue.Interface() == rightValue.Interface()
