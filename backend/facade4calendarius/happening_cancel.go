@@ -29,6 +29,9 @@ func CancelHappening(ctx facade.ContextWithUser, request dto4calendarius.CancelH
 			case "":
 				return fmt.Errorf("happening record has no type: %w", validation.NewErrRecordIsMissingRequiredField("type"))
 			case dbo4calendarius.HappeningTypeSingle:
+				if request.Date != "" {
+					return fmt.Errorf("%w: only recurring happenings support canceling a single occurrence by date; a single happening should be canceled without a date", facade.ErrBadRequest)
+				}
 				return cancelSingleHappening(ctx, params, request)
 			case dbo4calendarius.HappeningTypeRecurring:
 				return cancelRecurringHappeningInstance(ctx, tx, params, request)
@@ -135,7 +138,16 @@ func addCancellationToCalendarDayAdjustments(
 		if slot == nil {
 			return fmt.Errorf("%w: slot not found by SlotID=%v", facade.ErrBadRequest, request.SlotID)
 		}
+		// Occurrences() suppresses a cancelled occurrence by matching
+		// SlotAdjustment.Adjustment.Start.Date against the walked calendar
+		// date (dbo4calendarius/occurrences.go). Store a same-slot copy with
+		// the date swapped in (time and everything else unchanged) so a
+		// cancel-only adjustment (no move) still round-trips through the
+		// occurrence expander instead of silently having no effect on it.
+		adjustedSlot := *slot
+		adjustedSlot.Start.Date = request.Date
 		slotAdjustment = &dbo4calendarius.SlotAdjustment{
+			Adjustment:   &adjustedSlot,
 			Cancellation: &cancellation,
 		}
 		if happeningAdjustment == nil {

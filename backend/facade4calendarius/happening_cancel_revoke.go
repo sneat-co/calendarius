@@ -23,6 +23,9 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 
 	err = dal4calendarius.RunHappeningSpaceWorker(ctx, request.HappeningRequest,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) (err error) {
+			if request.Date != "" && params.Happening.Data.Type == dbo4calendarius.HappeningTypeSingle {
+				return fmt.Errorf("%w: only recurring happenings support revoking a single occurrence's cancellation by date; a single happening should be revoked without a date", facade.ErrBadRequest)
+			}
 
 			var calendarDay dbo4calendarius.CalendarDayEntry
 			{ // Load records that might need to be updated
