@@ -37,6 +37,9 @@ export const mockScheduleNavService = {
 
 export const mockHappeningService = {
   watchHappeningByID: vi.fn(() => of({})),
+  readFinancialAgreementOffer: vi.fn(() => of({})),
+  confirmFinancialAgreement: vi.fn(() => of({})),
+  revokeFinancialAgreement: vi.fn(() => of({})),
 };
 
 export const mockCalendariusSpaceService = {
