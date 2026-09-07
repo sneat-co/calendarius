@@ -54,6 +54,10 @@
             }}
           </ion-label>
         </ion-item>
+      } @else {
+        <ion-item color="warning" lines="none">
+          <ion-label>Your Space is not a party to this offer.</ion-label>
+        </ion-item>
       }
       @if ($actionMessage(); as message) {
         <ion-item color="success" lines="none">
@@ -61,7 +65,9 @@
         </ion-item>
       }
       <ion-item lines="none">
-        @if (offer.state === "offered" && !$weConfirmed()) {
+        @if (!$ourShare()) {
+          <!-- yourParty absent: no confirm/revoke action available -->
+        } @else if (offer.state === "offered" && !$weConfirmed()) {
           <ion-button [disabled]="$acting()" (click)="confirm()">
             @if ($acting()) {
               <ion-spinner name="lines-small" />

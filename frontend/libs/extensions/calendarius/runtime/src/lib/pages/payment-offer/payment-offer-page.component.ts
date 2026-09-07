@@ -25,6 +25,7 @@ import {
 import { Decimal64p2Pipe } from "@sneat/components";
 import {
   IFinancialAgreementOfferView,
+  IFinancialPartyRef,
   IFinancialPartyShare,
 } from "@sneat/extension-calendarius-contract";
 import {
@@ -36,6 +37,31 @@ import { ClassName } from "@sneat/ui";
 import { CalendarBasePage } from "../calendar-base-page";
 
 type LoadState = "loading" | "ready" | "error";
+
+/**
+ * `yourParty` is not yet published on `IFinancialAgreementOfferView` in
+ * `@sneat/extension-calendarius-contract` -- the backend already returns it
+ * (backend/facade4calendarius/financial_agreement_confirmation.go). Extend
+ * locally here rather than editing the published contract package; add
+ * `readonly yourParty?: IFinancialPartyRef` to the contract's
+ * `IFinancialAgreementOfferView` in a follow-up.
+ */
+interface IFinancialAgreementOfferViewWithParty
+  extends IFinancialAgreementOfferView {
+  readonly yourParty?: IFinancialPartyRef;
+}
+
+function partyRefsEqual(
+  a: IFinancialPartyRef | undefined,
+  b: IFinancialPartyRef | undefined,
+): boolean {
+  if (!a || !b) return false;
+  return (
+    a.kind === b.kind &&
+    a.spaceID === b.spaceID &&
+    (a.contactID || "") === (b.contactID || "")
+  );
+}
 
 @Component({
   imports: [
@@ -67,9 +93,9 @@ export class PaymentOfferPageComponent extends CalendarBasePage {
 
   protected readonly $loadState = signal<LoadState>("loading");
   protected readonly $errorMessage = signal<string | undefined>(undefined);
-  protected readonly $offer = signal<IFinancialAgreementOfferView | undefined>(
-    undefined,
-  );
+  protected readonly $offer = signal<
+    IFinancialAgreementOfferViewWithParty | undefined
+  >(undefined);
   protected readonly $weConfirmed = signal(false);
   protected readonly $acting = signal(false);
   protected readonly $actionMessage = signal<string | undefined>(undefined);
@@ -82,11 +108,10 @@ export class PaymentOfferPageComponent extends CalendarBasePage {
   protected readonly $ourShare = computed<IFinancialPartyShare | undefined>(
     () => {
       const offer = this.$offer();
-      const spaceID = this.$spaceID();
-      if (!offer || !spaceID) return undefined;
-      return [...offer.payers, ...offer.receivers].find(
-        (share) =>
-          share.party.kind === "space" && share.party.spaceID === spaceID,
+      const yourParty = offer?.yourParty;
+      if (!offer || !yourParty) return undefined;
+      return [...offer.payers, ...offer.receivers].find((share) =>
+        partyRefsEqual(share.party, yourParty),
       );
     },
   );
@@ -94,21 +119,13 @@ export class PaymentOfferPageComponent extends CalendarBasePage {
   protected readonly $ourSide = computed<"payer" | "receiver" | undefined>(
     () => {
       const offer = this.$offer();
-      const spaceID = this.$spaceID();
-      if (!offer || !spaceID) return undefined;
-      if (
-        offer.payers.some(
-          (share) =>
-            share.party.kind === "space" && share.party.spaceID === spaceID,
-        )
-      ) {
+      const yourParty = offer?.yourParty;
+      if (!offer || !yourParty) return undefined;
+      if (offer.payers.some((share) => partyRefsEqual(share.party, yourParty))) {
         return "payer";
       }
       if (
-        offer.receivers.some(
-          (share) =>
-            share.party.kind === "space" && share.party.spaceID === spaceID,
-        )
+        offer.receivers.some((share) => partyRefsEqual(share.party, yourParty))
       ) {
         return "receiver";
       }
@@ -158,7 +175,7 @@ export class PaymentOfferPageComponent extends CalendarBasePage {
       })
       .subscribe({
         next: (offer) => {
-          this.$offer.set(offer);
+          this.$offer.set(offer as IFinancialAgreementOfferViewWithParty);
           this.$loadState.set("ready");
           if (offer.state === "confirmed") {
             this.$weConfirmed.set(true);
@@ -199,7 +216,8 @@ export class PaymentOfferPageComponent extends CalendarBasePage {
   private act(revoke: boolean): void {
     const offer = this.$offer();
     const spaceID = this.$spaceID();
-    if (!offer || !spaceID || this.$acting()) {
+    const yourParty = offer?.yourParty;
+    if (!offer || !spaceID || !yourParty || this.$acting()) {
       return;
     }
     this.pendingOperationID ||= `agreement-${revoke ? "revoke" : "confirm"}-${crypto.randomUUID()}`;
@@ -213,7 +231,7 @@ export class PaymentOfferPageComponent extends CalendarBasePage {
       expectedRevision: offer.revision,
       termsRevision: offer.termsRevision,
       operationID,
-      party: { kind: "space" as const, spaceID },
+      party: yourParty,
     };
     const action$ = revoke
       ? this.happeningService.revokeFinancialAgreement(request)

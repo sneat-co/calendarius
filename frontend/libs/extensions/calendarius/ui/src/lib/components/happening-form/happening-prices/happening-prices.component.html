@@ -90,51 +90,34 @@
       </ion-segment>
     </ion-item>
     <ion-item>
-      <ion-segment
-        [value]="otherPartyKind()"
+      <ion-label>Other party</ion-label>
+      <ion-button
+        slot="end"
+        fill="outline"
         [disabled]="savingAgreement() || termsAreConfirmed()"
-        (ionChange)="setOtherPartyKind($event.detail.value)"
+        (click)="selectCounterparty()"
       >
-        <ion-segment-button value="contact"
-          ><ion-label>Contact</ion-label></ion-segment-button
+        @if (counterparty(); as selectedCounterparty) {
+          {{ (selectedCounterparty | contactTitle) || "Choose contact" }}
+        } @else {
+          Choose contact
+        }
+      </ion-button>
+    </ion-item>
+    <ion-item>
+      <ion-segment
+        [value]="agreementMode()"
+        [disabled]="savingAgreement() || termsAreConfirmed()"
+        (ionChange)="setAgreementMode($event.detail.value)"
+      >
+        <ion-segment-button value="recorded_external"
+          ><ion-label>Record agreed option</ion-label></ion-segment-button
         >
-        <ion-segment-button value="space"
-          ><ion-label>Another Space</ion-label></ion-segment-button
+        <ion-segment-button value="offered"
+          ><ion-label>Offer for confirmation</ion-label></ion-segment-button
         >
       </ion-segment>
     </ion-item>
-    @if (otherPartyKind() === "contact") {
-      <ion-item>
-        <ion-label>Other party</ion-label>
-        <ion-button
-          slot="end"
-          fill="outline"
-          [disabled]="savingAgreement() || termsAreConfirmed()"
-          (click)="selectCounterparty()"
-        >
-          @if (counterparty(); as selectedCounterparty) {
-            {{ (selectedCounterparty | contactTitle) || "Choose contact" }}
-          } @else {
-            Choose contact
-          }
-        </ion-button>
-      </ion-item>
-    } @else {
-      <ion-item>
-        <ion-input
-          label="Their Space ID"
-          labelPlacement="stacked"
-          [value]="counterpartSpaceID()"
-          [disabled]="savingAgreement() || termsAreConfirmed()"
-          (ionInput)="setCounterpartSpaceID($event.detail.value)"
-        />
-      </ion-item>
-      <ion-item>
-        <ion-label color="medium"
-          ><i>Ask the other party for their Space ID.</i></ion-label
-        >
-      </ion-item>
-    }
     <ion-item>
       <ion-input
         label="Quantity"
@@ -179,49 +162,66 @@
           @if (savingAgreement()) {
             <ion-spinner name="lines-small" />
           } @else {
-            {{ otherPartyKind() === "space" ? "Offer terms" : "Save option" }}
+            {{ agreementMode() === "offered" ? "Offer terms" : "Save option" }}
           }
         </ion-button>
       </ion-item>
     }
-    @if (otherPartyKind() === "space" && loadedAgreement()) {
-      <ion-item color="light" class="sneat-no-end-padding-margin">
-        <ion-label>{{ agreementStateLabel() }}</ion-label>
-      </ion-item>
-      <ion-item lines="none">
-        <ion-buttons>
-          @if (!termsAreConfirmed() && !ourUnrevokedConfirmation()) {
-            <ion-button
-              fill="outline"
-              [disabled]="confirmingOwnSide()"
-              (click)="confirmOwnSide()"
-            >
-              @if (confirmingOwnSide()) {
-                <ion-spinner name="lines-small" />
-              } @else {
-                Confirm our side
-              }
-            </ion-button>
-          }
-          <ion-button fill="outline" (click)="copyOfferLink()">
-            {{ linkCopied() ? "Link copied" : "Copy offer link" }}
+    @if (agreementMode() === "offered" && loadedAgreement()) {
+      @if (!counterpartHasUser()) {
+        <ion-item lines="none">
+          <ion-label color="medium">
+            Invite
+            {{ (counterparty() | contactTitle) || "the contact" }}
+            to Sneat.app so they can confirm.
+          </ion-label>
+          <ion-button
+            slot="end"
+            fill="outline"
+            [routerLink]="inviteContactUrl()"
+          >
+            Invite
           </ion-button>
-          @if (ourUnrevokedConfirmation()) {
-            <ion-button
-              color="medium"
-              fill="outline"
-              [disabled]="withdrawing()"
-              (click)="withdraw()"
-            >
-              @if (withdrawing()) {
-                <ion-spinner name="lines-small" />
-              } @else {
-                Withdraw
-              }
+        </ion-item>
+      } @else {
+        <ion-item color="light" class="sneat-no-end-padding-margin">
+          <ion-label>{{ agreementStateLabel() }}</ion-label>
+        </ion-item>
+        <ion-item lines="none">
+          <ion-buttons>
+            @if (!termsAreConfirmed() && !ourUnrevokedConfirmation()) {
+              <ion-button
+                fill="outline"
+                [disabled]="confirmingOwnSide()"
+                (click)="confirmOwnSide()"
+              >
+                @if (confirmingOwnSide()) {
+                  <ion-spinner name="lines-small" />
+                } @else {
+                  Confirm our side
+                }
+              </ion-button>
+            }
+            <ion-button fill="outline" (click)="copyOfferLink()">
+              {{ linkCopied() ? "Link copied" : "Copy offer link" }}
             </ion-button>
-          }
-        </ion-buttons>
-      </ion-item>
+            @if (ourUnrevokedConfirmation()) {
+              <ion-button
+                color="medium"
+                fill="outline"
+                [disabled]="withdrawing()"
+                (click)="withdraw()"
+              >
+                @if (withdrawing()) {
+                  <ion-spinner name="lines-small" />
+                } @else {
+                  Withdraw
+                }
+              </ion-button>
+            }
+          </ion-buttons>
+        </ion-item>
+      }
     }
     @if (savedAgreement()) {
       <ion-item color="success"

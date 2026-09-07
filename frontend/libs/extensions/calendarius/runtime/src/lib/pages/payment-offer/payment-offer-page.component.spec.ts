@@ -35,9 +35,15 @@ const offeredOffer = {
     term: { unit: "month", length: 1 },
   },
   effectiveFromISO: "2026-09-01",
+  yourParty: { kind: "space", spaceID: "space-1" },
 };
 
 const confirmedOffer = { ...offeredOffer, state: "confirmed" };
+
+const offeredOfferWithoutYourParty = {
+  ...offeredOffer,
+  yourParty: undefined,
+};
 
 function queryParamMapProvider(params: Record<string, string>) {
   const get = (key: string) => params[key] ?? null;
@@ -127,6 +133,16 @@ describe("PaymentOfferPageComponent", () => {
     // is unaffected and is the reliable check here.
     const html = fixture.nativeElement.innerHTML as string;
     expect(html).toContain("Your Space is not a party to this offer.");
+  });
+
+  it("shows a not-a-party message when the offer has no yourParty for us", async () => {
+    mockHappeningService.readFinancialAgreementOffer.mockReturnValue(
+      of(offeredOfferWithoutYourParty),
+    );
+    const fixture = await createFixture();
+    const html = fixture.nativeElement.innerHTML as string;
+    expect(html).toContain("Your Space is not a party to this offer.");
+    expect(html).not.toContain(">Confirm<");
   });
 
   it("shows a not-available message on 404", async () => {

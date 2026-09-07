@@ -16,11 +16,10 @@ type TestComponent = {
   effectiveFromISO: { set(value: string): void };
   reportingSide: { set(value: "payer" | "receiver"): void };
   quantity: { (): number; set(value: number): void };
-  otherPartyKind: {
-    (): "contact" | "space";
-    set(value: "contact" | "space"): void;
+  agreementMode: {
+    (): "recorded_external" | "offered";
+    set(value: "recorded_external" | "offered"): void;
   };
-  counterpartSpaceID: { (): string; set(value: string): void };
   savingAgreement(): boolean;
   canSaveAgreement(): boolean;
   saveAgreement(): void;
@@ -34,6 +33,8 @@ type TestComponent = {
   confirmingOwnSide(): boolean;
   withdrawing(): boolean;
   linkCopied(): boolean;
+  counterpartHasUser(): boolean;
+  inviteContactUrl(): string | undefined;
 };
 
 describe("HappeningPricesComponent", () => {
@@ -455,52 +456,59 @@ describe("HappeningPricesComponent", () => {
     expect(editable().counterparty()?.id).toBe("vendor-new");
   });
 
-  describe("offering to another Space", () => {
-    function completeSpaceDraft(side: "payer" | "receiver" = "payer"): void {
+  describe("offering to a contact for confirmation", () => {
+    function completeOfferDraft(side: "payer" | "receiver" = "payer"): void {
       const view = editable();
       view.selectedPriceID.set("price-monthly");
-      view.otherPartyKind.set("space");
-      view.counterpartSpaceID.set("space-2");
+      view.counterparty.set({
+        id: "vendor-1",
+        space: { id: "space-1" },
+        brief: { title: "Basketball School", userID: "user-vendor-1" },
+      });
+      view.agreementMode.set("offered");
       view.reportingSide.set(side);
       view.quantity.set(1);
       view.effectiveFromISO.set("2026-09-15");
     }
 
-    it("saves an offered agreement with two Space parties, mirroring the reporting side", () => {
-      completeSpaceDraft("payer");
+    it("saves an offered agreement against our own Space with the contact as the other party", () => {
+      completeOfferDraft("receiver");
 
       editable().saveAgreement();
 
       expect(saveFinancialAgreement).toHaveBeenCalledWith(
         expect.objectContaining({
           ownerSpaceID: "space-1",
-          reportingSpaceID: "space-2",
+          reportingSpaceID: "space-1",
           state: "offered",
           reportingSpaceSide: "receiver",
-          payers: [{ party: { kind: "space", spaceID: "space-1" }, shares: 1 }],
-          receivers: [
-            { party: { kind: "space", spaceID: "space-2" }, shares: 1 },
+          payers: [
+            {
+              party: {
+                kind: "contact",
+                spaceID: "space-1",
+                contactID: "vendor-1",
+              },
+              shares: 1,
+            },
           ],
+          receivers: [
+            { party: { kind: "space", spaceID: "space-1" }, shares: 1 },
+          ],
+          contactAttributions: [],
+          assetAttributions: [],
         }),
       );
     });
 
-    it("does not allow saving without a distinct counterpart Space ID", () => {
-      completeSpaceDraft();
-      editable().counterpartSpaceID.set("space-1");
-      expect(editable().canSaveAgreement()).toBe(false);
-      editable().counterpartSpaceID.set("");
-      expect(editable().canSaveAgreement()).toBe(false);
-    });
-
-    it("confirms our own side of a loaded Space agreement", async () => {
+    it("confirms our own side of a loaded offered agreement with a contact", async () => {
       fixture.destroy();
       listFinancialAgreements.mockReturnValue(
         of({
           agreements: [
             {
               ownerSpaceID: "space-1",
-              reportingSpaceID: "space-2",
+              reportingSpaceID: "space-1",
               agreementID: "agreement-existing",
               enrollmentID: "enrollment-1",
               happeningID: "happening-1",
@@ -511,13 +519,17 @@ describe("HappeningPricesComponent", () => {
               reportingAmountMinor: 8000,
               payers: [
                 {
-                  party: { kind: "space", spaceID: "space-1" },
+                  party: {
+                    kind: "contact",
+                    spaceID: "space-1",
+                    contactID: "vendor-1",
+                  },
                   amountMinor: 8000,
                 },
               ],
               receivers: [
                 {
-                  party: { kind: "space", spaceID: "space-2" },
+                  party: { kind: "space", spaceID: "space-1" },
                   amountMinor: 8000,
                 },
               ],
@@ -543,20 +555,24 @@ describe("HappeningPricesComponent", () => {
         of({
           agreement: {
             ownerSpaceID: "space-1",
-            reportingSpaceID: "space-2",
+            reportingSpaceID: "space-1",
             agreementID: "agreement-existing",
             revision: 4,
             termsRevision: 1,
             state: "offered",
             payers: [
               {
-                party: { kind: "space", spaceID: "space-1" },
+                party: {
+                  kind: "contact",
+                  spaceID: "space-1",
+                  contactID: "vendor-1",
+                },
                 amountMinor: 8000,
               },
             ],
             receivers: [
               {
-                party: { kind: "space", spaceID: "space-2" },
+                party: { kind: "space", spaceID: "space-1" },
                 amountMinor: 8000,
               },
             ],
@@ -572,7 +588,10 @@ describe("HappeningPricesComponent", () => {
       fixture.componentRef.setInput("space", space);
       await fixture.whenStable();
 
-      expect(editable().otherPartyKind()).toBe("space");
+      expect(editable().agreementMode()).toBe("offered");
+      expect(editable().agreementStateLabel()).toContain(
+        "awaiting confirmation",
+      );
       editable().confirmOwnSide();
 
       expect(confirmFinancialAgreement).toHaveBeenCalledWith(
@@ -587,14 +606,32 @@ describe("HappeningPricesComponent", () => {
       );
     });
 
-    it("blocks editing terms once the agreement is confirmed", async () => {
+    it("blocks editing terms once the agreement is confirmed and allows withdrawing", async () => {
       fixture.destroy();
+      const confirmations = [
+        {
+          party: { kind: "space", spaceID: "space-1" },
+          termsRevision: 1,
+          actorUserID: "u1",
+          confirmedAt: "2026-09-06T10:00:00Z",
+        },
+        {
+          party: {
+            kind: "contact",
+            spaceID: "space-1",
+            contactID: "vendor-1",
+          },
+          termsRevision: 1,
+          actorUserID: "user-vendor-1",
+          confirmedAt: "2026-09-06T10:05:00Z",
+        },
+      ];
       listFinancialAgreements.mockReturnValue(
         of({
           agreements: [
             {
               ownerSpaceID: "space-1",
-              reportingSpaceID: "space-2",
+              reportingSpaceID: "space-1",
               agreementID: "agreement-existing",
               enrollmentID: "enrollment-1",
               happeningID: "happening-1",
@@ -605,13 +642,17 @@ describe("HappeningPricesComponent", () => {
               reportingAmountMinor: 8000,
               payers: [
                 {
-                  party: { kind: "space", spaceID: "space-1" },
+                  party: {
+                    kind: "contact",
+                    spaceID: "space-1",
+                    contactID: "vendor-1",
+                  },
                   amountMinor: 8000,
                 },
               ],
               receivers: [
                 {
-                  party: { kind: "space", spaceID: "space-2" },
+                  party: { kind: "space", spaceID: "space-1" },
                   amountMinor: 8000,
                 },
               ],
@@ -626,20 +667,7 @@ describe("HappeningPricesComponent", () => {
                 term: { unit: "month", length: 1 },
               },
               effectiveFromISO: "2026-09-01",
-              confirmations: [
-                {
-                  party: { kind: "space", spaceID: "space-1" },
-                  termsRevision: 1,
-                  actorUserID: "u1",
-                  confirmedAt: "2026-09-06T10:00:00Z",
-                },
-                {
-                  party: { kind: "space", spaceID: "space-2" },
-                  termsRevision: 1,
-                  actorUserID: "u2",
-                  confirmedAt: "2026-09-06T10:05:00Z",
-                },
-              ],
+              confirmations,
             },
           ],
           hasMore: false,
@@ -650,37 +678,28 @@ describe("HappeningPricesComponent", () => {
         of({
           agreement: {
             ownerSpaceID: "space-1",
-            reportingSpaceID: "space-2",
+            reportingSpaceID: "space-1",
             agreementID: "agreement-existing",
             revision: 5,
             termsRevision: 1,
             state: "confirmed",
             payers: [
               {
-                party: { kind: "space", spaceID: "space-1" },
+                party: {
+                  kind: "contact",
+                  spaceID: "space-1",
+                  contactID: "vendor-1",
+                },
                 amountMinor: 8000,
               },
             ],
             receivers: [
               {
-                party: { kind: "space", spaceID: "space-2" },
+                party: { kind: "space", spaceID: "space-1" },
                 amountMinor: 8000,
               },
             ],
-            confirmations: [
-              {
-                party: { kind: "space", spaceID: "space-1" },
-                termsRevision: 1,
-                actorUserID: "u1",
-                confirmedAt: "2026-09-06T10:00:00Z",
-              },
-              {
-                party: { kind: "space", spaceID: "space-2" },
-                termsRevision: 1,
-                actorUserID: "u2",
-                confirmedAt: "2026-09-06T10:05:00Z",
-              },
-            ],
+            confirmations,
           },
           revisions: [],
           historyComplete: true,
@@ -694,7 +713,7 @@ describe("HappeningPricesComponent", () => {
 
       expect(editable().termsAreConfirmed()).toBe(true);
       expect(editable().canSaveAgreement()).toBe(false);
-      expect(editable().agreementStateLabel()).toBe("Confirmed · 2/2 parties");
+      expect(editable().agreementStateLabel()).toBe("Confirmed");
       expect(editable().ourUnrevokedConfirmation()).toBeTruthy();
 
       editable().withdraw();
@@ -704,6 +723,70 @@ describe("HappeningPricesComponent", () => {
           party: { kind: "space", spaceID: "space-1" },
         }),
       );
+    });
+
+    it("shows an invite prompt instead of offer actions when the contact has no linked user", async () => {
+      fixture.destroy();
+      listFinancialAgreements.mockReturnValue(
+        of({
+          agreements: [
+            {
+              ownerSpaceID: "space-1",
+              reportingSpaceID: "space-1",
+              agreementID: "agreement-existing",
+              enrollmentID: "enrollment-1",
+              happeningID: "happening-1",
+              revision: 1,
+              termsRevision: 0,
+              state: "offered",
+              reportingSpaceSide: "receiver",
+              payers: [
+                {
+                  party: {
+                    kind: "contact",
+                    spaceID: "space-1",
+                    contactID: "vendor-1",
+                  },
+                  amountMinor: 4000,
+                },
+              ],
+              receivers: [
+                {
+                  party: { kind: "space", spaceID: "space-1" },
+                  amountMinor: 4000,
+                },
+              ],
+              contactAttributions: [],
+              assetAttributions: [],
+              acceptedPrice: {
+                priceID: "price-monthly",
+                priceRevision: 3,
+                amountMinor: 4000,
+                currency: "EUR",
+                quantity: 1,
+                term: { unit: "month", length: 1 },
+              },
+              effectiveFromISO: "2026-09-01",
+              confirmations: [],
+            },
+          ],
+          hasMore: false,
+          snapshotConsistent: true,
+        }),
+      );
+      const service = TestBed.inject(CONTACTUS_SPACE_SERVICE) as unknown as {
+        watchContactBriefs: ReturnType<typeof vi.fn>;
+      };
+      service.watchContactBriefs.mockReturnValue(
+        of([{ id: "vendor-1", brief: { title: "Basketball School" } }]),
+      );
+      fixture = TestBed.createComponent(HappeningPricesComponent);
+      component = fixture.componentInstance;
+      fixture.componentRef.setInput("happening", happening);
+      fixture.componentRef.setInput("space", space);
+      await fixture.whenStable();
+
+      expect(editable().counterpartHasUser()).toBe(false);
     });
   });
 });

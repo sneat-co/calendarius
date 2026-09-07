@@ -6,9 +6,11 @@ import {
   effect,
   Output,
   signal,
+  computed,
   inject,
   input,
 } from "@angular/core";
+import { RouterLink } from "@angular/router";
 import {
   IonButton,
   IonButtons,
@@ -50,13 +52,16 @@ import { HappeningService } from "../../../services/happening.service";
 import { HappeningPriceModalComponent } from "../happening-price-form/happening-price-modal.component";
 
 /**
- * The counterpart's Space type is unknown to the owner at offer time --
- * Space discovery/sharing is out of scope for this bounded MVP, so the
- * counterpart's Space ID is exchanged out of band and the offer link always
- * targets the 'family' Space-page route. If the counterpart Space is not a
- * family Space this link 404s at the router; that is an accepted MVP gap.
+ * How the payment option being drafted/loaded is meant to be handled:
+ * - "recorded_external": the option already agreed with the contact out of
+ *   band; recorded for our own bookkeeping only (unchanged legacy
+ *   behaviour).
+ * - "offered": an in-app offer sent to the contact for confirmation. Per the
+ *   founder decision, cross-Space linking is done via the contact record
+ *   (invitus), never by typing a Space ID -- there is no more "Another
+ *   Space" party kind.
  */
-const OFFER_LINK_SPACE_TYPE = "family";
+type AgreementMode = "recorded_external" | "offered";
 
 @Component({
   selector: "sneat-happening-pricing",
@@ -79,6 +84,7 @@ const OFFER_LINK_SPACE_TYPE = "family";
     IonSegmentButton,
     CurrencyPipe,
     ContactTitlePipe,
+    RouterLink,
   ],
 })
 export class HappeningPricesComponent {
@@ -184,11 +190,10 @@ export class HappeningPricesComponent {
   protected readonly reportingSide = signal<"payer" | "receiver">("payer");
   protected readonly quantity = signal(1);
   protected readonly effectiveFromISO = signal(localDateISO(new Date()));
-  protected readonly otherPartyKind = signal<"contact" | "space">("contact");
+  protected readonly agreementMode = signal<AgreementMode>("recorded_external");
   protected readonly counterparty = signal<
     IContactWithBriefAndSpace | undefined
   >(undefined);
-  protected readonly counterpartSpaceID = signal("");
   protected readonly savingAgreement = signal(false);
   protected readonly savedAgreement = signal<
     { agreementID: string; revision: number } | undefined
@@ -284,8 +289,7 @@ export class HappeningPricesComponent {
   private clearLoadedAgreement(): void {
     this.selectedPriceID.set("");
     this.counterparty.set(undefined);
-    this.counterpartSpaceID.set("");
-    this.otherPartyKind.set("contact");
+    this.agreementMode.set("recorded_external");
     this.savedAgreement.set(undefined);
     this.loadedAgreement.set(undefined);
     this.agreementHistory.set([]);
@@ -326,25 +330,11 @@ export class HappeningPricesComponent {
       agreementID: agreement.agreementID,
       revision: agreement.revision,
     });
-    const ownSpaceID = this.happening()?.space?.id;
-    const allParties = [...agreement.payers, ...agreement.receivers].map(
-      (item) => item.party,
+    this.agreementMode.set(
+      agreement.state === "recorded_external"
+        ? "recorded_external"
+        : "offered",
     );
-    const counterpartSpace = allParties.find(
-      (party) => party.kind === "space" && party.spaceID !== ownSpaceID,
-    );
-    if (counterpartSpace) {
-      this.otherPartyKind.set("space");
-      this.counterpartSpaceID.set(counterpartSpace.spaceID);
-      this.counterparty.set(undefined);
-      // A Space offer stores the COUNTERPART's side as the reporting side;
-      // our own segment is its mirror.
-      this.reportingSide.set(
-        agreement.reportingSpaceSide === "payer" ? "receiver" : "payer",
-      );
-      return;
-    }
-    this.otherPartyKind.set("contact");
     const others =
       agreement.reportingSpaceSide === "payer"
         ? agreement.receivers
@@ -390,16 +380,23 @@ export class HappeningPricesComponent {
     }
   }
 
-  protected setOtherPartyKind(kind: string | number | undefined): void {
-    if (kind !== "contact" && kind !== "space") return;
-    this.otherPartyKind.set(kind);
+  protected setAgreementMode(mode: string | number | undefined): void {
+    if (mode !== "recorded_external" && mode !== "offered") return;
+    this.agreementMode.set(mode);
     this.pendingIDs = undefined;
   }
 
-  protected setCounterpartSpaceID(value: string | null | undefined): void {
-    this.counterpartSpaceID.set((value || "").trim());
-    this.pendingIDs = undefined;
-  }
+  /** Whether the chosen contact can confirm in-app: they must already be
+   * linked to a Sneat.app user (set by Invitus when they claim an invite). */
+  protected readonly counterpartHasUser = computed<boolean>(
+    () => !!this.counterparty()?.brief?.userID,
+  );
+
+  protected readonly inviteContactUrl = computed<string | undefined>(() => {
+    const contactID = this.counterparty()?.id;
+    if (!contactID) return undefined;
+    return spacePageUrl(this.space(), `contact/${contactID}`);
+  });
 
   /** Confirmed terms are frozen: withdraw the confirmation to reopen them. */
   protected readonly termsAreConfirmed = () =>
@@ -419,19 +416,14 @@ export class HappeningPricesComponent {
 
   protected readonly agreementStateLabel = (): string | undefined => {
     const agreement = this.loadedAgreement();
-    if (!agreement || this.otherPartyKind() !== "space") return undefined;
-    const total = agreement.payers.length + agreement.receivers.length;
+    if (!agreement || this.agreementMode() !== "offered") return undefined;
     if (agreement.state === "confirmed") {
-      return `Confirmed · ${total}/${total} parties`;
+      return "Confirmed";
     }
     if (agreement.state === "offered") {
-      const ownSpaceID = this.happening()?.space?.id;
-      const counterpartSpace = [...agreement.payers, ...agreement.receivers]
-        .map((item) => item.party)
-        .find(
-          (party) => party.kind === "space" && party.spaceID !== ownSpaceID,
-        );
-      return `Offered · awaiting ${counterpartSpace?.spaceID || "the other Space"}`;
+      const contact = this.counterparty();
+      const title = contact?.brief?.title;
+      return `Offered to ${title || "the contact"} · awaiting confirmation`;
     }
     return undefined;
   };
@@ -506,26 +498,15 @@ export class HappeningPricesComponent {
       });
   }
 
+  /**
+   * Space-agnostic: the counterpart's Space is discovered from their signed-in
+   * user via the top-level `payment-offer` app route (item 3), never typed in
+   * here -- see the founder decision against manual Space IDs.
+   */
   protected copyOfferLink(): void {
     const agreement = this.loadedAgreement();
     if (!agreement) return;
-    const counterpartSpace = [...agreement.payers, ...agreement.receivers]
-      .map((item) => item.party)
-      .find(
-        (party) =>
-          party.kind === "space" &&
-          party.spaceID !== this.happening()?.space?.id,
-      );
-    if (!counterpartSpace) return;
-    const path = spacePageUrl(
-      {
-        id: counterpartSpace.spaceID,
-        type: OFFER_LINK_SPACE_TYPE,
-      } as ISpaceContext,
-      "payment-offer",
-    );
-    if (!path) return;
-    const url = `${location.origin}${path}?owner=${agreement.ownerSpaceID}&agreement=${agreement.agreementID}`;
+    const url = `${location.origin}/payment-offer?owner=${agreement.ownerSpaceID}&agreement=${agreement.agreementID}`;
     navigator.clipboard
       .writeText(url)
       .then(() => {
@@ -578,10 +559,7 @@ export class HappeningPricesComponent {
   protected canSaveAgreement(): boolean {
     const happening = this.happening();
     const spaceID = happening?.space?.id;
-    const otherPartyChosen =
-      this.otherPartyKind() === "space"
-        ? !!this.counterpartSpaceID() && this.counterpartSpaceID() !== spaceID
-        : !!this.counterparty()?.id;
+    const otherPartyChosen = !!this.counterparty()?.id;
     return !!(
       happening?.id &&
       spaceID &&
@@ -601,16 +579,8 @@ export class HappeningPricesComponent {
     const spaceID = happening?.space?.id;
     const happeningID = happening?.id;
     const happeningDbo = happening?.dbo;
-    const isSpaceOffer = this.otherPartyKind() === "space";
     const counterpartyID = this.counterparty()?.id;
-    const counterpartSpaceID = this.counterpartSpaceID();
-    if (
-      !this.canSaveAgreement() ||
-      !happeningID ||
-      !spaceID ||
-      !happeningDbo ||
-      (isSpaceOffer ? !counterpartSpaceID : !counterpartyID)
-    ) {
+    if (!this.canSaveAgreement() || !happeningID || !spaceID || !happeningDbo || !counterpartyID) {
       return;
     }
     const side = this.reportingSide();
@@ -625,23 +595,16 @@ export class HappeningPricesComponent {
     };
     const ids = this.pendingIDs;
     this.savingAgreement.set(true);
-    // A Space offer is authored from the owner's side but the reporting
-    // grant it creates is issued to the COUNTERPART Space -- that is who
-    // needs read access to accept it -- and its side is the mirror of "Our
-    // Space pays/receives": if our Space pays, the counterpart receives.
-    const reportingSpaceID = isSpaceOffer ? counterpartSpaceID : spaceID;
-    const reportingSpaceSide = isSpaceOffer
-      ? side === "payer"
-        ? "receiver"
-        : "payer"
-      : side;
-    const otherParty = isSpaceOffer
-      ? { kind: "space" as const, spaceID: counterpartSpaceID }
-      : {
-          kind: "contact" as const,
-          spaceID,
-          contactID: counterpartyID as string,
-        };
+    // The counterpart is always our own Space's contact -- cross-Space
+    // linking happens via Invitus when the contact claims an invite and
+    // gains a userID, never by typing a Space ID (founder decision).
+    const reportingSpaceID = spaceID;
+    const reportingSpaceSide = side;
+    const otherParty = {
+      kind: "contact" as const,
+      spaceID,
+      contactID: counterpartyID,
+    };
     this.happeningService
       .resolveFinancialEnrollment({
         ownerSpaceID: spaceID,
@@ -662,7 +625,7 @@ export class HappeningPricesComponent {
             quantity,
             operationID: ids.operationID,
             expectedRevision: existingAgreement?.revision || 0,
-            state: isSpaceOffer ? "offered" : "recorded_external",
+            state: this.agreementMode(),
             reportingSpaceSide,
             payers: [
               {
