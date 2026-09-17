@@ -102,8 +102,13 @@ jobs:
     with:
       working-directory: frontend
       targets: "lint build"
+      # The Nx test cache was disabled in aef488b ("test: isolate Angular
+      # Vitest files", 2026-08-15) alongside the real fix in
+      # frontend/vite.config.base.ts, and never restored. Cold runs cost this
+      # repository ~538 test wall-clock minutes per fortnight — the second
+      # largest CI test cost in the fleet after sneat-dev/wb.
       coverage-command: >-
-        NX_SKIP_NX_CACHE=true pnpm exec nx run-many -t test
+        pnpm exec nx run-many -t test
         --projects=ext-calendarius-runtime,ext-calendarius-ui
       coverage-path: coverage
       # The measured aggregate line baseline is 26.95%; preserve a positive,
