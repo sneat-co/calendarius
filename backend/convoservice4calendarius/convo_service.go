@@ -167,9 +167,6 @@ func (s Service) ListEvents(ctx context.Context, spaceID string) ([]convo4calend
 	}
 	events := make([]convo4calendarius.Event, 0, len(singles))
 	for _, entry := range singles {
-		if entry.Data == nil {
-			continue
-		}
 		id, _ := entry.Key.ID.(string)
 		events = append(events, convo4calendarius.Event{
 			ID:            id,
@@ -184,9 +181,6 @@ func (s Service) ListEvents(ctx context.Context, spaceID string) ([]convo4calend
 		return nil, err
 	}
 	for id, brief := range recurring {
-		if brief == nil {
-			continue
-		}
 		events = append(events, convo4calendarius.Event{
 			ID:            id,
 			Title:         brief.Title,

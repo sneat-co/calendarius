@@ -14,4 +14,11 @@ func TestModule(t *testing.T) {
 		HandlersCount: 26,
 		DelayersCount: 1,
 	})
+
+	if item := happeningDboFactory.NewItemDbo(); item == nil {
+		t.Fatal("expected non-nil item dbo")
+	}
+	if mod := happeningDboFactory.NewSpaceModuleDbo(); mod == nil {
+		t.Fatal("expected non-nil space module dbo")
+	}
 }

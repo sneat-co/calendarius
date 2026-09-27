@@ -70,6 +70,22 @@ func TestCalendarDayDbo_Validate(t *testing.T) {
 			},
 			wantErr: false,
 		},
+		{
+			name: "invalid_adjustment",
+			dbo: CalendarDayDbo{
+				HappeningIDs: []string{"h1"},
+				HappeningAdjustments: map[string]*HappeningAdjustment{
+					"h1": {
+						Slots: map[string]*SlotAdjustment{
+							"s1": {
+								Cancellation: &Cancellation{},
+							},
+						},
+					},
+				},
+			},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

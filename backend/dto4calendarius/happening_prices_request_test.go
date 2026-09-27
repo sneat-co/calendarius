@@ -43,6 +43,13 @@ func TestHappeningPricesRequest_Validate(t *testing.T) {
 				Prices: []*dbo4calendarius.HappeningPrice{{ID: "p1", Term: dbo4calendarius.Term{}}},
 			},
 		}, true},
+		{"reason_too_long", HappeningPricesRequest{
+			HappeningRequest: validHappeningRequest(),
+			WithHappeningPrices: dbo4calendarius.WithHappeningPrices{
+				Prices: []*dbo4calendarius.HappeningPrice{validHappeningPrice()},
+			},
+			Reason: string(make([]byte, 501)),
+		}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,6 +91,11 @@ func TestDeleteHappeningPricesRequest_Validate(t *testing.T) {
 		{"empty_string_id", DeleteHappeningPricesRequest{
 			HappeningRequest: validHappeningRequest(),
 			PriceIDs:         []string{""},
+		}, true},
+		{"reason_too_long", DeleteHappeningPricesRequest{
+			HappeningRequest: validHappeningRequest(),
+			PriceIDs:         []string{"p1"},
+			Reason:           string(make([]byte, 501)),
 		}, true},
 	}
 	for _, tt := range tests {

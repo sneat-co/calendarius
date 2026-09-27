@@ -176,12 +176,9 @@ func (v HappeningSlotTiming) Validate() error {
 			return validation.NewErrBadRecordFieldValue("weekdays", "can be specified only for weekly recurring happenings")
 		}
 	default:
-		if !IsKnownRepeatPeriod(v.Repeats) {
-			return validation.NewErrBadRecordFieldValue("slot.repeats",
-				fmt.Sprintf("got '%s', expcted one of: %s",
-					v.Repeats, strings.Join(KnownRepeatPeriods, ", ")))
-		}
-		return validation.NewErrBadRecordFieldValue("repeats", "unknown value: "+v.Repeats)
+		return validation.NewErrBadRecordFieldValue("slot.repeats",
+			fmt.Sprintf("got '%s', expcted one of: %s",
+				v.Repeats, strings.Join(KnownRepeatPeriods, ", ")))
 	}
 	if v.Repeats == RepeatPeriodOnce {
 		if v.Start.Date == "" {

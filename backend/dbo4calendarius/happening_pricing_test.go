@@ -1,7 +1,9 @@
 package dbo4calendarius
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/crediterra/money"
 	"github.com/stretchr/testify/assert"
@@ -166,3 +168,72 @@ func TestWithHappeningPrices_Validate(t *testing.T) {
 		})
 	}
 }
+
+func TestCloneHappeningPrices(t *testing.T) {
+	assert.Nil(t, CloneHappeningPrices(nil))
+
+	prices := []*HappeningPrice{
+		nil,
+		{ID: "p1", Term: Term{Unit: TermUnitHour, Length: 1}, Amount: validAmount()},
+	}
+	cloned := CloneHappeningPrices(prices)
+	assert.Equal(t, len(prices), len(cloned))
+	assert.Nil(t, cloned[0])
+	assert.Equal(t, "p1", cloned[1].ID)
+	// Mutating cloned shouldn't mutate original
+	cloned[1].ID = "p2"
+	assert.Equal(t, "p1", prices[1].ID)
+}
+
+func TestHappeningPriceRevisionDbo_Validate(t *testing.T) {
+	var nilRev *HappeningPriceRevisionDbo
+	assert.Error(t, nilRev.Validate())
+
+	valid := &HappeningPriceRevisionDbo{
+		Revision: 1,
+		Actor:    "user1",
+		At:       time.Now().UTC(),
+		Reason:   "initial pricing",
+		Before:   nil,
+		After: []*HappeningPrice{
+			{ID: "p1", Term: Term{Unit: TermUnitHour, Length: 1}, Amount: validAmount()},
+		},
+	}
+	assert.NoError(t, valid.Validate())
+
+	// Revision < 1
+	bad := *valid
+	bad.Revision = 0
+	assert.Error(t, bad.Validate())
+
+	// Revision > MaxPriceRevisions
+	bad = *valid
+	bad.Revision = MaxPriceRevisions + 1
+	assert.Error(t, bad.Validate())
+
+	// Actor == ""
+	bad = *valid
+	bad.Actor = ""
+	assert.Error(t, bad.Validate())
+
+	// At.IsZero()
+	bad = *valid
+	bad.At = time.Time{}
+	assert.Error(t, bad.Validate())
+
+	// Reason too long (> 500)
+	bad = *valid
+	bad.Reason = strings.Repeat("a", 501)
+	assert.Error(t, bad.Validate())
+
+	// Before invalid
+	bad = *valid
+	bad.Before = []*HappeningPrice{{ID: "p1", Term: Term{Unit: "", Length: 1}, Amount: validAmount()}}
+	assert.Error(t, bad.Validate())
+
+	// After invalid
+	bad = *valid
+	bad.After = []*HappeningPrice{{ID: "p1", Term: Term{Unit: "", Length: 1}, Amount: validAmount()}}
+	assert.Error(t, bad.Validate())
+}
+

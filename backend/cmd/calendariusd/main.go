@@ -13,6 +13,11 @@ import (
 	"github.com/sneat-co/calendarius/backend/internal/health"
 )
 
+var (
+	listenAndServe = http.ListenAndServe
+	logFatalf      = log.Fatalf
+)
+
 func main() {
 	addr := os.Getenv("CALENDARIUS_ADDR")
 	if addr == "" {
@@ -23,7 +28,7 @@ func main() {
 	mux.Handle("GET /health", health.Handler())
 
 	log.Printf("calendariusd listening on %s", addr)
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		log.Fatalf("calendariusd failed: %v", err)
+	if err := listenAndServe(addr, mux); err != nil {
+		logFatalf("calendariusd failed: %v", err)
 	}
 }

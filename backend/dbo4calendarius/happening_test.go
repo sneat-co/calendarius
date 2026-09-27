@@ -88,3 +88,17 @@ func TestAC_AvailabilityAndBookingKindsRegistered(t *testing.T) {
 		assert.NoError(t, h.Validate(), "kind %q should be valid", kind)
 	}
 }
+
+func TestNewHappeningPriceRevisionRecord(t *testing.T) {
+	t.Run("nil_data", func(t *testing.T) {
+		r := NewHappeningPriceRevisionRecord("space1", "h1", 1, nil)
+		assert.NotNil(t, r)
+		assert.NotNil(t, r.Data())
+	})
+	t.Run("non_nil_data", func(t *testing.T) {
+		data := &HappeningPriceRevisionDbo{Reason: "initial"}
+		r := NewHappeningPriceRevisionRecord("space1", "h1", 2, data)
+		assert.NotNil(t, r)
+		assert.Same(t, data, r.Data())
+	})
+}

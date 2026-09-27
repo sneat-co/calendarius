@@ -43,7 +43,7 @@ var eventHappeningRecurringRepeats = map[RepeatPeriod]bool{
 // All other Happening kinds continue through HappeningSlot.Validate and retain
 // their existing required schedule behavior.
 func (v *HappeningBase) validateEventHappeningBase() error {
-	spec, recurrence, err := eventHappeningSpecAndRecurrence(v, "")
+	spec, _, err := eventHappeningSpecAndRecurrence(v, "")
 	if err != nil {
 		return err
 	}
@@ -52,16 +52,7 @@ func (v *HappeningBase) validateEventHappeningBase() error {
 	}
 	switch v.Type {
 	case HappeningTypeSingle:
-		if recurrence != nil {
-			return fmt.Errorf("single Event Happening must not have recurrence")
-		}
 	case HappeningTypeRecurring:
-		if recurrence == nil {
-			return fmt.Errorf("recurring Event Happening requires canonical recurrence")
-		}
-		if err = recurrence.Validate(); err != nil {
-			return err
-		}
 		if spec.Date != "" || spec.Time != "" || spec.UTCOffset != "" ||
 			spec.EndDate != "" || spec.EndTime != "" || spec.EndUTCOffset != "" ||
 			spec.DurationMinutes != 0 {

@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/assert"
 )
@@ -132,6 +134,103 @@ func TestHappeningBase_Validate(t *testing.T) {
 			name: "valid_price",
 			modify: func(v *HappeningBase) {
 				v.Prices = []*HappeningPrice{{ID: "p1", Term: Term{Unit: TermUnitHour, Length: 1}, Amount: validAmount()}}
+			},
+			wantErr: false,
+		},
+		{
+			name: "title_whitespace",
+			modify: func(v *HappeningBase) {
+				v.Title = " Hello "
+			},
+			wantErr: true,
+		},
+		{
+			name: "event_invalid_slots",
+			modify: func(v *HappeningBase) {
+				v.Kind = HappeningKindEvent
+				v.Slots = map[string]*HappeningSlot{"bad_slot_id": {HappeningSlotTiming: validSlotTiming()}}
+			},
+			wantErr: true,
+		},
+		{
+			name: "valid_source_linked_date_task",
+			modify: func(v *HappeningBase) {
+				v.Type = HappeningTypeSingle
+				v.Kind = HappeningKindTask
+				v.SourceLinkedDateTask = &SourceLinkedDateTaskDbo{
+					Revision: 1,
+					Source:   calendariusmodels.SourceLinkedDateTaskRef{Namespace: "n", OwnerSpaceID: "s", RecordID: "r", LineID: "l"},
+					Related:  []calendariusmodels.SourceLinkedDateTaskRelatedRef{{ItemRef: coretypes.ItemRef{ExtID: "e", Collection: "c", ItemID: "i"}, Role: "source"}},
+				}
+				v.Slots = map[string]*HappeningSlot{
+					SourceLinkedDateTaskSlotID: {
+						HappeningSlotTiming: HappeningSlotTiming{
+							Timing:  Timing{Start: DateTime{Date: "2026-06-01"}},
+							Repeats: RepeatPeriodOnce,
+						},
+					},
+				}
+			},
+			wantErr: false,
+		},
+		{
+			name: "invalid_source_linked_date_task",
+			modify: func(v *HappeningBase) {
+				v.Type = HappeningTypeSingle
+				v.Kind = HappeningKindTask
+				v.SourceLinkedDateTask = &SourceLinkedDateTaskDbo{Revision: 0}
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid_prices_nil",
+			modify: func(v *HappeningBase) {
+				v.Prices = []*HappeningPrice{nil}
+			},
+			wantErr: true,
+		},
+		{
+			name: "responsibility_on_single_happening",
+			modify: func(v *HappeningBase) {
+				v.Responsibility = &calendariusmodels.ScheduledResponsibilitySpec{}
+			},
+			wantErr: true,
+		},
+		{
+			name: "responsibility_invalid_spec",
+			modify: func(v *HappeningBase) {
+				v.Type = HappeningTypeRecurring
+				v.Kind = HappeningKindTask
+				v.Slots = map[string]*HappeningSlot{"s1": {HappeningSlotTiming: HappeningSlotTiming{
+					Timing:   Timing{Start: DateTime{Date: "2020-01-01", Time: "10:00"}, End: DateTime{Time: "11:00"}},
+					Repeats:  RepeatPeriodWeekly,
+					Weekdays: []WeekdayCode{Monday2},
+				}}}
+				v.Responsibility = &calendariusmodels.ScheduledResponsibilitySpec{}
+			},
+			wantErr: true,
+		},
+		{
+			name: "responsibility_valid_spec",
+			modify: func(v *HappeningBase) {
+				v.Type = HappeningTypeRecurring
+				v.Kind = HappeningKindTask
+				v.Slots = map[string]*HappeningSlot{"s1": {HappeningSlotTiming: HappeningSlotTiming{
+					Timing:   Timing{Start: DateTime{Date: "2020-01-01", Time: "10:00"}, End: DateTime{Time: "11:00"}},
+					Repeats:  RepeatPeriodWeekly,
+					Weekdays: []WeekdayCode{Monday2},
+				}}}
+				v.Responsibility = &calendariusmodels.ScheduledResponsibilitySpec{
+					Title:     "Resp",
+					TimeZone:  "UTC",
+					FirstDate: "2026-01-05",
+					Weekday:   "mo",
+					StartTime: "10:00",
+					Assignment: calendariusmodels.ResponsibilityAssignmentPolicy{
+						Mode:             calendariusmodels.ResponsibilityAssignmentFixed,
+						RosterContactIDs: []string{"c1"},
+					},
+				}
 			},
 			wantErr: false,
 		},

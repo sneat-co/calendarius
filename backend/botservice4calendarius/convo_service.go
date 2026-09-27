@@ -121,9 +121,6 @@ func (Service) ListEvents(ctx context.Context, spaceID string) ([]convo4calendar
 	}
 	events := make([]convo4calendarius.Event, 0, len(singles))
 	for _, entry := range singles {
-		if entry.Data == nil {
-			continue
-		}
 		event := convo4calendarius.Event{ID: entry.ID, Title: entry.Data.Title, HappeningType: dbo4calendarius.HappeningTypeSingle}
 		for _, slot := range entry.Data.Slots {
 			event.When = strings.TrimSpace(slot.Start.Date + " " + slot.Start.Time)
@@ -136,9 +133,6 @@ func (Service) ListEvents(ctx context.Context, spaceID string) ([]convo4calendar
 		return nil, err
 	}
 	for id, brief := range recurring {
-		if brief == nil {
-			continue
-		}
 		event := convo4calendarius.Event{ID: id, Title: brief.Title, HappeningType: dbo4calendarius.HappeningTypeRecurring}
 		for _, slot := range brief.Slots {
 			event.When = strings.TrimSpace(string(slot.Repeats) + " " + slot.Start.Time)

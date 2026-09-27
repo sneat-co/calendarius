@@ -171,4 +171,26 @@ func TestSlotPaymentTerms_Validate(t *testing.T) {
 			t.Error("expected error for invalid prepay mode")
 		}
 	})
+
+	t.Run("rejected_invalid_per_asset", func(t *testing.T) {
+		terms := SlotPaymentTerms{
+			PerAsset: money.Amount{Currency: "invalid-currency", Value: decimal.Decimal64p2(2000)},
+			Prepay:   SlotPrepayOptional,
+		}
+		err := terms.Validate()
+		if err == nil {
+			t.Error("expected error for invalid perAsset amount")
+		}
+	})
+
+	t.Run("rejected_invalid_per_person", func(t *testing.T) {
+		terms := SlotPaymentTerms{
+			PerPerson: money.Amount{Currency: "invalid-currency", Value: decimal.Decimal64p2(1000)},
+			Prepay:    SlotPrepayOptional,
+		}
+		err := terms.Validate()
+		if err == nil {
+			t.Error("expected error for invalid perPerson amount")
+		}
+	})
 }

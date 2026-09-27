@@ -4,6 +4,9 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/stretchr/testify/assert"
 )
 
 // TestEveryHappeningParticipantRoleConstIsWellKnown enforces the pairing between
@@ -60,4 +63,62 @@ func TestIsKnownHappeningParticipantRole(t *testing.T) {
 			t.Errorf("IsKnownHappeningParticipantRole(%q) = true, want false", role)
 		}
 	}
+}
+
+func TestValidateHappeningParticipantRolesInRelated(t *testing.T) {
+	t.Run("nil_or_empty_related", func(t *testing.T) {
+		assert.NoError(t, ValidateHappeningParticipantRolesInRelated(nil))
+		assert.NoError(t, ValidateHappeningParticipantRolesInRelated(dbo4linkage.RelatedModules{}))
+	})
+
+	t.Run("nil_item_ignored", func(t *testing.T) {
+		rel := dbo4linkage.RelatedModules{
+			ParticipantRolesModuleID: {
+				ParticipantRolesCollectionID: {
+					"c1": nil,
+				},
+			},
+		}
+		assert.NoError(t, ValidateHappeningParticipantRolesInRelated(rel))
+	})
+
+	t.Run("valid_role_of_item", func(t *testing.T) {
+		rel := dbo4linkage.RelatedModules{
+			ParticipantRolesModuleID: {
+				ParticipantRolesCollectionID: {
+					"c1": &dbo4linkage.RelatedItem{
+						RolesOfItem: dbo4linkage.RelationshipRoles{HappeningParticipantRoleParticipant: nil},
+					},
+				},
+			},
+		}
+		assert.NoError(t, ValidateHappeningParticipantRolesInRelated(rel))
+	})
+
+	t.Run("unknown_role_of_item", func(t *testing.T) {
+		rel := dbo4linkage.RelatedModules{
+			ParticipantRolesModuleID: {
+				ParticipantRolesCollectionID: {
+					"c1": &dbo4linkage.RelatedItem{
+						RolesOfItem: dbo4linkage.RelationshipRoles{"unknown": nil},
+					},
+				},
+			},
+		}
+		assert.Error(t, ValidateHappeningParticipantRolesInRelated(rel))
+	})
+
+	t.Run("unsupported_roles_to_item", func(t *testing.T) {
+		rel := dbo4linkage.RelatedModules{
+			ParticipantRolesModuleID: {
+				ParticipantRolesCollectionID: {
+					"c1": &dbo4linkage.RelatedItem{
+						RolesOfItem: dbo4linkage.RelationshipRoles{HappeningParticipantRoleTeacher: nil},
+						RolesToItem: dbo4linkage.RelationshipRoles{"something": nil},
+					},
+				},
+			},
+		}
+		assert.Error(t, ValidateHappeningParticipantRolesInRelated(rel))
+	})
 }

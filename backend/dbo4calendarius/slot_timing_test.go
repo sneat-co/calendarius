@@ -126,8 +126,18 @@ func TestHappeningSlotTiming_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "once_missing_start_date",
+			v:       HappeningSlotTiming{Timing: Timing{Start: DateTime{Time: "10:00"}, End: DateTime{Time: "11:00"}}, Repeats: RepeatPeriodOnce},
+			wantErr: true,
+		},
+		{
+			name:    "once_missing_start_time",
+			v:       HappeningSlotTiming{Timing: Timing{Start: DateTime{Date: "2020-01-01"}, End: DateTime{Time: "11:00"}}, Repeats: RepeatPeriodOnce},
+			wantErr: true,
+		},
+		{
 			name:    "once_missing_end_time",
-			v:       HappeningSlotTiming{Timing: Timing{Start: DateTime{Date: "2020-01-01", Time: "10:00"}}, Repeats: RepeatPeriodOnce},
+			v:       HappeningSlotTiming{Timing: Timing{Start: DateTime{Date: "2020-01-01", Time: "10:00"}, End: DateTime{Date: "2020-01-01"}}, Repeats: RepeatPeriodOnce},
 			wantErr: true,
 		},
 		{

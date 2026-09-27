@@ -3,6 +3,7 @@ package dbo4calendarius
 import (
 	"testing"
 
+	"github.com/crediterra/money"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -92,6 +93,17 @@ func TestHappeningSlot_Validate(t *testing.T) {
 		{
 			name:    "invalid_timing",
 			slot:    &HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{Repeats: ""}},
+			wantErr: true,
+		},
+		{
+			name: "invalid_pricing",
+			slot: func() *HappeningSlot {
+				s := &HappeningSlot{HappeningSlotTiming: validSlotTiming()}
+				s.Pricing = &SlotPaymentTerms{
+					PerAsset: money.Amount{Currency: "invalid", Value: 100},
+				}
+				return s
+			}(),
 			wantErr: true,
 		},
 	}

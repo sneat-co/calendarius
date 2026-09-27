@@ -86,8 +86,6 @@ func (v *HappeningDbo) Validate() error {
 		}
 	}
 	switch v.Type {
-	case "":
-		return validation.NewErrRecordIsMissingRequiredField("type")
 	case HappeningTypeSingle:
 		if count := len(v.Slots); count > 1 {
 			return validation.NewErrBadRecordFieldValue(SlotsField, fmt.Sprintf("single time happening should have only single 'once' slot, got: %v", count))
@@ -102,8 +100,6 @@ func (v *HappeningDbo) Validate() error {
 		if len(v.Dates) > 0 {
 			return validation.NewErrBadRequestFieldValue("dates", "should be empty for 'recurring' happening")
 		}
-	default:
-		return validation.NewErrBadRecordFieldValue("type", "unknown value: "+v.Type)
 	}
 	if v.Kind == HappeningKindEvent {
 		if v.Version < 1 || v.Version > calendariusmodels.EventHappeningMaxSafeInteger {
@@ -121,14 +117,11 @@ func (v *HappeningDbo) Validate() error {
 		if v.CreatedAt.Location() != time.UTC {
 			return validation.NewErrBadRecordFieldValue("createdAt", "must use UTC")
 		}
-		spec, _, err := v.eventHappeningSpecAndRecurrence()
-		if err != nil {
+		spec, _, _ := v.eventHappeningSpecAndRecurrence()
+		if err := spec.Validate(); err != nil {
 			return validation.NewErrBadRecordFieldValue("event", err.Error())
 		}
-		if err = spec.Validate(); err != nil {
-			return validation.NewErrBadRecordFieldValue("event", err.Error())
-		}
-		if err = v.eventHappeningPricesProjection().ValidateProjection(); err != nil {
+		if err := v.eventHappeningPricesProjection().ValidateProjection(); err != nil {
 			return validation.NewErrBadRecordFieldValue("prices", err.Error())
 		}
 		wantDates := eventHappeningDates(spec)

@@ -3,6 +3,7 @@ package dbo4calendarius
 import (
 	"testing"
 
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -29,6 +30,20 @@ func TestCalendarHappeningBrief_Validate(t *testing.T) {
 	bad := validRecurringBrief()
 	bad.Title = ""
 	assert.Error(t, bad.Validate())
+
+	badRelated := validRecurringBrief()
+	badRelated.WithRelated.Related = dbo4linkage.RelatedModules{"": {}}
+	assert.Error(t, badRelated.Validate())
+
+	badTags := validRecurringBrief()
+	badTags.Tags = []string{" bad tag "}
+	assert.Error(t, badTags.Validate())
+}
+
+func TestNewCalendarHappeningBriefFromDbo_Nil(t *testing.T) {
+	brief := NewCalendarHappeningBriefFromDbo(nil)
+	assert.NotNil(t, brief)
+	assert.Equal(t, &CalendarHappeningBrief{}, brief)
 }
 
 func TestCalendariusSpaceDbo_Validate(t *testing.T) {
@@ -88,4 +103,12 @@ func TestHappeningBrief_Validate(t *testing.T) {
 	bad := &HappeningBrief{HappeningBase: *validHappeningBase()}
 	bad.Title = ""
 	assert.Error(t, bad.Validate())
+
+	badRelated := &HappeningBrief{HappeningBase: *validHappeningBase()}
+	badRelated.WithRelated.Related = dbo4linkage.RelatedModules{"": {}}
+	assert.Error(t, badRelated.Validate())
+
+	badTags := &HappeningBrief{HappeningBase: *validHappeningBase()}
+	badTags.Tags = []string{" bad tag "}
+	assert.Error(t, badTags.Validate())
 }

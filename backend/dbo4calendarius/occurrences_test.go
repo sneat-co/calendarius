@@ -280,3 +280,63 @@ func TestOccurrences_DST_Dublin_SpringForward_Gap(t *testing.T) {
 	}
 	t.Logf("spring-forward slot 01:30 resolved to local %02d:%02d (UTC %v)", h, min, occ.Start.UTC())
 }
+
+func TestOccurrences_UncoveredBranches(t *testing.T) {
+	// 1. parseHHMM error
+	_, _, err := parseHHMM("invalid")
+	if err == nil {
+		t.Fatal("expected parseHHMM error")
+	}
+
+	// 2. slotStart with empty Start.Time and invalid Start.Time
+	emptyStartSlot := &HappeningSlot{}
+	if s := slotStart(emptyStartSlot, 2026, 1, 1, time.UTC); !s.IsZero() {
+		t.Fatalf("expected zero time for empty start time, got %v", s)
+	}
+	badStartSlot := &HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{Timing: Timing{Start: DateTime{Time: "bad"}}}}
+	if s := slotStart(badStartSlot, 2026, 1, 1, time.UTC); !s.IsZero() {
+		t.Fatalf("expected zero time for bad start time, got %v", s)
+	}
+
+	// 3. slotEnd with empty End.Time and invalid End.Time
+	emptyEndSlot := &HappeningSlot{}
+	if s := slotEnd(emptyEndSlot, 2026, 1, 1, time.UTC); !s.IsZero() {
+		t.Fatalf("expected zero time for empty end time, got %v", s)
+	}
+	badEndSlot := &HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{Timing: Timing{End: DateTime{Time: "bad"}}}}
+	if s := slotEnd(badEndSlot, 2026, 1, 1, time.UTC); !s.IsZero() {
+		t.Fatalf("expected zero time for bad end time, got %v", s)
+	}
+
+	// 4. loc == nil (defaults to UTC)
+	from := time.Date(2026, 7, 20, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 7, 21, 0, 0, 0, 0, time.UTC)
+	slots := map[string]*HappeningSlot{
+		"mo":          weeklySlot("18:00", "19:00", Monday2),
+		"nil":         nil,
+		"no-weekdays": {HappeningSlotTiming: HappeningSlotTiming{Repeats: RepeatPeriodWeekly}},
+	}
+	got := Occurrences(slots, nil, from, to, nil)
+	if len(got) != 1 || got[0].SlotID != "mo" {
+		t.Fatalf("expected 1 occurrence with loc == nil, got %v", got)
+	}
+
+	// 5. slot.Start.Date anchor: cursor.Before(anchor)
+	anchorSlot := weeklySlot("18:00", "19:00", Monday2)
+	anchorSlot.Start.Date = "2026-07-27" // a week later than from
+	from2 := time.Date(2026, 7, 20, 0, 0, 0, 0, time.UTC)
+	to2 := time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC)
+	got2 := Occurrences(map[string]*HappeningSlot{"anchored": anchorSlot}, nil, from2, to2, time.UTC)
+	if len(got2) != 1 || got2[0].Start.Day() != 27 {
+		t.Fatalf("expected 1 occurrence anchored at 2026-07-27, got %v", got2)
+	}
+
+	// 6. Sorting with identical start times: orders by SlotID
+	s1 := weeklySlot("18:00", "19:00", Monday2)
+	s2 := weeklySlot("18:00", "19:00", Monday2)
+	got3 := Occurrences(map[string]*HappeningSlot{"b": s2, "a": s1}, nil, from, to, time.UTC)
+	if len(got3) != 2 || got3[0].SlotID != "a" || got3[1].SlotID != "b" {
+		t.Fatalf("expected slot order [a, b], got %v", got3)
+	}
+}
+
