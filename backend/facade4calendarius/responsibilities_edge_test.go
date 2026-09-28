@@ -43,20 +43,6 @@ func (tx respEdgeMockTx) Insert(ctx context.Context, record dalrecord.Record, op
 	return tx.ReadwriteTransaction.Insert(ctx, record, opts...)
 }
 
-type respEdgeMockROTx struct {
-	dal.ReadTransaction
-	failGet func(key *dalrecord.Key) error
-}
-
-func (tx respEdgeMockROTx) Get(ctx context.Context, record dalrecord.Record) error {
-	if tx.failGet != nil {
-		if err := tx.failGet(record.Key()); err != nil {
-			return err
-		}
-	}
-	return tx.ReadTransaction.Get(ctx, record)
-}
-
 type respEdgeMockDB struct {
 	dal.DB
 	txWrapper   func(tx dal.ReadwriteTransaction) dal.ReadwriteTransaction

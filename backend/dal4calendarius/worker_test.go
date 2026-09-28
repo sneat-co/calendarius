@@ -8,7 +8,6 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
-	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
@@ -38,7 +37,7 @@ func seedTestSpace(t *testing.T, db dal.DB, spaceID coretypes.SpaceID, userID st
 	space.Data.IncreaseVersion(now, userID)
 	require.NoError(t, space.Data.Validate())
 
-	module := dalrecord.NewRecordWithData(
+	module := record.NewRecordWithData(
 		dbo4spaceus.NewSpaceModuleKey(spaceID, const4calendarius.ExtensionID),
 		new(dbo4calendarius.CalendariusSpaceDbo),
 	)

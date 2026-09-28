@@ -32,7 +32,7 @@ func TestCalendarHappeningBrief_Validate(t *testing.T) {
 	assert.Error(t, bad.Validate())
 
 	badRelated := validRecurringBrief()
-	badRelated.WithRelated.Related = dbo4linkage.RelatedModules{"": {}}
+	badRelated.Related = dbo4linkage.RelatedModules{"": {}}
 	assert.Error(t, badRelated.Validate())
 
 	badTags := validRecurringBrief()
@@ -105,7 +105,7 @@ func TestHappeningBrief_Validate(t *testing.T) {
 	assert.Error(t, bad.Validate())
 
 	badRelated := &HappeningBrief{HappeningBase: *validHappeningBase()}
-	badRelated.WithRelated.Related = dbo4linkage.RelatedModules{"": {}}
+	badRelated.Related = dbo4linkage.RelatedModules{"": {}}
 	assert.Error(t, badRelated.Validate())
 
 	badTags := &HappeningBrief{HappeningBase: *validHappeningBase()}
