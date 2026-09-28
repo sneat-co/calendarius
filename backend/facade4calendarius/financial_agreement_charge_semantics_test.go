@@ -13,18 +13,26 @@ func TestFinancialAgreementChargeDirection(t *testing.T) {
 	contact := dbo4calendarius.FinancialPartyRefDbo{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: "space1", ContactID: "vendor"}
 	tests := []struct {
 		name              string
+		confirmations     []dbo4calendarius.FinancialConfirmationDbo
 		payers, receivers []dbo4calendarius.FinancialPartyShareDbo
 		want              string
 		wantErr           error
 	}{
-		{"expense", []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 4000}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: contact, AmountMinor: 4000}}, financialChargeDirectionExpense, nil},
-		{"income", []dbo4calendarius.FinancialPartyShareDbo{{Party: contact, AmountMinor: 4000}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 4000}}, financialChargeDirectionIncome, nil},
-		{"pure transfer", []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 4000}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 4000}}, financialChargeDirectionTransfer, nil},
-		{"mixed", []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 2000}, {Party: contact, AmountMinor: 2000}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 1000}, {Party: contact, AmountMinor: 3000}}, "", errAmbiguousFinancialAgreementSides},
+		{"expense", nil, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 4000}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: contact, AmountMinor: 4000}}, financialChargeDirectionExpense, nil},
+		{"income", nil, []dbo4calendarius.FinancialPartyShareDbo{{Party: contact, AmountMinor: 4000}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 4000}}, financialChargeDirectionIncome, nil},
+		{"pure transfer", nil, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 4000}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 4000}}, financialChargeDirectionTransfer, nil},
+		{"mixed", nil, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 2000}, {Party: contact, AmountMinor: 2000}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 1000}, {Party: contact, AmountMinor: 3000}}, "", errAmbiguousFinancialAgreementSides},
+		{"contact confirmed as reporting space", []dbo4calendarius.FinancialConfirmationDbo{{Party: contact, ReportingSpaceID: "space1"}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: contact, AmountMinor: 4000}}, []dbo4calendarius.FinancialPartyShareDbo{{Party: space, AmountMinor: 4000}}, financialChargeDirectionTransfer, nil},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := financialAgreementChargeDirection(dbo4calendarius.FinancialAgreementSnapshotDbo{OwnerSpaceID: "owner", ReportingSpaceID: "space1", Payers: test.payers, Receivers: test.receivers})
+			got, err := financialAgreementChargeDirection(dbo4calendarius.FinancialAgreementSnapshotDbo{
+				OwnerSpaceID:     "owner",
+				ReportingSpaceID: "space1",
+				Confirmations:    test.confirmations,
+				Payers:           test.payers,
+				Receivers:        test.receivers,
+			})
 			if got != test.want || !errors.Is(err, test.wantErr) {
 				t.Fatalf("got=(%q,%v)", got, err)
 			}

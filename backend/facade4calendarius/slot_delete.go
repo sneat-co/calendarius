@@ -39,17 +39,10 @@ func deleteSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransaction, params
 		if err = tx.Get(ctx, params.SpaceModuleEntry.Record); err != nil {
 			return
 		}
-		if err = removeSlotFromRecurringHappening(ctx, params, request); err != nil {
-			return fmt.Errorf("failed to delete slot from recurrign happening: %w", err)
-		}
+		removeSlotFromRecurringHappening(ctx, params, request)
 	default:
 		return validation.NewErrBadRecordFieldValue("type", "happening has unknown type: "+params.Happening.Data.Type)
 	}
-	//if request.SlotID == "" && len(params.Happening.Data.Slots) == 0 {
-	//	if err = tx.Delete(ctx, params.Happening.Key); err != nil {
-	//		return fmt.Errorf("faield to delete happening record: %w", err)
-	//	}
-	//}
 	return nil
 }
 
@@ -57,14 +50,11 @@ func removeSlotFromRecurringHappening(
 	ctx context.Context,
 	params *dal4calendarius.HappeningWorkerParams,
 	request dto4calendarius.DeleteHappeningSlotRequest,
-) (err error) {
+) {
 	removeSlotFromHappeningDbo(ctx, params, request)
 	if params.SpaceModuleEntry.Record.Exists() {
-		if err = removeSlotFromHappeningBriefInSpaceRecord(params, request); err != nil {
-			return fmt.Errorf("failed to remove slot from happening brief in team record: %w", err)
-		}
+		removeSlotFromHappeningBriefInSpaceRecord(params, request)
 	}
-	return nil
 }
 
 func removeSlotFromHappeningDbo(
@@ -102,10 +92,10 @@ func removeSlotFromHappeningDbo(
 func removeSlotFromHappeningBriefInSpaceRecord(
 	params *dal4calendarius.HappeningWorkerParams,
 	request dto4calendarius.DeleteHappeningSlotRequest,
-) error {
+) {
 	brief := params.SpaceModuleEntry.Data.GetRecurringHappeningBrief(params.Happening.ID)
 	if brief == nil {
-		return nil
+		return
 	}
 	if request.Weekday == "" {
 		if brief.Slots[request.SlotID] != nil {
@@ -132,16 +122,22 @@ func removeSlotFromHappeningBriefInSpaceRecord(
 	} else {
 		slot := brief.GetSlot(request.SlotID)
 		if slot == nil {
-			return nil
+			return
 		}
-		if changed := removeWeekday(slot, request.Weekday); !changed {
-			return nil
+		if changed := removeWeekday(slot, request.Weekday); changed {
+			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldPath(
+				[]string{dbo4calendarius.RecurringHappeningsField, params.Happening.ID, dbo4calendarius.SlotsField, request.SlotID, "weekdays"},
+				slot.Weekdays,
+			))
+			params.SpaceModuleEntry.Record.MarkAsChanged()
 		}
 	}
-	return nil
 }
 
 func removeWeekday(slot *dbo4calendarius.HappeningSlot, weekday dbo4calendarius.WeekdayCode) (changed bool) {
+	if slot == nil {
+		return false
+	}
 	weekdays := make([]dbo4calendarius.WeekdayCode, 0, len(slot.Weekdays))
 	for _, wd := range slot.Weekdays {
 		if wd != weekday {

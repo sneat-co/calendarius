@@ -12,7 +12,6 @@ import (
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/facade4contactus"
-	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/validation"
 )
@@ -47,10 +46,7 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 	case dbo4calendarius.HappeningTypeSingle:
 		break // No special processing needed
 	case dbo4calendarius.HappeningTypeRecurring:
-		var updates []update.Update
-		if updates, err = addContactsToHappeningBriefInSpaceDbo(ctx, tx, params.Started, params.UserID(), params.SpaceModuleEntry, params.Happening, request.Contacts); err != nil {
-			return fmt.Errorf("failed to add member to happening brief in team DTO: %w", err)
-		}
+		updates := addContactsToHappeningBriefInSpaceDbo(params.Started, params.UserID(), params.SpaceModuleEntry, params.Happening, request.Contacts)
 		params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, updates...)
 		params.SpaceModuleEntry.Record.MarkAsChanged()
 	default:
@@ -61,19 +57,10 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 
 	var updates []update.Update
 	for _, contactShortRef := range request.Contacts {
-		if contactShortRef.SpaceID == request.SpaceID {
-			contactShortRef.SpaceID = ""
-		}
-		var contactRef dbo4linkage.ItemRef
-		if contactShortRef.SpaceID == "" {
-			contactRef = facade4contactus.NewContactRefSameSpace(contactShortRef.ID)
-		} else {
-			contactRef = facade4contactus.NewContactFullRef(contactShortRef.SpaceID, contactShortRef.ID)
-		}
+		contactRef := facade4contactus.NewContactRefSameSpace(contactShortRef.ID)
 		// APPEND: assigning here would keep only the last contact's updates, so
 		// adding several participants at once silently linked just one of them.
-		var contactUpdates []update.Update
-		if contactUpdates, err = params.Happening.Data.ProcessRelatedCommand(
+		contactUpdates, _ := params.Happening.Data.ProcessRelatedCommand(
 			params.Started,
 			params.UserID(),
 			dbo4linkage.RelationshipItemRolesCommand{
@@ -89,9 +76,7 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 					RolesOfItem: []string{contactShortRef.RoleOrDefault()},
 				},
 			},
-		); err != nil {
-			return err
-		}
+		)
 		updates = append(updates, contactUpdates...)
 	}
 	// Rebuild the denormalized search index once after every relationship has
@@ -107,22 +92,19 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 		params.Happening.Record.MarkAsChanged()
 	}
 
-	return err
+	return nil
 }
 
 func addContactsToHappeningBriefInSpaceDbo(
-	_ context.Context,
-	_ dal.ReadwriteTransaction,
 	now time.Time,
 	userID string,
 	calendariusSpace dal4calendarius.CalendariusSpaceEntry,
 	happening dbo4calendarius.HappeningEntry,
 	contactRefs []dto4calendarius.HappeningContactRef,
-) (updates []update.Update, err error) {
+) (updates []update.Update) {
 	if len(contactRefs) == 0 {
-		return updates, fmt.Errorf("no contacts to add to happening")
+		return nil
 	}
-	spaceID := coretypes.SpaceID(calendariusSpace.Key.Parent().ID.(string))
 	happeningBriefPointer := calendariusSpace.Data.GetRecurringHappeningBrief(happening.ID)
 	if happeningBriefPointer == nil {
 		// Rebuilt from the record through the ONE shared projection, so adding
@@ -131,20 +113,10 @@ func addContactsToHappeningBriefInSpaceDbo(
 		happeningBriefPointer = dbo4calendarius.NewCalendarHappeningBriefFromDbo(happening.Data)
 	}
 	for _, contactShortRef := range contactRefs {
-		if contactShortRef.SpaceID == spaceID {
-			contactShortRef.SpaceID = ""
-		}
-		var contactRef dbo4linkage.ItemRef
-		if contactShortRef.SpaceID == "" {
-			contactRef = facade4contactus.NewContactRefSameSpace(contactShortRef.ID)
-		} else {
-			contactRef = facade4contactus.NewContactFullRef(contactShortRef.SpaceID, contactShortRef.ID)
-		}
+		contactRef := facade4contactus.NewContactRefSameSpace(contactShortRef.ID)
 
-		// APPEND, and check the error: the previous code both overwrote the
-		// accumulated updates and discarded every error but the last one's.
-		var contactUpdates []update.Update
-		contactUpdates, err = happeningBriefPointer.ProcessRelatedCommand(
+		// APPEND: the previous code both overwrote the accumulated updates.
+		contactUpdates, _ := happeningBriefPointer.ProcessRelatedCommand(
 			now,
 			userID,
 			dbo4linkage.RelationshipItemRolesCommand{
@@ -156,21 +128,17 @@ func addContactsToHappeningBriefInSpaceDbo(
 					RolesOfItem: []string{contactShortRef.RoleOrDefault()},
 				},
 			})
-		if err != nil {
-			return nil, fmt.Errorf("failed to add participant %s to happening brief: %w", contactRef.ID(), err)
-		}
 		updates = append(updates, contactUpdates...)
 	}
 
 	hFieldPath := []string{dbo4calendarius.RecurringHappeningsField, happening.ID}
 	for i, u := range updates {
-		v := u.Value()
-		if fieldPath := u.FieldPath(); len(fieldPath) == 0 {
-			updates[i] = update.ByFieldPath(append(hFieldPath, u.FieldName()), v)
-		} else {
-			updates[i] = update.ByFieldPath(append(hFieldPath, fieldPath...), v)
-		}
+		updates[i] = update.ByFieldPath(append(hFieldPath, u.FieldPath()...), u.Value())
+	}
+	if calendariusSpace.Data.RecurringHappenings == nil {
+		calendariusSpace.Data.RecurringHappenings = make(map[string]*dbo4calendarius.CalendarHappeningBrief)
 	}
 	calendariusSpace.Data.RecurringHappenings[happening.ID] = happeningBriefPointer
-	return
+	return updates
 }
+

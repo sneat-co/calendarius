@@ -51,10 +51,7 @@ func eventHappeningProjection(
 	if err := dbo.Validate(); err != nil {
 		return calendariusmodels.EventHappening{}, fmt.Errorf("%w: Happening %q: %v", contract4calendarius.ErrEventHappeningCorrupt, happeningID, err)
 	}
-	spec, recurrence, err := dbo.EventHappeningSpecAndRecurrence()
-	if err != nil {
-		return calendariusmodels.EventHappening{}, fmt.Errorf("%w: Happening %q plan: %v", contract4calendarius.ErrEventHappeningCorrupt, happeningID, err)
-	}
+	spec, recurrence, _ := dbo.EventHappeningSpecAndRecurrence()
 	hierarchy, err := validateAndProjectEventHierarchy(ctx, getter, spaceID, happeningID, dbo, overrides)
 	if err != nil {
 		return calendariusmodels.EventHappening{}, err

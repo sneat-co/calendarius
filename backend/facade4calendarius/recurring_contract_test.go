@@ -3,6 +3,7 @@ package facade4calendarius
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -11,8 +12,30 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/strongo/strongoapp/with"
 )
+
+type failingQueryDB struct {
+	dal.DB
+	err error
+}
+
+func (f failingQueryDB) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
+	return nil, f.err
+}
+
+type failingGetDB struct {
+	dal.DB
+	err error
+}
+
+func (f failingGetDB) Get(ctx context.Context, record dalrecord.Record) error {
+	return f.err
+}
 
 func TestRecurringFacadeProjectsUpdatesAndExpands(t *testing.T) {
 	ctx := context.Background()
@@ -88,4 +111,256 @@ func mustLocation(t *testing.T, name string) *time.Location {
 		t.Fatal(err)
 	}
 	return location
+}
+
+func TestLegacyRawMessage(t *testing.T) {
+	// int values
+	raw, ok := legacyRawMessage([]any{int('{'), int('}')})
+	assert.True(t, ok)
+	assert.Equal(t, json.RawMessage("{}"), raw)
+
+	// int64 values
+	raw, ok = legacyRawMessage([]any{int64('{'), int64('}')})
+	assert.True(t, ok)
+	assert.Equal(t, json.RawMessage("{}"), raw)
+
+	// float64 integer values
+	raw, ok = legacyRawMessage([]any{float64('{'), float64('}')})
+	assert.True(t, ok)
+	assert.Equal(t, json.RawMessage("{}"), raw)
+
+	// float64 non-integer values
+	_, ok = legacyRawMessage([]any{12.34})
+	assert.False(t, ok)
+
+	// default (unknown type)
+	_, ok = legacyRawMessage([]any{"invalid"})
+	assert.False(t, ok)
+
+	// codepoint < 0
+	_, ok = legacyRawMessage([]any{int64(-1)})
+	assert.False(t, ok)
+
+	// codepoint > 255
+	_, ok = legacyRawMessage([]any{int64(256)})
+	assert.False(t, ok)
+
+	// invalid json
+	_, ok = legacyRawMessage([]any{int64('a'), int64('b')})
+	assert.False(t, ok)
+}
+
+func TestRecurringProjection_ExtensionTypes(t *testing.T) {
+	dbo := &dbo4calendarius.HappeningDbo{
+		HappeningBase: dbo4calendarius.HappeningBase{
+			Status: dbo4calendarius.HappeningStatusActive,
+		},
+	}
+	dbo.Ext = map[coretypes.ExtID]any{
+		"raw":   json.RawMessage(`{"key":"raw"}`),
+		"bytes": []byte(`{"key":"bytes"}`),
+		"array": []any{"item1", "item2"},
+		"other": map[string]any{"key": "other"},
+	}
+
+	proj := recurringProjection("h1", dbo)
+	assert.Equal(t, "h1", proj.ID)
+	assert.True(t, proj.Active)
+	assert.JSONEq(t, `{"key":"raw"}`, string(proj.Extensions["raw"]))
+	assert.JSONEq(t, `{"key":"bytes"}`, string(proj.Extensions["bytes"]))
+	assert.JSONEq(t, `["item1","item2"]`, string(proj.Extensions["array"]))
+	assert.JSONEq(t, `{"key":"other"}`, string(proj.Extensions["other"]))
+}
+
+func TestRecurringFacade_GetRecurring_Errors(t *testing.T) {
+	ctx := context.Background()
+	db := sneatcoretesting.NewInMemoryTestDB()
+	facade := NewRecurringFacade(db)
+
+	// 1. Not found
+	_, err := facade.GetRecurring(ctx, "space1", "nonexistent")
+	assert.Error(t, err)
+
+	// 2. Not recurring (Single)
+	singleDbo := &dbo4calendarius.HappeningDbo{
+		HappeningBase: dbo4calendarius.HappeningBase{
+			Type:   dbo4calendarius.HappeningTypeSingle,
+			Kind:   dbo4calendarius.HappeningKindActivity,
+			Status: dbo4calendarius.HappeningStatusActive,
+			Title:  "Single",
+			Slots: map[string]*dbo4calendarius.HappeningSlot{
+				"s1": {
+					HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+						Timing: dbo4calendarius.Timing{
+							Start: dbo4calendarius.DateTime{Date: "2026-09-01", Time: "10:00"},
+							End:   dbo4calendarius.DateTime{Time: "11:00"},
+						},
+						Repeats: dbo4calendarius.RepeatPeriodOnce,
+					},
+				},
+			},
+		},
+		DatesFields: with.DatesFields{Dates: []string{"2026-09-01"}},
+		WithUserIDs: dbmodels.WithUserIDs{UserIDs: []string{"user1"}},
+		WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{
+			WithRelatedIDs: dbo4linkage.WithRelatedIDs{RelatedIDs: []string{dbo4linkage.NoRelatedID}},
+		},
+	}
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(recurringHappeningKey("space1", "h-single"), singleDbo))
+	}))
+
+	_, err = facade.GetRecurring(ctx, "space1", "h-single")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "is not recurring")
+}
+
+func TestRecurringFacade_SetExtensionData_ErrorsAndNilExt(t *testing.T) {
+	ctx := context.Background()
+	db := sneatcoretesting.NewInMemoryTestDB()
+	facade := NewRecurringFacade(db)
+
+	// 1. Invalid JSON
+	err := facade.SetExtensionData(ctx, "space1", "h1", "ext1", json.RawMessage(`invalid-json`))
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid extension JSON")
+
+	// 2. Not found in Get
+	err = facade.SetExtensionData(ctx, "space1", "nonexistent", "ext1", json.RawMessage(`{"v":1}`))
+	assert.Error(t, err)
+
+	// 3. dbo.Ext == nil initializes map
+	recDbo := &dbo4calendarius.HappeningDbo{
+		HappeningBase: dbo4calendarius.HappeningBase{
+			Type:   dbo4calendarius.HappeningTypeRecurring,
+			Kind:   dbo4calendarius.HappeningKindActivity,
+			Status: dbo4calendarius.HappeningStatusActive,
+			Title:  "Recurring No Ext",
+			Slots: map[string]*dbo4calendarius.HappeningSlot{
+				"s1": {
+					HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+						Timing: dbo4calendarius.Timing{
+							Start: dbo4calendarius.DateTime{Time: "10:00"},
+							End:   dbo4calendarius.DateTime{Time: "11:00"},
+						},
+						Repeats:  dbo4calendarius.RepeatPeriodWeekly,
+						Weekdays: []dbo4calendarius.WeekdayCode{dbo4calendarius.Monday2},
+					},
+				},
+			},
+		},
+		WithUserIDs: dbmodels.WithUserIDs{UserIDs: []string{"user1"}},
+		WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{
+			WithRelatedIDs: dbo4linkage.WithRelatedIDs{RelatedIDs: []string{dbo4linkage.NoRelatedID}},
+		},
+	}
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(recurringHappeningKey("space1", "h-noext"), recDbo))
+	}))
+
+	err = facade.SetExtensionData(ctx, "space1", "h-noext", "ext1", json.RawMessage(`{"v":1}`))
+	require.NoError(t, err)
+}
+
+func TestRecurringFacade_ExpandOccurrences_ErrorsAndFallbacks(t *testing.T) {
+	ctx := context.Background()
+	db := sneatcoretesting.NewInMemoryTestDB()
+	facade := NewRecurringFacade(db)
+
+	from := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
+
+	// 1. Not found returns nil, nil
+	occs, err := facade.ExpandOccurrences(ctx, "space1", "nonexistent", "UTC", from, to)
+	assert.NoError(t, err)
+	assert.Nil(t, occs)
+
+	// 2. DB error (non-NotFound) returns nil, err
+	failFacade := NewRecurringFacade(failingGetDB{DB: db, err: errors.New("simulated db failure")})
+	_, err = failFacade.ExpandOccurrences(ctx, "space1", "h1", "UTC", from, to)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "simulated db failure")
+
+	// 3. Timezone empty "" and invalid timezone fallback
+	recDbo := &dbo4calendarius.HappeningDbo{
+		HappeningBase: dbo4calendarius.HappeningBase{
+			Type:   dbo4calendarius.HappeningTypeRecurring,
+			Kind:   dbo4calendarius.HappeningKindActivity,
+			Status: dbo4calendarius.HappeningStatusActive,
+			Title:  "Recurring TZ",
+			Slots: map[string]*dbo4calendarius.HappeningSlot{
+				"s1": {
+					HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+						Timing: dbo4calendarius.Timing{
+							Start: dbo4calendarius.DateTime{Time: "10:00"},
+							End:   dbo4calendarius.DateTime{Time: "11:00"},
+						},
+						Repeats:  dbo4calendarius.RepeatPeriodWeekly,
+						Weekdays: []dbo4calendarius.WeekdayCode{dbo4calendarius.Monday2},
+					},
+				},
+			},
+		},
+		WithUserIDs: dbmodels.WithUserIDs{UserIDs: []string{"user1"}},
+		WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{
+			WithRelatedIDs: dbo4linkage.WithRelatedIDs{RelatedIDs: []string{dbo4linkage.NoRelatedID}},
+		},
+	}
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(recurringHappeningKey("space1", "h-tz"), recDbo))
+	}))
+
+	// Empty timezone -> UTC
+	occs, err = facade.ExpandOccurrences(ctx, "space1", "h-tz", "", from, to)
+	assert.NoError(t, err)
+	assert.NotEmpty(t, occs)
+
+	// Invalid timezone -> fallback to UTC
+	occs, err = facade.ExpandOccurrences(ctx, "space1", "h-tz", "Invalid/Timezone", from, to)
+	assert.NoError(t, err)
+	assert.NotEmpty(t, occs)
+}
+
+func TestRecurringFacade_ListActiveRecurring_ErrorsAndFiltering(t *testing.T) {
+	ctx := context.Background()
+	db := sneatcoretesting.NewInMemoryTestDB()
+
+	// 1. Query error returns error
+	failFacade := NewRecurringFacade(failingQueryDB{DB: db, err: errors.New("simulated query error")})
+	_, err := failFacade.ListActiveRecurring(ctx, string(dbo4calendarius.HappeningKindActivity))
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "simulated query error")
+
+	// 2. Filtering: inactive or single or different kind
+	facade := NewRecurringFacade(db)
+	slot := &dbo4calendarius.HappeningSlot{
+		HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+			Timing: dbo4calendarius.Timing{
+				Start: dbo4calendarius.DateTime{Time: "10:00"},
+				End:   dbo4calendarius.DateTime{Time: "11:00"},
+			},
+			Repeats:  dbo4calendarius.RepeatPeriodWeekly,
+			Weekdays: []dbo4calendarius.WeekdayCode{dbo4calendarius.Monday2},
+		},
+	}
+	hArchived := &dbo4calendarius.HappeningDbo{
+		HappeningBase: dbo4calendarius.HappeningBase{
+			Type:   dbo4calendarius.HappeningTypeRecurring,
+			Kind:   dbo4calendarius.HappeningKindActivity,
+			Status: dbo4calendarius.HappeningStatusArchived,
+			Title:  "Archived",
+			Slots:  map[string]*dbo4calendarius.HappeningSlot{"s1": slot},
+		},
+		WithUserIDs: dbmodels.WithUserIDs{UserIDs: []string{"user1"}},
+		WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{
+			WithRelatedIDs: dbo4linkage.WithRelatedIDs{RelatedIDs: []string{dbo4linkage.NoRelatedID}},
+		},
+	}
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(recurringHappeningKey("space1", "h-archived"), hArchived))
+	}))
+
+	list, err := facade.ListActiveRecurring(ctx, string(dbo4calendarius.HappeningKindActivity))
+	assert.NoError(t, err)
+	assert.Empty(t, list)
 }

@@ -49,9 +49,7 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 			}
 
 			if params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
-				if err = removeCancellationFromHappeningBriefInSpaceModuleEntry(params); err != nil {
-					return fmt.Errorf("failed to remove cancellation from happening brief in team record: %w", err)
-				}
+				removeCancellationFromHappeningBriefInSpaceModuleEntry(params)
 			}
 			if request.Date != "" {
 				if err = removeCancellationFromCalendarDay(ctx, tx, params.Happening.ID, request.SlotID, calendarDay); err != nil {
@@ -66,10 +64,10 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 	return
 }
 
-func removeCancellationFromHappeningBriefInSpaceModuleEntry(params *dal4calendarius.HappeningWorkerParams) (err error) {
+func removeCancellationFromHappeningBriefInSpaceModuleEntry(params *dal4calendarius.HappeningWorkerParams) {
 	happeningBrief := params.SpaceModuleEntry.Data.GetRecurringHappeningBrief(params.Happening.ID)
 	if happeningBrief == nil {
-		return nil
+		return
 	}
 
 	if updates := happeningBrief.RemoveCancellation(); len(updates) > 0 {
@@ -82,7 +80,6 @@ func removeCancellationFromHappeningBriefInSpaceModuleEntry(params *dal4calendar
 		}
 		params.SpaceModuleEntry.Record.MarkAsChanged()
 	}
-	return nil
 }
 
 func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID string, slotID string, calendarDay dbo4calendarius.CalendarDayEntry) error {

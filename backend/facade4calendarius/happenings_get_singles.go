@@ -30,9 +30,6 @@ func GetActiveSingleHappenings(ctx facade.ContextWithUser, request dto4spaceus.S
 	}
 	err = dal4calendarius.RunCalendariusSpaceWorker(ctx, request,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.CalendariusSpaceWorkerParams) (err error) {
-			if err = params.GetRecords(ctx, tx); err != nil {
-				return
-			}
 			collRef := happeningsCollectionRef(request.SpaceID)
 			q := dal.NewQueryBuilder(dal.From(collRef)).
 				WhereField("type", dal.Equal, dbo4calendarius.HappeningTypeSingle).

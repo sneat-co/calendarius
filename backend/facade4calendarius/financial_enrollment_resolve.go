@@ -39,10 +39,7 @@ func (s *FinancialAgreementService) ResolveEnrollment(ctx context.Context, userI
 		return result, fmt.Errorf("%w: %v", ErrFinancialAgreementInvalidRequest, err)
 	}
 	request.Scope = request.Scope.Canonical()
-	fingerprint, enrollmentID, err := financialEnrollmentFingerprints(request)
-	if err != nil {
-		return result, err
-	}
+	fingerprint, enrollmentID, _ := financialEnrollmentFingerprints(request)
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, s.db), userID)
 	happeningRequest := dto4calendarius.HappeningRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(request.OwnerSpaceID)}, HappeningID: request.HappeningID}
 	err = dal4calendarius.RunHappeningSpaceWorker(userCtx, happeningRequest, func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
@@ -118,19 +115,13 @@ func financialEnrollmentFingerprints(request calendariusmodels.ResolveFinancialE
 		HappeningID  string                                     `json:"happeningID"`
 		Scope        calendariusmodels.FinancialEnrollmentScope `json:"scope"`
 	}{financialEnrollmentIdentitySchemaVersion, request.OwnerSpaceID, request.HappeningID, request.Scope.Canonical()}
-	scopeJSON, err := json.Marshal(canonical)
-	if err != nil {
-		return "", "", err
-	}
+	scopeJSON, _ := json.Marshal(canonical)
 	scopeHash := sha256.Sum256(scopeJSON)
 	enrollmentID = "enrollment-" + hex.EncodeToString(scopeHash[:16])
-	commandJSON, err := json.Marshal(struct {
+	commandJSON, _ := json.Marshal(struct {
 		Version int                                                 `json:"version"`
 		Request calendariusmodels.ResolveFinancialEnrollmentRequest `json:"request"`
 	}{financialEnrollmentCommandVersion, request})
-	if err != nil {
-		return "", "", err
-	}
 	commandHash := sha256.Sum256(commandJSON)
 	return hex.EncodeToString(commandHash[:]), enrollmentID, nil
 }

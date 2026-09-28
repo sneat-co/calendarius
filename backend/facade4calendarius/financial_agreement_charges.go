@@ -211,11 +211,7 @@ func loadFinancialAgreementChargeSources(ctx context.Context, tx dal.ReadTransac
 	}
 	result := make([]financialAgreementChargeSource, len(records))
 	for i, item := range records {
-		id, ok := item.Key().ID.(string)
-		if !ok || id == "" {
-			return nil, errors.New("financial agreement source has invalid ID")
-		}
-		result[i] = financialAgreementChargeSource{id: id, value: *item.Data().(*dbo4calendarius.FinancialAgreementDbo)}
+		result[i] = financialAgreementChargeSource{id: fmt.Sprint(item.Key().ID), value: *item.Data().(*dbo4calendarius.FinancialAgreementDbo)}
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].id < result[j].id })
 	return result, nil
@@ -517,10 +513,7 @@ func projectFinancialAgreementCharges(ctx context.Context, tx dal.ReadTransactio
 			result = append(result, unavailableAgreementCharge(source, from, "source_identity_unavailable"))
 			continue
 		}
-		projected, err := projectOneFinancialAgreementCharges(source, *entry.Data, from, exclusiveEnd, days[source.value.OwnerSpaceID])
-		if err != nil {
-			return nil, err
-		}
+		projected := projectOneFinancialAgreementCharges(source, *entry.Data, from, exclusiveEnd, days[source.value.OwnerSpaceID])
 		result = append(result, decorateAgreementCharges(projected, *entry.Data, *enrollment)...)
 	}
 	return result, nil
@@ -572,21 +565,21 @@ func loadAgreementChargeDays(ctx context.Context, tx dal.ReadTransaction, source
 	return days, nil
 }
 
-func projectOneFinancialAgreementCharges(source financialAgreementChargeSource, happening dbo4calendarius.HappeningDbo, from, exclusiveEnd time.Time, days map[string]*dbo4calendarius.CalendarDayDbo) ([]calendariusmodels.FinancialAgreementChargeFact, error) {
+func projectOneFinancialAgreementCharges(source financialAgreementChargeSource, happening dbo4calendarius.HappeningDbo, from, exclusiveEnd time.Time, days map[string]*dbo4calendarius.CalendarDayDbo) []calendariusmodels.FinancialAgreementChargeFact {
 	ownerTimezone, location, timezoneOK := agreementOwnerTimezone(happening)
 	if !timezoneOK {
-		return []calendariusmodels.FinancialAgreementChargeFact{unavailableAgreementCharge(source, from, "owner_timezone_ambiguous")}, nil
+		return []calendariusmodels.FinancialAgreementChargeFact{unavailableAgreementCharge(source, from, "owner_timezone_ambiguous")}
 	}
 	basis, supported := financialAgreementTemporalBasis(source.value.AcceptedPrice)
 	if !supported {
-		return []calendariusmodels.FinancialAgreementChargeFact{unavailableAgreementCharge(source, from, "unsupported_term")}, nil
+		return []calendariusmodels.FinancialAgreementChargeFact{unavailableAgreementCharge(source, from, "unsupported_term")}
 	}
 	direction, directionErr := financialAgreementChargeDirection(source.value.FinancialAgreementSnapshotDbo)
 	if directionErr != nil {
-		return []calendariusmodels.FinancialAgreementChargeFact{unavailableAgreementCharge(source, from, "mixed_financial_sides")}, nil
+		return []calendariusmodels.FinancialAgreementChargeFact{unavailableAgreementCharge(source, from, "mixed_financial_sides")}
 	}
 	if basis == financialChargeBasisOccurrenceService {
-		return occurrenceAgreementCharges(source, happening, from, exclusiveEnd, days, direction, ownerTimezone, location), nil
+		return occurrenceAgreementCharges(source, happening, from, exclusiveEnd, days, direction, ownerTimezone, location)
 	}
 	result := make([]calendariusmodels.FinancialAgreementChargeFact, 0, int(exclusiveEnd.Sub(from).Hours()/24/28)+1)
 	for month := from; month.Before(exclusiveEnd); month = month.AddDate(0, 1, 0) {
@@ -619,7 +612,7 @@ func projectOneFinancialAgreementCharges(source financialAgreementChargeSource, 
 		}
 		result = append(result, availableAgreementCharge(source, direction, amount, month, monthEnd, periodID, occurrenceID, basis, basis == financialChargeBasisContractPeriod, ownerTimezone, contactAttributions, assetAttributions))
 	}
-	return result, nil
+	return result
 }
 
 func occurrenceAgreementCharges(source financialAgreementChargeSource, happening dbo4calendarius.HappeningDbo, from, exclusiveEnd time.Time, days map[string]*dbo4calendarius.CalendarDayDbo, direction, ownerTimezone string, location *time.Location) []calendariusmodels.FinancialAgreementChargeFact {
@@ -791,26 +784,26 @@ func normalizedAgreementAttributions(values []dbo4calendarius.FinancialAttributi
 	}
 	remainingTotal := cycleTotal
 	base, remainder := cycleTotal/cycleMonths, cycleTotal%cycleMonths
+	var allocated []calendariusmodels.FinancialAttribution
 	for current := int64(0); current <= position; current++ {
 		amount := base
 		if current < remainder {
 			amount++
 		}
-		allocated := allocateAgreementAttributions(values, remainingTargets, remainingTotal, amount)
-		if current == position {
-			return allocated
-		}
-		for _, item := range allocated {
-			for i, value := range values {
-				if value.ID == item.ID {
-					remainingTargets[i] -= item.AmountMinor
-					break
+		allocated = allocateAgreementAttributions(values, remainingTargets, remainingTotal, amount)
+		if current < position {
+			for _, item := range allocated {
+				for i, value := range values {
+					if value.ID == item.ID {
+						remainingTargets[i] -= item.AmountMinor
+						break
+					}
 				}
 			}
+			remainingTotal -= amount
 		}
-		remainingTotal -= amount
 	}
-	return []calendariusmodels.FinancialAttribution{}
+	return allocated
 }
 
 func allocateAgreementAttributions(values []dbo4calendarius.FinancialAttributionDbo, targets []int64, remainingTotal, amount int64) []calendariusmodels.FinancialAttribution {

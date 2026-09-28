@@ -11,7 +11,6 @@ import (
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/facade4contactus"
-	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/strongo/validation"
@@ -58,12 +57,8 @@ func removeParticipantsFromHappeningTxWorker(ctx context.Context, tx dal.Readwri
 		case dbo4calendarius.HappeningTypeSingle:
 			// nothing to do
 		case dbo4calendarius.HappeningTypeRecurring:
-			var updates []update.Update
-
 			contactShortRef := dbmodels.NewSpaceItemID(contact.SpaceID, contact.ID)
-			if updates, err = removeContactFromHappeningBriefInContactusSpaceDbo(params.SpaceModuleEntry, params.Happening, contactShortRef); err != nil {
-				return fmt.Errorf("failed to remove member from happening brief in space DBO: %w", err)
-			}
+			updates := removeContactFromHappeningBriefInContactusSpaceDbo(params.SpaceModuleEntry, params.Happening, contactShortRef)
 			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, updates...)
 			params.SpaceModuleEntry.Record.MarkAsChanged()
 		default:
@@ -72,12 +67,7 @@ func removeParticipantsFromHappeningTxWorker(ctx context.Context, tx dal.Readwri
 					fmt.Sprintf("unknown value: [%v]", params.Happening.Data.Type)))
 		}
 
-		var contactRef dbo4linkage.ItemRef
-		if contact.SpaceID == "" || contact.SpaceID == request.SpaceID {
-			contactRef = facade4contactus.NewContactRefSameSpace(contact.ID)
-		} else {
-			contactRef = facade4contactus.NewContactFullRef(contact.SpaceID, contact.ID)
-		}
+		contactRef := facade4contactus.NewContactRefSameSpace(contact.ID)
 		params.HappeningUpdates = append(
 			params.HappeningUpdates,
 			dbo4linkage.RemoveRelatedAndID(
@@ -90,35 +80,22 @@ func removeParticipantsFromHappeningTxWorker(ctx context.Context, tx dal.Readwri
 		params.Happening.Record.MarkAsChanged()
 	}
 
-	return err
+	return nil
 }
 
 func removeContactFromHappeningBriefInContactusSpaceDbo(
 	calendariusSpace dal4calendarius.CalendariusSpaceEntry,
 	happening dbo4calendarius.HappeningEntry,
 	contactShortRef dbmodels.SpaceItemID,
-) (updates []update.Update, err error) {
+) (updates []update.Update) {
 	calendarHappeningBrief := calendariusSpace.Data.GetRecurringHappeningBrief(happening.ID)
 	if calendarHappeningBrief == nil {
-		return nil, err
+		return nil
 	}
-	var contactRef dbo4linkage.ItemRef
-	if contactSpaceID := contactShortRef.SpaceID(); contactSpaceID == "" || contactSpaceID == coretypes.SpaceID(calendariusSpace.Key.Parent().ID.(string)) {
-		contactRef = facade4contactus.NewContactRefSameSpace(contactShortRef.ItemID())
-	} else {
-		contactRef = facade4contactus.NewContactFullRef(contactShortRef.SpaceID(), contactShortRef.ItemID())
-	}
+	contactRef := facade4contactus.NewContactRefSameSpace(contactShortRef.ItemID())
 	updates = calendarHappeningBrief.RemoveRelatedItem(contactRef)
-	if len(updates) > 0 {
-		for i, u := range updates {
-			fieldPath := []string{dbo4calendarius.RecurringHappeningsField, happening.ID}
-			if fieldName := u.FieldName(); fieldName != "" {
-				fieldPath = append(fieldPath, fieldName)
-			} else {
-				fieldPath = append(fieldPath, u.FieldPath()...)
-			}
-			updates[i] = update.ByFieldPath(fieldPath, u.Value())
-		}
+	for i, u := range updates {
+		updates[i] = update.ByFieldPath(append([]string{dbo4calendarius.RecurringHappeningsField, happening.ID}, u.FieldPath()...), u.Value())
 	}
-	return updates, nil
+	return updates
 }

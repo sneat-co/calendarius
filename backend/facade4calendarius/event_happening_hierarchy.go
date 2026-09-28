@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
@@ -59,7 +58,7 @@ func (v *eventHierarchyAdapter) LoadHierarchyEndpoint(
 	if ref.ItemID == v.directParent && dbo.Status != dbo4calendarius.HappeningStatusActive {
 		return contract4linkage.HierarchyEndpoint{}, contract4calendarius.ErrEventHappeningClosed
 	}
-	if dbo.Version < 0 || dbo.Version > int64(math.MaxInt) {
+	if dbo.Version < 0 || dbo.Version > calendariusmodels.EventHappeningMaxSafeInteger {
 		return contract4linkage.HierarchyEndpoint{}, contract4calendarius.ErrEventHappeningCorrupt
 	}
 	return contract4linkage.HierarchyEndpoint{
@@ -161,7 +160,7 @@ func eventHierarchyCommand(
 	parentID, childID, requestID string,
 	expectedParentVersion int64,
 ) (dto4linkage.HierarchyAttachmentCommand, error) {
-	if expectedParentVersion > int64(math.MaxInt) {
+	if expectedParentVersion < 0 || expectedParentVersion > calendariusmodels.EventHappeningMaxSafeInteger {
 		return dto4linkage.HierarchyAttachmentCommand{}, contract4calendarius.ErrEventHappeningVersionConflict
 	}
 	return dto4linkage.HierarchyAttachmentCommand{

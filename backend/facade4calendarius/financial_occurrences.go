@@ -94,12 +94,6 @@ func (p *FinancialOccurrenceProvider) ListFinancialOccurrences(ctx context.Conte
 	}
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, p.db), actorUserID)
 	err = dal4calendarius.RunHappeningSpaceWorker(userCtx, request, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-		if getErr := params.GetRecords(ctx, tx); getErr != nil {
-			if record.IsNotFound(getErr) && !params.Happening.Record.Exists() {
-				return calendariusmodels.ErrFinancialOccurrenceNotFound
-			}
-			return getErr
-		}
 		if !params.Happening.Record.Exists() || params.Happening.Data.Type != dbo4calendarius.HappeningTypeRecurring || params.Happening.Data.Status != dbo4calendarius.HappeningStatusActive {
 			return calendariusmodels.ErrFinancialOccurrenceNotFound
 		}
@@ -150,10 +144,7 @@ func (p *FinancialOccurrenceProvider) listFinancialOccurrencesForSpace(ctx conte
 			return loadErr
 		}
 		for _, params := range paramsByHappening {
-			candidates, candidateErr := financialOccurrenceCandidatesWithDays(params, query, days)
-			if candidateErr != nil {
-				return candidateErr
-			}
+			candidates := financialOccurrenceCandidatesWithDays(params, query, days)
 			if len(result)+len(candidates) > calendariusmodels.MaxFinancialOccurrenceResults {
 				remaining := calendariusmodels.MaxFinancialOccurrenceResults - len(result)
 				result = append(result, candidates[:remaining]...)
@@ -177,10 +168,10 @@ func financialOccurrenceCandidates(ctx context.Context, tx dal.ReadTransaction, 
 	if err != nil {
 		return nil, err
 	}
-	return financialOccurrenceCandidatesWithDays(params, query, days)
+	return financialOccurrenceCandidatesWithDays(params, query, days), nil
 }
 
-func financialOccurrenceCandidatesWithDays(params *dal4calendarius.HappeningWorkerParams, query calendariusmodels.FinancialOccurrenceQuery, days map[string]*dbo4calendarius.CalendarDayDbo) ([]calendariusmodels.FinancialOccurrenceCandidate, error) {
+func financialOccurrenceCandidatesWithDays(params *dal4calendarius.HappeningWorkerParams, query calendariusmodels.FinancialOccurrenceQuery, days map[string]*dbo4calendarius.CalendarDayDbo) []calendariusmodels.FinancialOccurrenceCandidate {
 	location := time.UTC
 	if query.Timezone != "" {
 		location, _ = time.LoadLocation(query.Timezone)
@@ -190,7 +181,7 @@ func financialOccurrenceCandidatesWithDays(params *dal4calendarius.HappeningWork
 	after := to.AddDate(0, 0, 1)
 	price, availability, unavailableReason := financialOccurrencePrice(params.Happening.Data.Prices)
 	if price != nil && price.Term.Unit == dbo4calendarius.TermUnitMonth && price.Term.Length == 1 {
-		return monthlyFinancialCandidates(params, price, availability, unavailableReason, from, to), nil
+		return monthlyFinancialCandidates(params, price, availability, unavailableReason, from, to)
 	}
 	// Financial projections retain canceled attendance because cancellation
 	// does not establish that the fee was waived. The occurrence remains with
@@ -213,7 +204,7 @@ func financialOccurrenceCandidatesWithDays(params *dal4calendarius.HappeningWork
 		}
 		result = append(result, candidate)
 	}
-	return result, nil
+	return result
 }
 
 func loadFinancialOccurrenceDays(ctx context.Context, tx dal.ReadTransaction, sources []*dal4calendarius.HappeningWorkerParams, query calendariusmodels.FinancialOccurrenceQuery) (map[string]*dbo4calendarius.CalendarDayDbo, error) {

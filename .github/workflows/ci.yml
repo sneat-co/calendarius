@@ -80,7 +80,29 @@ jobs:
       # runs the full Go CI above but must not stamp a version.
       disable-version-bumping: ${{ needs.changes.outputs.backend != 'true' }}
       # Measured repository baseline; keep this explicit floor non-decreasing.
-      min_test_coverage_percent: 10
+      code_coverage: true
+      min_test_coverage_percent: 100
+
+  backend_statement_coverage:
+    name: 100% backend statement coverage
+    needs: [architecture, changes]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.1'
+          cache: true
+          cache-dependency-path: backend/go.sum
+      - name: Configure private Go modules
+        run: git config --global url."https://x-access-token:${{ secrets.SNEAT_CI_READWRITE_TOKEN }}@github.com/".insteadOf "https://github.com/"
+      - name: Fail on any statement with zero coverage
+        working-directory: backend
+        env:
+          GOPRIVATE: github.com/sneat-co
+        run: |
+          go test -count=1 -coverprofile=cover.out ./...
+          awk 'NR>1 && $NF==0 {print; bad=1} END{exit bad}' cover.out
 
   # REQ peer-range-no-exact-pins: no published libs/**/package.json may
   # declare a bare exact @sneat/* peer/dependency. @nx/angular:package

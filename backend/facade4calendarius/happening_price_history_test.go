@@ -11,11 +11,15 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/assert"
 	"github.com/strongo/decimal"
 )
 
@@ -136,4 +140,53 @@ func TestHappeningPriceHistoryRollsBackWithCurrentWrite(t *testing.T) {
 	if err := db.Get(ctx, dbo4calendarius.NewHappeningPriceRevisionRecord(pricesTestSpaceID, pricesTestHappeningID, 2, nil)); !record.IsNotFound(err) {
 		t.Fatalf("partial history write: %v", err)
 	}
+}
+
+type failInsertTx struct {
+	dal.ReadwriteTransaction
+	err error
+}
+
+func (tx failInsertTx) Insert(context.Context, record.Record, ...dal.InsertOption) error {
+	return tx.err
+}
+
+func TestAppendHappeningPriceRevision_Errors(t *testing.T) {
+	ctx := context.Background()
+	userCtx := facade.NewUserContext(pricesTestUserID)
+	space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
+	spaceModule := dal4calendarius.NewCalendariusSpaceEntry(pricesTestSpaceID)
+	makeParams := func(rev int64) *dal4calendarius.HappeningWorkerParams {
+		swp := dal4spaceus.NewSpaceWorkerParams(userCtx, pricesTestSpaceID)
+		swp.Space = space
+		p := &dal4calendarius.HappeningWorkerParams{
+			CalendariusSpaceWorkerParams: &dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]{
+				SpaceWorkerParams: swp,
+				SpaceModuleEntry:  spaceModule,
+			},
+			Happening: dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID),
+		}
+		p.Happening.Data.PriceRevision = rev
+		return p
+	}
+
+	t.Run("exceeds_max_revisions", func(t *testing.T) {
+		p := makeParams(dbo4calendarius.MaxPriceRevisions)
+		err := appendHappeningPriceRevision(ctx, nil, p, nil, nil, "")
+		assert.ErrorContains(t, err, "exceeds 10000 revisions")
+	})
+
+	t.Run("invalid_history_validation", func(t *testing.T) {
+		p := makeParams(0)
+		longReason := string(make([]byte, 501))
+		err := appendHappeningPriceRevision(ctx, nil, p, nil, nil, longReason)
+		assert.ErrorContains(t, err, "happening price revision is invalid")
+	})
+
+	t.Run("insert_fails", func(t *testing.T) {
+		p := makeParams(0)
+		tx := failInsertTx{err: errors.New("simulated insert error")}
+		err := appendHappeningPriceRevision(ctx, tx, p, nil, nil, "valid reason")
+		assert.ErrorContains(t, err, "failed to append happening price revision")
+	})
 }

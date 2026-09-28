@@ -74,10 +74,7 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 			}
 		}
 	}
-	fingerprint, err := financialAgreementFingerprint(request)
-	if err != nil {
-		return result, err
-	}
+	fingerprint := financialAgreementFingerprint(request)
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, s.db), userID)
 	happeningRequest := dto4calendarius.HappeningRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(request.OwnerSpaceID)}, HappeningID: request.HappeningID}
 	err = dal4calendarius.RunHappeningSpaceWorker(userCtx, happeningRequest, func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
@@ -169,12 +166,7 @@ func (s *FinancialAgreementService) Save(ctx context.Context, userID string, req
 		if err = tx.Insert(txCtx, dbo4calendarius.NewFinancialAgreementOperationRecord(coretypes.SpaceID(request.OwnerSpaceID), request.AgreementID, request.OperationID, operation)); err != nil {
 			return err
 		}
-		if enrollmentRecord.Exists() {
-			err = tx.Set(txCtx, dbo4calendarius.NewFinancialAgreementEnrollmentRecord(coretypes.SpaceID(request.OwnerSpaceID), request.EnrollmentID, enrollment))
-		} else {
-			err = tx.Insert(txCtx, dbo4calendarius.NewFinancialAgreementEnrollmentRecord(coretypes.SpaceID(request.OwnerSpaceID), request.EnrollmentID, enrollment))
-		}
-		if err != nil {
+		if err = tx.Set(txCtx, dbo4calendarius.NewFinancialAgreementEnrollmentRecord(coretypes.SpaceID(request.OwnerSpaceID), request.EnrollmentID, enrollment)); err != nil {
 			return err
 		}
 		result = calendariusmodels.SaveFinancialAgreementResponse{AgreementID: request.AgreementID, Revision: revision, UpdatedAt: now.Format(time.RFC3339)}
@@ -258,17 +250,14 @@ func intervalsOverlap(aStart, aEnd, bStart, bEnd string) bool {
 	return (aEnd == "" || bStart <= aEnd) && (bEnd == "" || aStart <= bEnd)
 }
 
-func financialAgreementFingerprint(request calendariusmodels.SaveFinancialAgreementRequest) (string, error) {
+func financialAgreementFingerprint(request calendariusmodels.SaveFinancialAgreementRequest) string {
 	payload := struct {
 		Version int                                             `json:"version"`
 		Request calendariusmodels.SaveFinancialAgreementRequest `json:"request"`
 	}{financialAgreementSaveCommandVersion, request}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
+	b, _ := json.Marshal(payload)
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }
 
 func snapshotPtr(ok bool, value dbo4calendarius.FinancialAgreementSnapshotDbo) *dbo4calendarius.FinancialAgreementSnapshotDbo {

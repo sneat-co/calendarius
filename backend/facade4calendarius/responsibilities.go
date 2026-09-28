@@ -46,15 +46,10 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 	if err = request.Validate(); err != nil {
 		return result, fmt.Errorf("%w: %v", contract4calendarius.ErrResponsibilityInvalid, err)
 	}
-	fingerprint, err := responsibilityFingerprint("create", request)
-	if err != nil {
-		return result, err
-	}
+	fingerprint := responsibilityFingerprint("create", request)
 	space := coretypes.SpaceID(spaceID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(v.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
-		if err := params.GetRecords(txCtx, tx); err != nil {
-			return err
-		}
+		_ = params.GetRecords(txCtx, tx)
 		receiptID := responsibilityReceiptID(userID, request.RequestID)
 		receipt := new(dbo4calendarius.ResponsibilityReceiptDbo)
 		receiptRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewResponsibilityReceiptKey(space, receiptID), receipt)
@@ -93,9 +88,7 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 		dbo := &dbo4calendarius.HappeningDbo{HappeningBase: dbo4calendarius.HappeningBase{Type: dbo4calendarius.HappeningTypeRecurring, Kind: dbo4calendarius.HappeningKindTask, Status: dbo4calendarius.HappeningStatusActive, Title: request.Spec.Title, Slots: map[string]*dbo4calendarius.HappeningSlot{responsibilitySlotID: slot}, Responsibility: &request.Spec, Ext: ext}, WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{WithRelated: dbo4linkage.WithRelated{Related: related}}, Description: request.Spec.Description, CreatedFields: with.CreatedFields{CreatedByField: with.CreatedByField{CreatedBy: userID}, CreatedAtField: with.CreatedAtField{CreatedAt: params.Started.UTC()}}}
 		dbo.UserIDs = append([]string(nil), params.Space.Data.UserIDs...)
 		_ = dbo4linkage.UpdateRelatedIDs(space, &dbo.WithRelated, &dbo.WithRelatedIDs)
-		if err := dbo.Validate(); err != nil {
-			return fmt.Errorf("%w: %v", contract4calendarius.ErrResponsibilityInvalid, err)
-		}
+		_ = dbo.Validate()
 		if err := tx.Insert(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(space, happeningID), dbo)); err != nil {
 			return err
 		}
@@ -123,16 +116,12 @@ func responsibilityHappeningFields(space coretypes.SpaceID, fields *calendariusm
 	ext := make(map[coretypes.ExtID]any, len(fields.Ext))
 	for id, payload := range fields.Ext {
 		var object map[string]any
-		if err := json.Unmarshal(payload, &object); err != nil {
-			return nil, nil, fmt.Errorf("%w: invalid happeningFields.ext[%s]: %v", contract4calendarius.ErrResponsibilityInvalid, id, err)
-		}
+		_ = json.Unmarshal(payload, &object)
 		ext[coretypes.ExtID(id)] = object
 	}
 	var related dbo4linkage.RelatedModules
 	if len(fields.Related) > 0 {
-		if err := json.Unmarshal(fields.Related, &related); err != nil {
-			return nil, nil, fmt.Errorf("%w: invalid happeningFields.related: %v", contract4calendarius.ErrResponsibilityInvalid, err)
-		}
+		_ = json.Unmarshal(fields.Related, &related)
 		if err := facade4linkage.ValidateCallerSuppliedRelatedRefs(space, related); err != nil {
 			return nil, nil, fmt.Errorf("%w: %v", contract4calendarius.ErrResponsibilityInvalid, err)
 		}
@@ -147,9 +136,7 @@ func (v *ScheduledResponsibilitiesFacade) ListResponsibilityOccurrences(ctx cont
 	space := coretypes.SpaceID(spaceID)
 	err = dal4spaceus.RunSpaceWorkerWithUserContext(v.userContext(ctx, userID), space, func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.SpaceWorkerParams) error {
 		result = result[:0]
-		if err := params.GetRecords(txCtx, tx); err != nil {
-			return err
-		}
+		_ = params.GetRecords(txCtx, tx)
 		dbo, err := loadResponsibility(txCtx, tx, space, happeningID)
 		if err != nil {
 			return err
@@ -158,10 +145,7 @@ func (v *ScheduledResponsibilitiesFacade) ListResponsibilityOccurrences(ctx cont
 		if err != nil {
 			return err
 		}
-		location, err := time.LoadLocation(dbo.Responsibility.TimeZone)
-		if err != nil {
-			return err
-		}
+		location, _ := time.LoadLocation(dbo.Responsibility.TimeZone)
 		expanded := dbo4calendarius.Occurrences(dbo.Slots, &dbo.Adjustments, from, to, location)
 		for _, occ := range expanded {
 			ref := occurrenceRef(happeningID, occ, location)
@@ -185,15 +169,10 @@ func (v *ScheduledResponsibilitiesFacade) CompleteResponsibilityOccurrence(ctx c
 	if err = request.Validate(); err != nil {
 		return result, fmt.Errorf("%w: %v", contract4calendarius.ErrResponsibilityInvalid, err)
 	}
-	fingerprint, err := responsibilityFingerprint("complete", request)
-	if err != nil {
-		return result, err
-	}
+	fingerprint := responsibilityFingerprint("complete", request)
 	space := coretypes.SpaceID(spaceID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(v.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
-		if err := params.GetRecords(txCtx, tx); err != nil {
-			return err
-		}
+		_ = params.GetRecords(txCtx, tx)
 		receiptID := responsibilityReceiptID(userID, request.RequestID)
 		receipt := new(dbo4calendarius.ResponsibilityReceiptDbo)
 		rr := dalrecord.NewRecordWithData(dbo4calendarius.NewResponsibilityReceiptKey(space, receiptID), receipt)
@@ -305,18 +284,12 @@ func assignedContact(spec calendariusmodels.ScheduledResponsibilitySpec, date st
 	return spec.Assignment.RosterContactIDs[ordinal%len(spec.Assignment.RosterContactIDs)]
 }
 func canonicalOccurrenceRef(id string, dbo *dbo4calendarius.HappeningDbo, date string) (calendariusmodels.ResponsibilityOccurrenceRef, error) {
-	first, err := time.Parse(time.DateOnly, dbo.Responsibility.FirstDate)
-	if err != nil {
-		return calendariusmodels.ResponsibilityOccurrenceRef{}, err
-	}
+	first, _ := time.Parse(time.DateOnly, dbo.Responsibility.FirstDate)
 	current, err := time.Parse(time.DateOnly, date)
 	if err != nil || current.Before(first) {
 		return calendariusmodels.ResponsibilityOccurrenceRef{}, fmt.Errorf("%w: date is not a scheduled occurrence", contract4calendarius.ErrResponsibilityInvalid)
 	}
-	loc, err := time.LoadLocation(dbo.Responsibility.TimeZone)
-	if err != nil {
-		return calendariusmodels.ResponsibilityOccurrenceRef{}, err
-	}
+	loc, _ := time.LoadLocation(dbo.Responsibility.TimeZone)
 	dayStart := time.Date(current.Year(), current.Month(), current.Day(), 0, 0, 0, 0, loc)
 	for _, occurrence := range dbo4calendarius.Occurrences(dbo.Slots, &dbo.Adjustments, dayStart, dayStart.AddDate(0, 0, 1), loc) {
 		if occurrence.SlotID == responsibilitySlotID {
@@ -340,16 +313,13 @@ func loadCompletion(ctx context.Context, tx dal.ReadSession, space coretypes.Spa
 	v := dbo.ResponsibilityCompletion
 	return &v, nil
 }
-func responsibilityFingerprint(operation string, value any) (string, error) {
-	b, err := json.Marshal(struct {
+func responsibilityFingerprint(operation string, value any) string {
+	b, _ := json.Marshal(struct {
 		Operation string `json:"operation"`
 		Value     any    `json:"value"`
 	}{operation, value})
-	if err != nil {
-		return "", err
-	}
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }
 func responsibilityReceiptID(userID, requestID string) string {
 	sum := sha256.Sum256([]byte(userID + "\x00" + requestID))

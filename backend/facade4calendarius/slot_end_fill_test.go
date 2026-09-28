@@ -94,4 +94,15 @@ func TestFillOnceSlotEnds(t *testing.T) {
 	t.Run("nil happening is a no-op", func(t *testing.T) {
 		fillOnceSlotEnds(dto4calendarius.CreateHappeningRequest{})
 	})
+
+	t.Run("nil slot is skipped", func(t *testing.T) {
+		req := requestWith(nil)
+		fillOnceSlotEnds(req)
+	})
+
+	t.Run("malformed start yields 23:59", func(t *testing.T) {
+		if got := endTimeFromStart("invalid", 60); got != "23:59" {
+			t.Fatalf("want 23:59, got %q", got)
+		}
+	})
 }

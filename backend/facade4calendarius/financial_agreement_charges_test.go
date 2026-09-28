@@ -204,14 +204,14 @@ func TestAgreementChargePartialMonthKeepsStableIdentity(t *testing.T) {
 	happening.Title = "Utilities"
 	from := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	source.value.EffectiveFromISO = "2026-09-15"
-	partial, err := projectOneFinancialAgreementCharges(source, happening, from, from.AddDate(0, 1, 0), map[string]*dbo4calendarius.CalendarDayDbo{})
-	if err != nil || len(partial) != 1 || partial[0].Status != calendariusmodels.FinancialChargeStatusUnavailable || partial[0].Diagnostics[0] != "partial_billing_period_policy_unknown" {
-		t.Fatalf("partial=%+v err=%v", partial, err)
+	partial := projectOneFinancialAgreementCharges(source, happening, from, from.AddDate(0, 1, 0), map[string]*dbo4calendarius.CalendarDayDbo{})
+	if len(partial) != 1 || partial[0].Status != calendariusmodels.FinancialChargeStatusUnavailable || partial[0].Diagnostics[0] != "partial_billing_period_policy_unknown" {
+		t.Fatalf("partial=%+v", partial)
 	}
 	source.value.EffectiveFromISO = "2026-09-01"
-	full, err := projectOneFinancialAgreementCharges(source, happening, from, from.AddDate(0, 1, 0), map[string]*dbo4calendarius.CalendarDayDbo{})
-	if err != nil || len(full) != 1 || full[0].Status != calendariusmodels.FinancialChargeStatusAvailable || full[0].ChargeID != partial[0].ChargeID {
-		t.Fatalf("full=%+v partial=%+v err=%v", full, partial, err)
+	full := projectOneFinancialAgreementCharges(source, happening, from, from.AddDate(0, 1, 0), map[string]*dbo4calendarius.CalendarDayDbo{})
+	if len(full) != 1 || full[0].Status != calendariusmodels.FinancialChargeStatusAvailable || full[0].ChargeID != partial[0].ChargeID {
+		t.Fatalf("full=%+v partial=%+v", full, partial)
 	}
 }
 

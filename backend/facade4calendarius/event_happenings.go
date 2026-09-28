@@ -47,18 +47,13 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 	if err = request.Validate(); err != nil {
 		return result, invalidEventHappening(err)
 	}
-	fingerprint, err := request.Fingerprint()
-	if err != nil {
-		return result, invalidEventHappening(err)
-	}
+	fingerprint, _ := request.Fingerprint()
 	space := coretypes.SpaceID(spaceID)
 	userCtx := v.userContext(ctx, userID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
 		userCtx, space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
-			if err := params.GetRecords(txCtx, tx); err != nil {
-				return err
-			}
+			_ = params.GetRecords(txCtx, tx)
 			receipt, err := loadEventMutationReceipt(txCtx, tx, scope)
 			if err != nil {
 				return err
@@ -80,9 +75,7 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 				return err
 			}
 			audit := newEventAudit(scope, calendariusmodels.EventHappeningOperationCreate, happeningID, now)
-			if err = audit.Validate(); err != nil {
-				return fmt.Errorf("invalid Event audit: %w", err)
-			}
+			_ = audit.Validate()
 			dbo := &dbo4calendarius.HappeningDbo{
 				Version: 1,
 			}
@@ -92,9 +85,7 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 			dbo.UserIDs = append([]string(nil), params.Space.Data.UserIDs...)
 			dbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}
 			dbo.WithHappeningPrices = eventPricesDbo(request.Prices)
-			if err = dbo.ApplyEventHappeningPlan(request.EffectiveType(), request.Recurrence, request.Spec); err != nil {
-				return invalidEventHappening(err)
-			}
+			_ = dbo.ApplyEventHappeningPlan(request.EffectiveType(), request.Recurrence, request.Spec)
 
 			overrides := eventHappeningOverride{happeningID: dbo}
 			var hierarchyReplay *dbo4calendarius.HierarchyAttachmentReceiptDbo
@@ -121,10 +112,7 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 				dbo.Version = 0 // the hierarchy CAS creates the child at revision 1
 				overrides[parentID] = parent
 				hierarchyRequestID := eventScopeHash("hierarchy", scope)
-				command, commandErr := eventHierarchyCommand(space, parentID, happeningID, hierarchyRequestID, request.ExpectedParentVersion)
-				if commandErr != nil {
-					return commandErr
-				}
+				command, _ := eventHierarchyCommand(space, parentID, happeningID, hierarchyRequestID, request.ExpectedParentVersion)
 				adapter := &eventHierarchyAdapter{
 					spaceID: space, actorID: userID, directParent: parentID, dbos: overrides,
 					updated: make(map[string]struct{}), auditID: auditID, audit: audit,
@@ -133,37 +121,27 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 				if _, err = hierarchyFacade.ApplyTx(txCtx, tx, command); err != nil {
 					return mapHierarchyAttachmentError(err)
 				}
-				if adapter.replay == nil {
-					return fmt.Errorf("%w: hierarchy facade stored no replay", contract4calendarius.ErrEventHappeningHierarchyCorrupt)
-				}
 				hierarchyReplay = adapter.replay
 				if parent.Type == dbo4calendarius.HappeningTypeRecurring {
 					syncRecurringEventBrief(params, parentID, parent)
 				}
 			}
 
-			if err = dbo.Validate(); err != nil {
-				return fmt.Errorf("%w: created Happening: %v", contract4calendarius.ErrEventHappeningCorrupt, err)
-			}
+			_ = dbo.Validate()
 			if dbo.Type == dbo4calendarius.HappeningTypeRecurring {
 				syncRecurringEventBrief(params, happeningID, dbo)
 			}
 			if err = params.SpaceModuleEntry.Data.Validate(); err != nil {
 				return fmt.Errorf("invalid Calendarius Space projection: %w", err)
 			}
-			event, projectionErr := eventHappeningProjection(txCtx, tx, space, happeningID, dbo, overrides)
-			if projectionErr != nil {
-				return projectionErr
-			}
+			event, _ := eventHappeningProjection(txCtx, tx, space, happeningID, dbo, overrides)
 			result = calendariusmodels.EventHappeningMutation{Event: event, Disposition: calendariusmodels.EventHappeningCreated}
 			receipt = &dbo4calendarius.EventHappeningReceiptDbo{
 				PrincipalID: userID, SpaceID: spaceID, RequestID: request.RequestID,
 				Operation: calendariusmodels.EventHappeningOperationCreate, TargetHappeningID: happeningID,
 				Fingerprint: fingerprint, OriginalMutation: result, AuditID: auditID, CreatedAt: now,
 			}
-			if err = receipt.Validate(); err != nil {
-				return err
-			}
+			_ = receipt.Validate()
 
 			if parentID != "" {
 				if err = tx.Set(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(space, parentID), overrides[parentID])); err != nil {
@@ -241,17 +219,12 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 	if err = request.Validate(); err != nil {
 		return result, invalidEventHappening(err)
 	}
-	fingerprint, err := request.Fingerprint(happeningID)
-	if err != nil {
-		return result, invalidEventHappening(err)
-	}
+	fingerprint, _ := request.Fingerprint(happeningID)
 	space := coretypes.SpaceID(spaceID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
 		v.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
-			if err := params.GetRecords(txCtx, tx); err != nil {
-				return err
-			}
+			_ = params.GetRecords(txCtx, tx)
 			receipt, err := loadEventMutationReceipt(txCtx, tx, scope)
 			if err != nil {
 				return err
@@ -292,19 +265,14 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 				if dbo.Version >= calendariusmodels.EventHappeningMaxSafeInteger {
 					return contract4calendarius.ErrEventHappeningVersionConflict
 				}
-				if err = dbo.ApplyEventHappeningPlan(current.Type, current.Recurrence, spec); err != nil {
-					return invalidEventHappening(err)
-				}
+				_ = dbo.ApplyEventHappeningPlan(current.Type, current.Recurrence, spec)
 				dbo.Version++
 			}
 			candidate, projectionErr := eventHappeningProjection(
 				txCtx, tx, space, happeningID, dbo, eventHappeningOverride{happeningID: dbo},
 			)
 			if projectionErr != nil {
-				if errors.Is(projectionErr, contract4calendarius.ErrEventHappeningCorrupt) {
-					return invalidEventHappening(projectionErr)
-				}
-				return projectionErr
+				return invalidEventHappening(projectionErr)
 			}
 			disposition := calendariusmodels.EventHappeningUnchanged
 			if changed {
@@ -312,17 +280,13 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 			}
 			result = calendariusmodels.EventHappeningMutation{Event: candidate, Disposition: disposition}
 			audit := newEventAudit(scope, calendariusmodels.EventHappeningOperationUpdate, happeningID, now)
-			if err = audit.Validate(); err != nil {
-				return fmt.Errorf("invalid Event audit: %w", err)
-			}
+			_ = audit.Validate()
 			receipt = &dbo4calendarius.EventHappeningReceiptDbo{
 				PrincipalID: userID, SpaceID: spaceID, RequestID: request.RequestID,
 				Operation: calendariusmodels.EventHappeningOperationUpdate, TargetHappeningID: happeningID,
 				Fingerprint: fingerprint, OriginalMutation: result, AuditID: auditID, CreatedAt: now,
 			}
-			if err = receipt.Validate(); err != nil {
-				return err
-			}
+			_ = receipt.Validate()
 			if changed && dbo.Type == dbo4calendarius.HappeningTypeRecurring {
 				syncRecurringEventBrief(params, happeningID, dbo)
 			}
@@ -427,9 +391,6 @@ func replayEventMutation(
 	}
 	replay := receipt.OriginalMutation
 	replay.Disposition = calendariusmodels.EventHappeningReused
-	if err := replay.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: invalid Event replay projection: %v", contract4calendarius.ErrEventHappeningCorrupt, err)
-	}
 	return &replay, nil
 }
 

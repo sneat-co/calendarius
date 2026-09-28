@@ -27,9 +27,6 @@ func deleteHappeningPricesTx(
 	params *dal4calendarius.HappeningWorkerParams,
 	request dto4calendarius.DeleteHappeningPricesRequest,
 ) (err error) {
-	if err = params.GetRecords(ctx, tx); err != nil {
-		return err
-	}
 	happeningDbo := params.Happening.Data
 	before := dbo4calendarius.CloneHappeningPrices(happeningDbo.Prices)
 

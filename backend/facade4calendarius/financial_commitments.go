@@ -145,13 +145,15 @@ func financialCommitmentFact(params *dal4calendarius.HappeningWorkerParams, from
 		}
 		date := occurrence.Start.UTC().Format(time.DateOnly)
 		item := calendariusmodels.FinancialCommitmentOccurrenceFact{OccurrenceID: occurrence.SlotID + "@" + date, SlotID: occurrence.SlotID, ScheduledDate: date, EffectiveDate: date, ContactLinks: commitmentContactLinks(financialContactLinks(params, occurrence.SlotID)), Diagnostics: make([]string, 0)}
-		if adjustment, slot := days[date].GetAdjustment(params.Happening.ID, occurrence.SlotID); adjustment != nil && slot != nil {
-			if slot.Cancellation != nil {
-				item.CancellationFinancialEffect = "unknown"
-			}
-			if slot.Adjustment != nil && slot.Adjustment.Start.Date != "" && slot.Adjustment.Start.Date != date {
-				item.EffectiveDate = slot.Adjustment.Start.Date
-				item.DateAdjustmentFinancialEffect = "unknown"
+		if day := days[date]; day != nil {
+			if adjustment, slot := day.GetAdjustment(params.Happening.ID, occurrence.SlotID); adjustment != nil && slot != nil {
+				if slot.Cancellation != nil {
+					item.CancellationFinancialEffect = "unknown"
+				}
+				if slot.Adjustment != nil && slot.Adjustment.Start.Date != "" && slot.Adjustment.Start.Date != date {
+					item.EffectiveDate = slot.Adjustment.Start.Date
+					item.DateAdjustmentFinancialEffect = "unknown"
+				}
 			}
 		}
 		fact.Occurrences = append(fact.Occurrences, item)

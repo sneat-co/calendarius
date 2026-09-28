@@ -2,6 +2,9 @@ package facade4calendarius
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestListFinancialAgreementsTargetsHappeningAndPaginatesAllCoverage(t *testing.T) {
@@ -85,4 +89,196 @@ func TestListFinancialAgreementsTargetsHappeningAndPaginatesAllCoverage(t *testi
 	if _, err = service.List(ctx, pricesTestUserID, calendariusmodels.FinancialAgreementListRequest{OwnerSpaceID: "otherspace", HappeningID: pricesTestHappeningID, PageSize: 10}); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("other Space error=%v", err)
 	}
+}
+
+func TestFinancialAgreementService_List_Validation(t *testing.T) {
+	service := NewFinancialAgreementService(sneatcoretesting.NewMemoryDB())
+
+	// Unauthorized
+	_, err := service.List(context.Background(), "", calendariusmodels.FinancialAgreementListRequest{})
+	assert.True(t, errors.Is(err, facade.ErrUnauthorized))
+
+	// Invalid request
+	_, err = service.List(context.Background(), "user1", calendariusmodels.FinancialAgreementListRequest{})
+	assert.Error(t, err)
+}
+
+type customQueryDB struct {
+	dal.DB
+	records []record.Record
+	err     error
+}
+
+func (db customQueryDB) RunReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker, options ...dal.TransactionOption) error {
+	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return worker(ctx, customQueryTx{ReadwriteTransaction: tx, records: db.records, err: db.err})
+	}, options...)
+}
+
+type customQueryTx struct {
+	dal.ReadwriteTransaction
+	records []record.Record
+	err     error
+}
+
+func (tx customQueryTx) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
+	if tx.err != nil {
+		return nil, tx.err
+	}
+	if tx.records != nil {
+		return dal.NewRecordsReader(tx.records), nil
+	}
+	return tx.ReadwriteTransaction.ExecuteQueryToRecordsReader(ctx, query)
+}
+
+func TestFinancialAgreementService_List_QueryFails(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	queryErr := errors.New("simulated query failure")
+	service := NewFinancialAgreementService(customQueryDB{DB: db, err: queryErr})
+	req := calendariusmodels.FinancialAgreementListRequest{
+		OwnerSpaceID: string(pricesTestSpaceID),
+		HappeningID:  pricesTestHappeningID,
+		PageSize:     10,
+	}
+	_, err := service.List(ctx, pricesTestUserID, req)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "list financial agreements")
+}
+
+func TestFinancialAgreementService_List_ExceedsMaxTargeted(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	records := make([]record.Record, maxTargetedFinancialAgreements+1)
+	for i := range records {
+		records[i] = record.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(pricesTestSpaceID, "agr"), &dbo4calendarius.FinancialAgreementDbo{})
+	}
+	service := NewFinancialAgreementService(customQueryDB{DB: db, records: records})
+	req := calendariusmodels.FinancialAgreementListRequest{
+		OwnerSpaceID: string(pricesTestSpaceID),
+		HappeningID:  pricesTestHappeningID,
+		PageSize:     10,
+	}
+	res, err := service.List(ctx, pricesTestUserID, req)
+	assert.NoError(t, err)
+	assert.False(t, res.SnapshotConsistent)
+	assert.Equal(t, "query_limit", res.IncompleteReason)
+}
+
+func TestFinancialAgreementService_List_InvalidRecordID(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	// Record with integer ID instead of string ID
+	rec := record.NewRecordWithData(record.NewKeyWithID(dbo4calendarius.FinancialAgreementsCollection, 123), &dbo4calendarius.FinancialAgreementDbo{})
+	service := NewFinancialAgreementService(customQueryDB{DB: db, records: []record.Record{rec}})
+	req := calendariusmodels.FinancialAgreementListRequest{
+		OwnerSpaceID: string(pricesTestSpaceID),
+		HappeningID:  pricesTestHappeningID,
+		PageSize:     10,
+	}
+	_, err := service.List(ctx, pricesTestUserID, req)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "financial agreement has invalid ID")
+}
+
+func TestFinancialAgreementService_List_EscapedQueryScope(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	// Record has mismatched happening ID
+	escaped := &dbo4calendarius.FinancialAgreementDbo{
+		FinancialAgreementSnapshotDbo: dbo4calendarius.FinancialAgreementSnapshotDbo{
+			OwnerSpaceID: string(pricesTestSpaceID),
+			HappeningID:  "different-happening-id",
+		},
+	}
+	rec := record.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(pricesTestSpaceID, "agr1"), escaped)
+	service := NewFinancialAgreementService(customQueryDB{DB: db, records: []record.Record{rec}})
+	req := calendariusmodels.FinancialAgreementListRequest{
+		OwnerSpaceID: string(pricesTestSpaceID),
+		HappeningID:  pricesTestHappeningID,
+		PageSize:     10,
+	}
+	_, err := service.List(ctx, pricesTestUserID, req)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "financial agreement escaped targeted query scope")
+}
+
+func TestFinancialAgreementService_List_InvalidPersistedFact(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	// Record has invalid State
+	invalidFact := &dbo4calendarius.FinancialAgreementDbo{
+		FinancialAgreementSnapshotDbo: dbo4calendarius.FinancialAgreementSnapshotDbo{
+			OwnerSpaceID: string(pricesTestSpaceID),
+			HappeningID:  pricesTestHappeningID,
+			State:        "invalid_state",
+		},
+	}
+	rec := record.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(pricesTestSpaceID, "agr1"), invalidFact)
+	service := NewFinancialAgreementService(customQueryDB{DB: db, records: []record.Record{rec}})
+	req := calendariusmodels.FinancialAgreementListRequest{
+		OwnerSpaceID: string(pricesTestSpaceID),
+		HappeningID:  pricesTestHappeningID,
+		PageSize:     10,
+	}
+	_, err := service.List(ctx, pricesTestUserID, req)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid persisted financial agreement")
+}
+
+func TestFinancialAgreementService_List_CursorErrors(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedRecurringHappeningWithParticipant(t, ctx, db)
+	resolveTestFinancialEnrollment(t, ctx, db)
+	if err := SetHappeningPrices(facade.NewContextWithUserID(ctx, pricesTestUserID), priceRequest(12000)); err != nil {
+		t.Fatal(err)
+	}
+	happening := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID)
+	if err := db.Get(ctx, happening.Record); err != nil {
+		t.Fatal(err)
+	}
+	saveReq := validAgreementSaveRequest(happening.Data.Prices[0].ID, happening.Data.PriceRevision)
+	service := newTestFinancialAgreementService(db)
+	if _, err := service.Save(ctx, pricesTestUserID, saveReq); err != nil {
+		t.Fatal(err)
+	}
+
+	baseReq := calendariusmodels.FinancialAgreementListRequest{
+		OwnerSpaceID: string(pricesTestSpaceID),
+		HappeningID:  pricesTestHappeningID,
+		PageSize:     10,
+	}
+
+	// 1. Invalid base64 cursor
+	req := baseReq
+	req.Cursor = "not-base64-!!!"
+	_, err := service.List(ctx, pricesTestUserID, req)
+	assert.True(t, errors.Is(err, ErrFinancialAgreementListCursor))
+
+	// 2. Cursor with offset < 1 (e.g. offset 0)
+	req = baseReq
+	req.Cursor = encodeFinancialAgreementListCursor(baseReq, 0, "dummy-digest")
+	_, err = service.List(ctx, pricesTestUserID, req)
+	assert.True(t, errors.Is(err, ErrFinancialAgreementListCursor))
+
+	// 3. Cursor with mismatch digest
+	req = baseReq
+	req.Cursor = encodeFinancialAgreementListCursor(baseReq, 1, "wrong-digest")
+	_, err = service.List(ctx, pricesTestUserID, req)
+	assert.True(t, errors.Is(err, ErrFinancialAgreementListCursor))
+
+	// 4. Cursor with offset > len(all)
+	first, err := service.List(ctx, pricesTestUserID, baseReq)
+	assert.NoError(t, err)
+	assert.Len(t, first.Agreements, 1)
+
+	payload, _ := json.Marshal(first.Agreements)
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+
+	req = baseReq
+	req.Cursor = encodeFinancialAgreementListCursor(baseReq, 999, digest)
+	_, err = service.List(ctx, pricesTestUserID, req)
+	assert.True(t, errors.Is(err, ErrFinancialAgreementListCursor))
 }

@@ -163,3 +163,53 @@ func TestGetActiveSingleHappenings_ReturnsSeeded(t *testing.T) {
 		t.Errorf("expected status=%q, got %q", dbo4calendarius.HappeningStatusActive, h.Data.Status)
 	}
 }
+
+type failExecuteQueryDB struct {
+	dal.DB
+	err error
+}
+
+func (db failExecuteQueryDB) RunReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker, options ...dal.TransactionOption) error {
+	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return worker(ctx, failExecuteQueryTx{ReadwriteTransaction: tx, err: db.err})
+	}, options...)
+}
+
+type failExecuteQueryTx struct {
+	dal.ReadwriteTransaction
+	err error
+}
+
+func (tx failExecuteQueryTx) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
+	return nil, tx.err
+}
+
+func TestGetActiveSingleHappenings_QueryError(t *testing.T) {
+	memDB := sneatcoretesting.NewMemoryDB()
+	seedSpaceInDB(t, memDB, []string{testSinglesUserID})
+	queryErr := errors.New("simulated query failure")
+	ctx := facade.WithSneatDB(context.Background(), failExecuteQueryDB{DB: memDB, err: queryErr})
+	userCtx := facade.NewContextWithUserID(ctx, testSinglesUserID)
+	_, err := GetActiveSingleHappenings(userCtx, dto4spaceus.SpaceRequest{SpaceID: testSinglesSpaceID})
+	if err == nil || !errors.Is(err, queryErr) {
+		t.Fatalf("expected error wrapping %v, got %v", queryErr, err)
+	}
+}
+
+func seedSpaceInDB(t *testing.T, db dal.DB, userIDs []string) {
+	t.Helper()
+	now := time.Now()
+	space := dbo4spaceus.NewSpaceEntry(testSinglesSpaceID)
+	space.Data.Type = coretypes.SpaceTypeFamily
+	space.Data.Title = "Test family"
+	space.Data.Status = dbmodels.StatusActive
+	space.Data.CreatedAt = now
+	space.Data.CreatedBy = "seed"
+	space.Data.IncreaseVersion(now, "seed")
+	space.Data.UserIDs = userIDs
+	if err := db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Insert(ctx, space.Record)
+	}); err != nil {
+		t.Fatalf("seed space failed: %v", err)
+	}
+}

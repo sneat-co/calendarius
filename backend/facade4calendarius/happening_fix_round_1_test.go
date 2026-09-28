@@ -16,10 +16,12 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/assert"
 	"github.com/strongo/validation"
 )
 
@@ -471,6 +473,54 @@ func TestUpdateHappeningTextsWithAMissingBriefDoesNotFail(t *testing.T) {
 	if brief.Title != "Thursday guitar renamed" {
 		t.Errorf("the rebuilt brief has the wrong title: %q", brief.Title)
 	}
+}
+
+func TestUpdateHappeningTexts_MissingHappeningFails(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedCalendariusModuleRecord(t, ctx, db)
+	ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	req := dto4calendarius.UpdateHappeningRequest{
+		HappeningRequest: dto4calendarius.HappeningRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
+			HappeningID:  "non-existent",
+		},
+		Title: strPtr("New Title"),
+	}
+	err := UpdateHappeningTexts(ctxWithUser, req)
+	if err == nil {
+		t.Fatal("expected error for non-existent happening")
+	}
+}
+
+type failGetMultiTx struct {
+	dal.ReadwriteTransaction
+	err error
+}
+
+func (tx failGetMultiTx) GetMulti(context.Context, []dalrecord.Record) error {
+	return tx.err
+}
+
+func TestUpdateHappeningTextsTxWorker_GetRecordsFails(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
+
+	space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
+	spaceModule := dal4calendarius.NewCalendariusSpaceEntry(pricesTestSpaceID)
+	params := &dal4calendarius.HappeningWorkerParams{
+		CalendariusSpaceWorkerParams: &dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]{
+			SpaceWorkerParams: &dal4spaceus.SpaceWorkerParams{
+				Space: space,
+			},
+			SpaceModuleEntry: spaceModule,
+		},
+		Happening: dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, "h1"),
+	}
+	tx := failGetMultiTx{err: errors.New("simulated get multi error")}
+	err := updateHappeningTextsTxWorker(ctxWithUser, tx, params, dto4calendarius.UpdateHappeningRequest{})
+	assert.Error(t, err)
 }
 
 // ─── MB-1-R: adjust_slot stored roles outside the vocabulary ───

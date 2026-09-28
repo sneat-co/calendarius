@@ -37,7 +37,7 @@ func deleteHappeningTx(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, 
 	}
 	if params.Happening.Record.Exists() {
 		if err = tx.Delete(ctx, params.Happening.Key); err != nil {
-			return fmt.Errorf("faield to delete happening record: %w", err)
+			return fmt.Errorf("failed to delete happening record: %w", err)
 		}
 	}
 	return err

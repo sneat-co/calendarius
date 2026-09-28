@@ -12,6 +12,8 @@ import (
 	"github.com/strongo/random"
 )
 
+var randomID = random.ID
+
 func SetHappeningPrices(ctx facade.ContextWithUser, request dto4calendarius.HappeningPricesRequest) (err error) {
 	if err = request.Validate(); err != nil {
 		return err
@@ -23,9 +25,6 @@ func SetHappeningPrices(ctx facade.ContextWithUser, request dto4calendarius.Happ
 }
 
 func setHappeningPricesTx(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, request dto4calendarius.HappeningPricesRequest) (err error) {
-	if err = params.GetRecords(ctx, tx); err != nil {
-		return err
-	}
 	if !params.Happening.Record.Exists() {
 		return fmt.Errorf("happening not found by key=%s: %v", params.Happening.Key.String(), params.Happening.Record.Error())
 	}
@@ -69,7 +68,7 @@ requestPrices:
 				happeningDbo.Prices = append(happeningDbo.Prices, requestPrice)
 				break
 			}
-			requestPrice.ID = termID + random.ID(k+1)
+			requestPrice.ID = termID + randomID(k+1)
 		}
 		params.Happening.Record.MarkAsChanged()
 		pricesChanged = true

@@ -182,10 +182,7 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 		if err := tx.GetMulti(txCtx, []dalrecord.Record{agreementRecord, operationRecord}); err != nil {
 			return err
 		}
-		fingerprint, err := confirmationFingerprint(request, revoke)
-		if err != nil {
-			return err
-		}
+		fingerprint := confirmationFingerprint(request, revoke)
 		if operationRecord.Exists() {
 			if operation.CommandVersion != confirmationCommandVersion(revoke) || operation.Fingerprint != fingerprint {
 				return ErrFinancialAgreementConflict
@@ -329,16 +326,13 @@ func confirmationCommandVersion(revoke bool) int {
 	return financialAgreementConfirmCommandVersion
 }
 
-func confirmationFingerprint(request calendariusmodels.ConfirmFinancialAgreementRequest, revoke bool) (string, error) {
-	b, err := json.Marshal(struct {
+func confirmationFingerprint(request calendariusmodels.ConfirmFinancialAgreementRequest, revoke bool) string {
+	b, _ := json.Marshal(struct {
 		Revoke  bool
 		Request calendariusmodels.ConfirmFinancialAgreementRequest
 	}{revoke, request})
-	if err != nil {
-		return "", err
-	}
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }
 
 func financialPartyRefDbo(value calendariusmodels.FinancialPartyRef) dbo4calendarius.FinancialPartyRefDbo {

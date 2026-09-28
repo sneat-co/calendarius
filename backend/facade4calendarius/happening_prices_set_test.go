@@ -9,15 +9,19 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/assert"
+	"github.com/strongo/decimal"
 )
 
 const (
@@ -210,4 +214,160 @@ func readRecurringBriefByID(t *testing.T, ctx context.Context, db dal.DB, happen
 		t.Fatalf("recurring happening brief %q is missing from the space module record", happeningID)
 	}
 	return brief
+}
+
+func TestSetHappeningPrices_InvalidRequest(t *testing.T) {
+	ctx := facade.NewContextWithUserID(context.Background(), pricesTestUserID)
+	err := SetHappeningPrices(ctx, dto4calendarius.HappeningPricesRequest{})
+	assert.Error(t, err)
+}
+
+func TestSetHappeningPricesTx_HappeningNotFound(t *testing.T) {
+	ctx := context.Background()
+	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	params := &dal4calendarius.HappeningWorkerParams{
+		Happening: dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID),
+	}
+	params.Happening.Record.SetError(dalrecord.ErrRecordNotFound)
+	err := setHappeningPricesTx(userCtx, nil, params, dto4calendarius.HappeningPricesRequest{})
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "happening not found by key")
+}
+
+func TestSetHappeningPrices_UpdateExistingPrice_ExpenseQuantityAndTerm(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedRecurringHappeningWithParticipant(t, ctx, db)
+	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
+
+	// Set initial price
+	setReq := dto4calendarius.HappeningPricesRequest{
+		HappeningRequest: dto4calendarius.HappeningRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
+			HappeningID:  pricesTestHappeningID,
+		},
+		WithHappeningPrices: dbo4calendarius.WithHappeningPrices{
+			Prices: []*dbo4calendarius.HappeningPrice{
+				{
+					ID:              "month",
+					Term:            dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitMonth, Length: 1},
+					Amount:          money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(1000)),
+					ExpenseQuantity: 1,
+				},
+			},
+		},
+	}
+	if err := SetHappeningPrices(userCtx, setReq); err != nil {
+		t.Fatalf("SetHappeningPrices failed: %v", err)
+	}
+
+	hInitial := readPriceHappening(t, ctx, db)
+	existingID := hInitial.Prices[0].ID
+
+	// Update existing price with new Term, Amount, and ExpenseQuantity
+	updateReq := dto4calendarius.HappeningPricesRequest{
+		HappeningRequest: setReq.HappeningRequest,
+		WithHappeningPrices: dbo4calendarius.WithHappeningPrices{
+			Prices: []*dbo4calendarius.HappeningPrice{
+				{
+					ID:              existingID,
+					Term:            dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitMonth, Length: 2},
+					Amount:          money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(2500)),
+					ExpenseQuantity: 3,
+				},
+			},
+		},
+	}
+	if err := SetHappeningPrices(userCtx, updateReq); err != nil {
+		t.Fatalf("SetHappeningPrices update failed: %v", err)
+	}
+
+	h := readPriceHappening(t, ctx, db)
+	p := h.GetPriceByID(existingID)
+	assert.NotNil(t, p)
+	assert.Equal(t, 2, p.Term.Length)
+	assert.Equal(t, decimal.Decimal64p2(2500), p.Amount.Value)
+	assert.Equal(t, 3, p.ExpenseQuantity)
+}
+
+func TestSetHappeningPrices_MultiplePricesSameTerm(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedRecurringHappeningWithParticipant(t, ctx, db)
+	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
+
+	// Set 2 prices with the identical Term so the second one collides on k=0 and gets a randomized ID on k=1
+	setReq := dto4calendarius.HappeningPricesRequest{
+		HappeningRequest: dto4calendarius.HappeningRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
+			HappeningID:  pricesTestHappeningID,
+		},
+		WithHappeningPrices: dbo4calendarius.WithHappeningPrices{
+			Prices: []*dbo4calendarius.HappeningPrice{
+				{Term: dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitMonth, Length: 1}, Amount: money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(1000))},
+				{Term: dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitMonth, Length: 1}, Amount: money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(2000))},
+			},
+		},
+	}
+	if err := SetHappeningPrices(userCtx, setReq); err != nil {
+		t.Fatalf("SetHappeningPrices failed: %v", err)
+	}
+
+	h := readPriceHappening(t, ctx, db)
+	assert.Len(t, h.Prices, 2)
+	assert.NotEqual(t, h.Prices[0].ID, h.Prices[1].ID)
+}
+
+func TestSetHappeningPricesTx_TooManyAttempts(t *testing.T) {
+	oldRandomID := randomID
+	defer func() { randomID = oldRandomID }()
+	randomID = func(_ int) string { return "dup" }
+
+	ctx := context.Background()
+	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	params := &dal4calendarius.HappeningWorkerParams{
+		Happening: dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID),
+	}
+	// Existing prices already contain both "month1" and "month1dup"
+	params.Happening.Data.Prices = []*dbo4calendarius.HappeningPrice{
+		{ID: "month1", Term: dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitMonth, Length: 1}},
+		{ID: "month1dup", Term: dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitMonth, Length: 1}},
+	}
+	req := dto4calendarius.HappeningPricesRequest{
+		WithHappeningPrices: dbo4calendarius.WithHappeningPrices{
+			Prices: []*dbo4calendarius.HappeningPrice{
+				{Term: dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitMonth, Length: 1}},
+			},
+		},
+	}
+	err := setHappeningPricesTx(userCtx, nil, params, req)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "too many attempts to generate unique requestPrice ContactID")
+}
+
+func TestSetHappeningPricesTx_AppendRevisionFails(t *testing.T) {
+	ctx := context.Background()
+	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	uCtx := facade.NewUserContext(pricesTestUserID)
+	space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
+	spaceModule := dal4calendarius.NewCalendariusSpaceEntry(pricesTestSpaceID)
+	swp := dal4spaceus.NewSpaceWorkerParams(uCtx, pricesTestSpaceID)
+	swp.Space = space
+	params := &dal4calendarius.HappeningWorkerParams{
+		CalendariusSpaceWorkerParams: &dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]{
+			SpaceWorkerParams: swp,
+			SpaceModuleEntry:  spaceModule,
+		},
+		Happening: dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID),
+	}
+	req := dto4calendarius.HappeningPricesRequest{
+		WithHappeningPrices: dbo4calendarius.WithHappeningPrices{
+			Prices: []*dbo4calendarius.HappeningPrice{
+				{Term: dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitMonth, Length: 1}, Amount: money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(1000))},
+			},
+		},
+		Reason: string(make([]byte, 501)), // reason > 500 characters triggers revision validation failure
+	}
+	err := setHappeningPricesTx(userCtx, nil, params, req)
+	assert.Error(t, err)
 }

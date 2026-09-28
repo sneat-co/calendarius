@@ -9,6 +9,8 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestGetRecurringHappeningBriefs_InvalidRequest(t *testing.T) {
@@ -36,4 +38,18 @@ func TestGetRecurringHappeningBriefs_ValidRequest_DBError(t *testing.T) {
 	if !errors.Is(err, dbErr) {
 		t.Errorf("expected error to wrap DB error, got: %v", err)
 	}
+}
+
+func TestGetRecurringHappeningBriefs_Success(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedCalendariusModuleRecord(t, ctx, db)
+	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	createTaggedHappening(t, userCtx, "guitar")
+
+	briefs, err := GetRecurringHappeningBriefs(userCtx, dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assert.Len(t, briefs, 1)
 }

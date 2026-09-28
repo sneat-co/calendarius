@@ -24,13 +24,12 @@ func CancelSlotAdjustment(ctx facade.ContextWithUser, request dto4calendarius.Ha
 		switch params.Happening.Data.Type {
 		case dbo4calendarius.HappeningTypeSingle:
 			return errors.New("only recurring happenings can be adjusted, single happenings should be updated")
-		case dbo4calendarius.HappeningTypeRecurring:
+		default:
 			if err = cancelAdjustment(ctx, tx, params, request); err != nil {
 				return fmt.Errorf("failed to cancel adjustment of a recurring happening: %w", err)
 			}
 			return err
 		}
-		return
 	}
 
 	if err = dal4calendarius.RunHappeningSpaceWorker(ctx, request.HappeningRequest, worker); err != nil {
@@ -90,13 +89,12 @@ func AdjustSlot(ctx facade.ContextWithUser, request dto4calendarius.HappeningSlo
 		switch params.Happening.Data.Type {
 		case dbo4calendarius.HappeningTypeSingle:
 			return errors.New("only recurring happenings can be adjusted, single happenings should be updated")
-		case dbo4calendarius.HappeningTypeRecurring:
+		default:
 			if err = adjustSlotInCalendarDay(ctx, tx, params, request); err != nil {
 				return fmt.Errorf("failed to adjust recurring happening: %w", err)
 			}
 			return err
 		}
-		return
 	}
 
 	if err = dal4calendarius.RunHappeningSpaceWorker(ctx, request.HappeningRequest, worker); err != nil {

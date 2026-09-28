@@ -3,6 +3,7 @@ package facade4calendarius
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,12 +13,15 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	contractfacade "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/strongo/strongoapp/with"
 )
 
 type uncomparableDateTaskTransaction struct {
@@ -202,3 +206,519 @@ func TestSourceLinkedDateTaskRequiresCurrentMembershipBeforeReplay(t *testing.T)
 		t.Fatalf("replay after removal err=%v", err)
 	}
 }
+
+type mockDateTaskTx struct {
+	dal.ReadwriteTransaction
+	getMultiCount      int
+	failGetMultiAfter  int
+	failInsert         bool
+	failRevisionInsert bool
+	failSet            bool
+}
+
+func (m *mockDateTaskTx) GetMulti(ctx context.Context, records []dalrecord.Record) error {
+	m.getMultiCount++
+	if m.failGetMultiAfter > 0 && m.getMultiCount >= m.failGetMultiAfter {
+		return errors.New("simulated get multi error")
+	}
+	return m.ReadwriteTransaction.GetMulti(ctx, records)
+}
+
+func (m *mockDateTaskTx) Insert(ctx context.Context, record dalrecord.Record, opts ...dal.InsertOption) error {
+	if m.failInsert {
+		return errors.New("simulated insert error")
+	}
+	if m.failRevisionInsert && record.Key().Collection() == "linkedDateTaskRevisions" {
+		return errors.New("simulated revision insert error")
+	}
+	return m.ReadwriteTransaction.Insert(ctx, record, opts...)
+}
+
+func (m *mockDateTaskTx) Set(ctx context.Context, record dalrecord.Record) error {
+	if m.failSet {
+		return errors.New("simulated set error")
+	}
+	return m.ReadwriteTransaction.Set(ctx, record)
+}
+
+func TestPreparedSourceLinkedDateTaskMutation_ApplyErrors(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+
+	var nilPrepared *preparedSourceLinkedDateTaskMutation
+	if err := nilPrepared.Apply(ctx, nil); err == nil || err.Error() != "source-linked date task plan is empty" {
+		t.Fatalf("unexpected nil error: %v", err)
+	}
+
+	emptyPrepared := &preparedSourceLinkedDateTaskMutation{}
+	if err := emptyPrepared.Apply(ctx, nil); err == nil || err.Error() != "source-linked date task plan is empty" {
+		t.Fatalf("unexpected empty error: %v", err)
+	}
+
+	if sameSourceTaskTransaction(nil, nil) {
+		t.Fatal("nil transactions should not be equal")
+	}
+	var dummyTx1, dummyTx2 uncomparableDateTaskTransaction
+	if sameSourceTaskTransaction(dummyTx1, nil) || sameSourceTaskTransaction(nil, dummyTx2) {
+		t.Fatal("nil check failed in sameSourceTaskTransaction")
+	}
+
+	tx1 := &mockDateTaskTx{}
+	tx2 := &mockDateTaskTx{}
+	prep := &preparedSourceLinkedDateTaskMutation{
+		tx:    tx1,
+		apply: func(context.Context, dal.ReadwriteTransaction) error { return nil },
+	}
+	if err := prep.Apply(ctx, tx2); err == nil || err.Error() != "source-linked date task plan must be applied to the transaction that prepared it" {
+		t.Fatalf("unexpected mismatch tx error: %v", err)
+	}
+}
+
+func TestPlanSourceLinkedDateTask_ValidationAndNilErrors(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	provider := NewSourceLinkedDateTaskProvider()
+
+	req := linkedDateTaskRequest("due-test", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive)
+
+	// nil tx
+	if _, err := provider.PlanSourceLinkedDateTask(ctx, nil, pricesTestUserID, req); err == nil || err.Error() != "transaction and actorUserID are required" {
+		t.Fatalf("expected tx required error, got: %v", err)
+	}
+
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		// empty actorUserID
+		if _, err := provider.PlanSourceLinkedDateTask(ctx, tx, "", req); err == nil || err.Error() != "transaction and actorUserID are required" {
+			t.Fatalf("expected actorUserID required error, got: %v", err)
+		}
+
+		// invalid request
+		if _, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, calendariusmodels.MutateSourceLinkedDateTaskRequest{}); err == nil {
+			t.Fatal("expected request validation error")
+		}
+		return nil
+	})
+}
+
+func TestPlanSourceLinkedDateTask_SortSliceMultipleRelated(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	provider := NewSourceLinkedDateTaskProvider()
+
+	req := linkedDateTaskRequest("due-sort", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive)
+	req.Related = []calendariusmodels.SourceLinkedDateTaskRelatedRef{
+		{ItemRef: coretypes.ItemRef{ExtID: "debtus", Collection: "sourceObligations", ItemID: "bill2"}, Role: "role-b"},
+		{ItemRef: coretypes.ItemRef{ExtID: "debtus", Collection: "sourceObligations", ItemID: "bill1"}, Role: "role-z"},
+		{ItemRef: coretypes.ItemRef{ExtID: "debtus", Collection: "sourceObligations", ItemID: "bill3"}, Role: "role-a"},
+	}
+
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		prep, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, req)
+		if err != nil {
+			return err
+		}
+		return prep.Apply(ctx, tx)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tieReq := req
+	tieReq.Related = []calendariusmodels.SourceLinkedDateTaskRelatedRef{
+		{ItemRef: coretypes.ItemRef{ExtID: "debtus", Collection: "sourceObligations", ItemID: "bill1"}, Role: "role-z"},
+		{ItemRef: coretypes.ItemRef{ExtID: "debtus", Collection: "sourceObligations", ItemID: "bill1"}, Role: "role-a"},
+	}
+	_, _ = sourceLinkedDateTaskFingerprint(tieReq)
+}
+
+func TestPlanSourceLinkedDateTask_ReceiptConflicts(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	provider := NewSourceLinkedDateTaskProvider()
+
+	req := linkedDateTaskRequest("due-conflict", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive)
+	receiptID := sourceLinkedDateTaskReceiptID(req.Source, pricesTestUserID, req.OperationID)
+
+	// Seed receipt with different fingerprint
+	badReceipt := &dbo4calendarius.SourceLinkedDateTaskReceiptDbo{
+		Fingerprint: "diff-fp",
+		Mutation:    calendariusmodels.SourceLinkedDateTaskMutation{Task: calendariusmodels.SourceLinkedDateTask{Source: req.Source}},
+	}
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewSourceLinkedDateTaskReceiptKey(pricesTestSpaceID, receiptID), badReceipt))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, req)
+		if err == nil || !strings.Contains(err.Error(), "source-linked date task operation conflict") {
+			t.Fatalf("expected conflict error, got: %v", err)
+		}
+		return nil
+	})
+
+	// Seed receipt with matching fingerprint but different source
+	fp, _ := sourceLinkedDateTaskFingerprint(req)
+	diffSource := req.Source
+	diffSource.RecordID = "other-record"
+	badReceipt.Fingerprint = fp
+	badReceipt.Mutation.Task.Source = diffSource
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewSourceLinkedDateTaskReceiptKey(pricesTestSpaceID, receiptID), badReceipt))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, req)
+		if err == nil || !strings.Contains(err.Error(), "source-linked date task operation conflict") {
+			t.Fatalf("expected conflict error for source mismatch, got: %v", err)
+		}
+		return nil
+	})
+}
+
+func TestPlanSourceLinkedDateTask_IdentityCollisionAndRevisionConflict(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	provider := NewSourceLinkedDateTaskProvider()
+
+	req := linkedDateTaskRequest("due-collision", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive)
+	_, happeningID := sourceLinkedDateTaskFingerprint(req)
+
+	// Happening exists but SourceLinkedDateTask is nil
+	hap := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, happeningID)
+	hap.Data.Title = "Existing Title"
+	hap.Data.Status = dbo4calendarius.HappeningStatusActive
+	hap.Data.Type = dbo4calendarius.HappeningTypeSingle
+	hap.Data.Kind = dbo4calendarius.HappeningKindTask
+	hap.Data.Dates = []string{"2026-09-30"}
+	hap.Data.UserIDs = []string{pricesTestUserID}
+	hap.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	hap.Data.Slots = map[string]*dbo4calendarius.HappeningSlot{
+		"slot1": {
+			HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+				Timing: dbo4calendarius.Timing{
+					Start: dbo4calendarius.DateTime{Date: "2026-09-30", Time: "10:00"},
+					End:   dbo4calendarius.DateTime{Date: "2026-09-30", Time: "11:00"},
+				},
+				Repeats: dbo4calendarius.RepeatPeriodOnce,
+			},
+		},
+	}
+	hapRecord := hap.Record
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, hapRecord)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, req)
+		if err == nil || !strings.Contains(err.Error(), "source-linked date task identity collision") {
+			t.Fatalf("expected identity collision error, got: %v", err)
+		}
+		return nil
+	})
+
+	// Happening exists but SourceLinkedDateTask.Source is different
+	diffHap := &dbo4calendarius.HappeningDbo{
+		HappeningBase: dbo4calendarius.HappeningBase{
+			Type:   dbo4calendarius.HappeningTypeSingle,
+			Kind:   dbo4calendarius.HappeningKindTask,
+			Status: dbo4calendarius.HappeningStatusActive,
+			Title:  "Existing Title",
+			Slots: map[string]*dbo4calendarius.HappeningSlot{
+				dbo4calendarius.SourceLinkedDateTaskSlotID: {
+					HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+						Timing:  dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Date: "2026-09-30"}},
+						Repeats: dbo4calendarius.RepeatPeriodOnce,
+					},
+				},
+			},
+			SourceLinkedDateTask: &dbo4calendarius.SourceLinkedDateTaskDbo{
+				Source:   calendariusmodels.SourceLinkedDateTaskRef{Namespace: "other", OwnerSpaceID: string(pricesTestSpaceID), RecordID: "rec", LineID: "line"},
+				Revision: 1,
+				Related: []calendariusmodels.SourceLinkedDateTaskRelatedRef{
+					{ItemRef: coretypes.ItemRef{ExtID: "debtus", Collection: "sourceObligations", ItemID: "bill1"}, Role: "source"},
+				},
+			},
+		},
+		DatesFields: with.DatesFields{
+			Dates: []string{"2026-09-30"},
+		},
+	}
+	diffHap.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	diffHap.UserIDs = []string{pricesTestUserID}
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(pricesTestSpaceID, happeningID), diffHap))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, req)
+		if err == nil || !strings.Contains(err.Error(), "source-linked date task identity collision") {
+			t.Fatalf("expected identity collision error for different source, got: %v", err)
+		}
+		return nil
+	})
+
+	// Revision conflict: current is 1, expected is 5
+	diffHap.SourceLinkedDateTask.Source = req.Source
+	diffHap.SourceLinkedDateTask.Revision = 1
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(pricesTestSpaceID, happeningID), diffHap))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reqBadRev := req
+	reqBadRev.ExpectedRevision = 5
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, reqBadRev)
+		if err == nil || !strings.Contains(err.Error(), "source-linked date task revision conflict: expected 5, current 1") {
+			t.Fatalf("expected revision conflict, got: %v", err)
+		}
+		return nil
+	})
+
+	// after.Validate() failure when current revision == MaxSafeInteger
+	diffHap.SourceLinkedDateTask.Revision = calendariusmodels.SourceLinkedDateTaskMaxSafeInteger
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(pricesTestSpaceID, happeningID), diffHap))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reqMaxRev := req
+	reqMaxRev.ExpectedRevision = calendariusmodels.SourceLinkedDateTaskMaxSafeInteger
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, reqMaxRev)
+		if err == nil {
+			t.Fatal("expected after.Validate() error for revision exceeding max safe int")
+		}
+		return nil
+	})
+}
+
+func TestPlanSourceLinkedDateTask_BuildDboErrors(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+
+	req := linkedDateTaskRequest("due-build-err", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive)
+	_, happeningID := sourceLinkedDateTaskFingerprint(req)
+
+	// Test oldManagedRelated failure: corrupt itemRef in existing.SourceLinkedDateTask.Related
+	badExisting := &dbo4calendarius.HappeningDbo{
+		HappeningBase: dbo4calendarius.HappeningBase{
+			Type:   dbo4calendarius.HappeningTypeSingle,
+			Kind:   dbo4calendarius.HappeningKindTask,
+			Status: dbo4calendarius.HappeningStatusActive,
+			Title:  "Existing Title",
+			Slots: map[string]*dbo4calendarius.HappeningSlot{
+				dbo4calendarius.SourceLinkedDateTaskSlotID: {
+					HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+						Timing:  dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Date: "2026-09-30"}},
+						Repeats: dbo4calendarius.RepeatPeriodOnce,
+					},
+				},
+			},
+			SourceLinkedDateTask: &dbo4calendarius.SourceLinkedDateTaskDbo{
+				Source:   req.Source,
+				Revision: 0,
+				Related: []calendariusmodels.SourceLinkedDateTaskRelatedRef{
+					{ItemRef: coretypes.ItemRef{ExtID: "invalid space"}, Role: "bad"},
+				},
+			},
+		},
+		DatesFields: with.DatesFields{
+			Dates: []string{"2026-09-30"},
+		},
+	}
+	// Bypass Validate() by writing directly if possible or setting badRelated in memory
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		// Call buildSourceLinkedDateTaskDbo directly with bad existing
+		params := &dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]{
+			SpaceWorkerParams: &dal4spaceus.SpaceWorkerParams{
+				Space: dbo4spaceus.NewSpaceEntry(pricesTestSpaceID),
+			},
+		}
+		task := calendariusmodels.SourceLinkedDateTask{
+			HappeningID: happeningID,
+			Revision:    1,
+			Source:      req.Source,
+			Title:       "Test",
+			DueDate:     "2026-09-30",
+			State:       calendariusmodels.SourceLinkedDateTaskActive,
+		}
+		_, err := buildSourceLinkedDateTaskDbo(params, pricesTestUserID, time.Now().UTC(), task, req.Related, badExisting)
+		if err == nil {
+			t.Fatal("expected build error due to corrupt oldManagedRelated")
+		}
+		return nil
+	})
+
+	// Test next.Validate() failure: existing with invalid Levels
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		badLevelsExisting := &dbo4calendarius.HappeningDbo{
+			HappeningBase: dbo4calendarius.HappeningBase{
+				Type:   dbo4calendarius.HappeningTypeSingle,
+				Kind:   dbo4calendarius.HappeningKindTask,
+				Status: dbo4calendarius.HappeningStatusActive,
+				Title:  "Existing Title",
+				Levels: []string{" leading-space"},
+				SourceLinkedDateTask: &dbo4calendarius.SourceLinkedDateTaskDbo{
+					Source:   req.Source,
+					Revision: 0,
+				},
+			},
+			DatesFields: with.DatesFields{
+				Dates: []string{"2026-09-30"},
+			},
+		}
+		params := &dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]{
+			SpaceWorkerParams: &dal4spaceus.SpaceWorkerParams{
+				Space: dbo4spaceus.NewSpaceEntry(pricesTestSpaceID),
+			},
+		}
+		task := calendariusmodels.SourceLinkedDateTask{
+			HappeningID: happeningID,
+			Revision:    1,
+			Source:      req.Source,
+			Title:       "Test",
+			DueDate:     "2026-09-30",
+			State:       calendariusmodels.SourceLinkedDateTaskActive,
+		}
+		_, err := buildSourceLinkedDateTaskDbo(params, pricesTestUserID, time.Now().UTC(), task, req.Related, badLevelsExisting)
+		if err == nil {
+			t.Fatal("expected build error due to invalid Levels in existing")
+		}
+		return nil
+	})
+
+	// Direct test of buildSourceLinkedDateTaskDbo with invalid related ref to cover line 219
+	params := &dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]{
+		SpaceWorkerParams: &dal4spaceus.SpaceWorkerParams{
+			Space: dbo4spaceus.NewSpaceEntry(pricesTestSpaceID),
+		},
+	}
+	task := calendariusmodels.SourceLinkedDateTask{
+		HappeningID: happeningID,
+		Revision:    1,
+		Source:      req.Source,
+		Title:       "Test",
+		DueDate:     "2026-09-30",
+		State:       calendariusmodels.SourceLinkedDateTaskActive,
+	}
+	invalidRelated := []calendariusmodels.SourceLinkedDateTaskRelatedRef{
+		{ItemRef: coretypes.ItemRef{ExtID: "invalid space in ext"}, Role: "role"},
+	}
+	if _, err := buildSourceLinkedDateTaskDbo(params, pricesTestUserID, time.Now().UTC(), task, invalidRelated, nil); err == nil {
+		t.Fatal("expected build error with invalid related ref")
+	}
+
+	// Trigger buildErr inside PlanSourceLinkedDateTask
+	provider := NewSourceLinkedDateTaskProvider()
+	badLevelsDbo := &dbo4calendarius.HappeningDbo{
+		HappeningBase: dbo4calendarius.HappeningBase{
+			Type:   dbo4calendarius.HappeningTypeSingle,
+			Kind:   dbo4calendarius.HappeningKindTask,
+			Status: dbo4calendarius.HappeningStatusActive,
+			Title:  "Existing Title",
+			Levels: []string{" leading-space"},
+			SourceLinkedDateTask: &dbo4calendarius.SourceLinkedDateTaskDbo{
+				Source:   req.Source,
+				Revision: 0,
+			},
+		},
+		DatesFields: with.DatesFields{
+			Dates: []string{"2026-09-30"},
+		},
+	}
+	badLevelsDbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	badLevelsDbo.UserIDs = []string{pricesTestUserID}
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return dal.WithoutValidation(tx).Set(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(pricesTestSpaceID, happeningID), badLevelsDbo))
+	})
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, req)
+		if err == nil {
+			t.Fatal("expected build error in PlanSourceLinkedDateTask")
+		}
+		return nil
+	})
+}
+
+func TestPlanSourceLinkedDateTask_TxErrors(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	provider := NewSourceLinkedDateTaskProvider()
+
+	req := linkedDateTaskRequest("due-tx-err", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive)
+
+	// 1. failGetMultiAfter 2 in PlanSourceLinkedDateTask (space loads on 1st call, worker params.GetRecords fails on 2nd)
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		mtx := &mockDateTaskTx{ReadwriteTransaction: tx, failGetMultiAfter: 2}
+		_, err := provider.PlanSourceLinkedDateTask(ctx, mtx, pricesTestUserID, req)
+		if err == nil || !strings.Contains(err.Error(), "simulated get multi error") {
+			t.Fatalf("expected get multi error, got: %v", err)
+		}
+		return nil
+	})
+
+	// 2. failInsert for happening in Apply
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		mtx := &mockDateTaskTx{ReadwriteTransaction: tx}
+		prep, err := provider.PlanSourceLinkedDateTask(ctx, mtx, pricesTestUserID, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mtx.failInsert = true
+		if err := prep.Apply(ctx, mtx); err == nil || err.Error() != "simulated insert error" {
+			t.Fatalf("expected insert error, got: %v", err)
+		}
+		return nil
+	})
+
+	// 3. failRevisionInsert in Apply
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		mtx := &mockDateTaskTx{ReadwriteTransaction: tx}
+		prep, err := provider.PlanSourceLinkedDateTask(ctx, mtx, pricesTestUserID, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mtx.failRevisionInsert = true
+		if err := prep.Apply(ctx, mtx); err == nil || err.Error() != "simulated revision insert error" {
+			t.Fatalf("expected revision insert error, got: %v", err)
+		}
+		return nil
+	})
+
+	// 4. failSet in Apply (when happening already exists)
+	var prep contractfacade.PreparedSourceLinkedDateTaskMutation
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		p, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, req)
+		if err != nil {
+			return err
+		}
+		return p.Apply(ctx, tx)
+	})
+
+	// Now update it with failSet
+	req2 := linkedDateTaskRequest("due-tx-err-2", "2026-10-01", 1, calendariusmodels.SourceLinkedDateTaskActive)
+	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		mtx := &mockDateTaskTx{ReadwriteTransaction: tx}
+		var err error
+		prep, err = provider.PlanSourceLinkedDateTask(ctx, mtx, pricesTestUserID, req2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mtx.failSet = true
+		if err := prep.Apply(ctx, mtx); err == nil || err.Error() != "simulated set error" {
+			t.Fatalf("expected set error, got: %v", err)
+		}
+		return nil
+	})
+}
+
+

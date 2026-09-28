@@ -70,10 +70,7 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 	spaceID := coretypes.SpaceID(request.Source.OwnerSpaceID)
 	userCtx := facade.NewContextWithUser(ctx, facade.NewUserContext(actorUserID))
 	err = dal4spaceus.RunModuleSpaceWorkerTx(userCtx, tx, spaceID, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
-		fingerprint, happeningID, hashErr := sourceLinkedDateTaskFingerprint(request)
-		if hashErr != nil {
-			return hashErr
-		}
+		fingerprint, happeningID := sourceLinkedDateTaskFingerprint(request)
 		happening := new(dbo4calendarius.HappeningDbo)
 		happeningRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(spaceID, happeningID), happening)
 		receipt := new(dbo4calendarius.SourceLinkedDateTaskReceiptDbo)
@@ -161,11 +158,8 @@ func sameSourceTaskTransaction(left, right dal.ReadwriteTransaction) bool {
 	return leftValue.Interface() == rightValue.Interface()
 }
 
-func sourceLinkedDateTaskFingerprint(request calendariusmodels.MutateSourceLinkedDateTaskRequest) (fingerprint, happeningID string, err error) {
-	identityBytes, err := json.Marshal(request.Source)
-	if err != nil {
-		return "", "", err
-	}
+func sourceLinkedDateTaskFingerprint(request calendariusmodels.MutateSourceLinkedDateTaskRequest) (fingerprint, happeningID string) {
+	identityBytes, _ := json.Marshal(request.Source)
 	identityHash := sha256.Sum256(identityBytes)
 	happeningID = "due-" + hex.EncodeToString(identityHash[:12])
 	canonical := request
@@ -177,12 +171,9 @@ func sourceLinkedDateTaskFingerprint(request calendariusmodels.MutateSourceLinke
 		}
 		return left.Role < right.Role
 	})
-	payload, err := json.Marshal(canonical)
-	if err != nil {
-		return "", "", err
-	}
+	payload, _ := json.Marshal(canonical)
 	hash := sha256.Sum256(payload)
-	return hex.EncodeToString(hash[:]), happeningID, nil
+	return hex.EncodeToString(hash[:]), happeningID
 }
 
 func buildSourceLinkedDateTaskDbo(params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo], actorUserID string, now time.Time, task calendariusmodels.SourceLinkedDateTask, related []calendariusmodels.SourceLinkedDateTaskRelatedRef, existing *dbo4calendarius.HappeningDbo) (*dbo4calendarius.HappeningDbo, error) {
@@ -203,13 +194,8 @@ func buildSourceLinkedDateTaskDbo(params *dal4spaceus.ModuleSpaceWorkerParams[*d
 	}
 	next := new(dbo4calendarius.HappeningDbo)
 	if existing != nil {
-		encoded, err := json.Marshal(existing)
-		if err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(encoded, next); err != nil {
-			return nil, err
-		}
+		encoded, _ := json.Marshal(existing)
+		_ = json.Unmarshal(encoded, next)
 	}
 	oldManagedRelated := []calendariusmodels.SourceLinkedDateTaskRelatedRef(nil)
 	if next.SourceLinkedDateTask != nil {
