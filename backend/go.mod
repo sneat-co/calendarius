@@ -13,7 +13,7 @@ require (
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.11
 	github.com/sneat-co/sneat-go-core v0.70.10
 	github.com/stretchr/testify v1.12.1
-	github.com/strongo/decimal v0.1.2
+	github.com/strongo/decimal v0.1.3
 	github.com/strongo/delaying v0.2.6
 	github.com/strongo/logus v0.4.4
 	github.com/strongo/random v0.0.2
