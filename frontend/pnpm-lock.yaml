@@ -131,8 +131,8 @@ importers:
         specifier: 0.12.11
         version: 0.12.11(ce949dc71f372adcf1c4b1ef5314ed49)
       '@sneat/extension-contactus-ui':
-        specifier: 0.14.18
-        version: 0.14.18(085913f902367c904d06fc2921614f90)
+        specifier: 0.14.19
+        version: 0.14.19(085913f902367c904d06fc2921614f90)
       '@sneat/random':
         specifier: 0.0.4
         version: 0.0.4(@angular/common@22.2.0(@angular/core@22.2.0(@angular/compiler@22.2.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.2.0(@angular/compiler@22.2.0)(rxjs@7.8.2))
@@ -384,6 +384,7 @@ packages:
   '@angular-devkit/build-angular@22.2.0':
     resolution: {integrity: sha512-syOm4RmTeFOwhBGJiDr8ZEAFyzXXXPMg7TcXFcBPuaz/Mu7xGMb4CPeEztbVpa6JsZFJU2SPOOI3ZEtidH7RJA==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0, npm: ^6.11.0 || ^7.5.6 || >=8.0.0, yarn: '>= 1.13.0'}
+    deprecated: Angular's Webpack support is deprecated. Use the esbuild and Vite-based "@angular/build" package instead.
     peerDependencies:
       '@angular/compiler-cli': ^22.0.0
       '@angular/core': 22.2.0
@@ -483,6 +484,7 @@ packages:
   '@angular/animations@22.2.0':
     resolution: {integrity: sha512-JfBaStn07PC4kIw7vHPlKgyjzIM+d3ZgoxjHuTbLMa6lW1IXmUqgJVNSzgI3TUWmYUBtereMjOnZ2PVuIA+L4g==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
+    deprecated: '@angular/animations is deprecated. Use `animate.enter` and `animate.leave` instead. For more information see: https://v22.angular.dev/guide/animations.'
     peerDependencies:
       '@angular/core': 22.2.0
 
@@ -3127,6 +3129,7 @@ packages:
   '@ngtools/webpack@22.2.0':
     resolution: {integrity: sha512-p71fd66PAkPGQCxYuaxFFSGPUOGdLsE3af/yXAMshUE6+XJyJp7RIOYoyu1dLuAOjrYpua+lqj/yl/ldOVu+Jg==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0, npm: ^6.11.0 || ^7.5.6 || >=8.0.0, yarn: '>= 1.13.0'}
+    deprecated: Angular's Webpack support is deprecated. Use the esbuild and Vite-based "@angular/build" package instead.
     peerDependencies:
       '@angular/compiler-cli': ^22.0.0
       typescript: '>=6.0 <6.1'
@@ -4936,8 +4939,8 @@ packages:
       '@sneat/space-models': 0.27.27
       rxjs: ^7.0.0
 
-  '@sneat/extension-contactus-ui@0.14.18':
-    resolution: {integrity: sha512-XrO1ixC5lrDg/3UJZscEI5O9bQcJnWy8DyioB+FQBdibkNXOI98pV7CNwu4W47Pv2++18f+jYGY6Es9RHUAylw==}
+  '@sneat/extension-contactus-ui@0.14.19':
+    resolution: {integrity: sha512-lgQ6wq8Ko4x/P67gOF8amVkMP5iH8PsG+JFb6YJDxkUnMjZiJJOju3K5H/ZcXBuwOU5UV4SNqWMN0ywPbKwOZw==}
     peerDependencies:
       '@angular/animations': 22.2.0
       '@angular/common': 22.2.0
@@ -15358,7 +15361,7 @@ snapshots:
       rxjs: 7.8.2
       tslib: 2.8.1
 
-  '@sneat/extension-contactus-ui@0.14.18(085913f902367c904d06fc2921614f90)':
+  '@sneat/extension-contactus-ui@0.14.19(085913f902367c904d06fc2921614f90)':
     dependencies:
       '@angular/animations': 22.2.0(@angular/core@22.2.0(@angular/compiler@22.2.0)(rxjs@7.8.2))
       '@angular/common': 22.2.0(@angular/core@22.2.0(@angular/compiler@22.2.0)(rxjs@7.8.2))(rxjs@7.8.2)
