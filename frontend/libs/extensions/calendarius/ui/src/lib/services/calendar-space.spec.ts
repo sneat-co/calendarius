@@ -39,6 +39,7 @@ describe('CalendarSpace', () => {
     );
     expect(mockErrorLogger.logErrorHandler).toHaveBeenCalledWith(
       'Failed to watch calendarius space record with ID=test-space',
+      { show: false, feedback: false },
     );
     calendarSpace.destroy();
   });

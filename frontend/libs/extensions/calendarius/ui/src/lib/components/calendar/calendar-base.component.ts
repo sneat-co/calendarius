@@ -17,7 +17,7 @@ import {
 } from '@sneat/extension-contactus-contract';
 import { UiState } from '@sneat/dto';
 import { WithSpaceInput } from '@sneat/space-services';
-import { distinctUntilChanged, of, switchMap } from 'rxjs';
+import { catchError, distinctUntilChanged, of, switchMap } from 'rxjs';
 import { CalendarDayService } from '../../services/calendar-day.service';
 import { CalendariusSpaceService } from '../../services/calendarius-space.service';
 import { HappeningService } from '../../services/happening.service';
@@ -117,7 +117,26 @@ export abstract class CalendarBaseComponent
         distinctUntilChanged(),
         switchMap((spaceID) =>
           spaceID
-            ? this.contactusSpaceService.watchSpaceModuleRecord(spaceID)
+            ? this.contactusSpaceService.watchSpaceModuleRecord(spaceID).pipe(
+                catchError((err) => {
+                  const code = (err as { code?: string })?.code;
+                  const msg = (err as { message?: string })?.message;
+                  const isDenied =
+                    code === 'permission-denied' ||
+                    code === 'firestore/permission-denied' ||
+                    (typeof msg === 'string' &&
+                      (msg.includes('permission-denied') ||
+                        msg.includes("false for '")));
+                  if (!isDenied) {
+                    this.errorLogger.logError(
+                      err,
+                      'Failed to watch contactus space module record',
+                      { show: false, feedback: false },
+                    );
+                  }
+                  return of(undefined);
+                }),
+              )
             : of(undefined),
         ),
         this.takeUntilDestroyed(),

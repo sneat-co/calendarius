@@ -103,6 +103,7 @@ export class CalendarSpace {
         },
         error: this.errorLogger.logErrorHandler(
           `Failed to watch calendarius space record with ID=${spaceID}`,
+          { show: false, feedback: false },
         ),
       });
   }
