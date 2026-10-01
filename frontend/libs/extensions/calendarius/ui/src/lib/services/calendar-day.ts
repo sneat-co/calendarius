@@ -177,6 +177,7 @@ export class CalendarDay {
             next: this.processSingles,
             error: this.errorLogger.logErrorHandler(
               `Failed to get single happenings for a given day: spaceID=${spaceID}, date=${this.dateID}`,
+              { show: false, feedback: false },
             ),
           }),
       );
