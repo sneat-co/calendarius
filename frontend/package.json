@@ -30,7 +30,7 @@
     "@sneat/extension-assetus-contract": "^0.2.0",
     "@sneat/extension-calendarius-contract": "0.27.8",
     "@sneat/extension-contactus-contract": "0.12.11",
-    "@sneat/extension-contactus-ui": "0.14.18",
+    "@sneat/extension-contactus-ui": "0.14.19",
     "@sneat/random": "0.0.4",
     "@sneat/space-components": "0.27.27",
     "@sneat/space-models": "0.27.27",
