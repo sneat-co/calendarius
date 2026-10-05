@@ -34,6 +34,7 @@ github.com/sneat-co/sneat-core-modules v0.76.6/go.mod h1:um3mvsgq8if9ntkfX3re9kS
 github.com/sneat-co/sneat-core-modules v0.77.0/go.mod h1:nnj073CWbJv/C/HMim6A88snglK1rgnbDtIvjObkJfQ=
 github.com/sneat-co/sneat-core-modules v0.80.4/go.mod h1:RspKUOvSI2+mgNwfzVzE3nX7DAbE3t8L7pHhUHS6viQ=
 github.com/sneat-co/sneat-core-modules v0.80.5/go.mod h1:3+dJfLVG6CCPSyQ10tJfgJpDeYiCU48p9AjAlxNveIo=
+github.com/sneat-co/sneat-core-modules v0.81.0/go.mod h1:GePb2DxWMgpev5XJlwdKMq6tQnO03ucJsshwnZau1tg=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8 h1:5OCEV+UjzOY/AqUBV+wtAweD7E63CXKyKY1SkGx2+e8=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8/go.mod h1:YdSXtRm3Wn3KKiIxhdTTHoSlaU4JtFm+jTFubBDx2MU=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.11 h1:UAo4hh5YB9qhsqd9FR7YyVDvMUIR/3/vVvzBs1zgxOM=
@@ -64,6 +65,8 @@ github.com/strongo/decimal v0.1.2 h1:/LHdX9zJTUPpEM2cuQhnwCWNWLCUwG0BJMyOetpryY8
 github.com/strongo/decimal v0.1.2/go.mod h1:uKFgetJbR2uT026stdbK54ELXTH9h0vZOPPOp7DAODk=
 github.com/strongo/decimal v0.1.3 h1:zV6cF1bNv5YlPaDZDk2St3oQQUkyUxrhlnSHNWpq7Ms=
 github.com/strongo/decimal v0.1.3/go.mod h1:33ctX4SHxjNeeDLdihA6Yyu/Wf6mSFvZ9NbfOr0sVzU=
+github.com/strongo/decimal v0.1.5 h1:nr5R1/p/ZHbs5mN0Z7RcJ1/ielwxfYhTpTBZyEXa7tE=
+github.com/strongo/decimal v0.1.5/go.mod h1:33ctX4SHxjNeeDLdihA6Yyu/Wf6mSFvZ9NbfOr0sVzU=
 github.com/strongo/delaying v0.2.6 h1:7JHbs/T3DdPFqTkY1SucofY+Oyff0uo/5dwxSr3Ivac=
 github.com/strongo/delaying v0.2.6/go.mod h1:8Oyv0h5T8F3dsxDP86nDou2duPNwPvLIgQBWAv6JM08=
 github.com/strongo/delaying v0.2.8 h1:lqikDWgs7dOA2SR1RUe2AcFULnpqCvSZlB5yKaiMW/M=
