@@ -18,7 +18,7 @@ require (
 	github.com/strongo/logus v0.4.6
 	github.com/strongo/random v0.0.3
 	github.com/strongo/slice v0.3.12
-	github.com/strongo/strongoapp v0.31.65
+	github.com/strongo/strongoapp v0.31.66
 	github.com/strongo/validation v0.0.15
 	go.uber.org/mock v0.6.0
 )
