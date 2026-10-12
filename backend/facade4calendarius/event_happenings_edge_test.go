@@ -244,7 +244,6 @@ func TestEventHappenings_Create_CorruptStorageState(t *testing.T) {
 		assert.ErrorIs(t, err, contract4calendarius.ErrEventHappeningCorrupt)
 	})
 
-
 	t.Run("space_module_invalid_brief", func(t *testing.T) {
 		h := newEventEdgeHarness(t)
 		mockDB := eventEdgeMockDB{
@@ -522,6 +521,38 @@ func TestEventHappenings_Update_EdgeCases(t *testing.T) {
 		})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "simulated update audit get error")
+	})
+
+	t.Run("receipt_lookup_fails", func(t *testing.T) {
+		h := newEventEdgeHarness(t)
+		hapID := h.SeedHappening(t, facade4calendariustest.StoredHappeningSeed{
+			SpaceID: providerPrimarySpace, Type: "single", Kind: "event", Status: "active", Version: 1,
+			Spec: calendariusmodels.EventHappeningSpec{Title: "Title"}, CreatedBy: providerPrimaryUser, CreatedAt: time.Now().UTC(),
+		})
+
+		mockDB := eventEdgeMockDB{
+			DB: h.db,
+			txWrapper: func(tx dal.ReadwriteTransaction) dal.ReadwriteTransaction {
+				return eventEdgeMockTx{
+					ReadwriteTransaction: tx,
+					failGet: func(key *dalrecord.Key) error {
+						if key.Collection() == const4calendarius.EventHappeningReceiptsCollection {
+							return errors.New("simulated update receipt get error")
+						}
+						return nil
+					},
+				}
+			},
+		}
+		f := NewEventHappeningsFacade(mockDB)
+		newTitle := "Changed Title"
+		_, err := f.UpdateEventHappening(ctx, providerPrimaryUser, providerPrimarySpace, hapID, calendariusmodels.UpdateEventHappeningRequest{
+			RequestID:       "req-fail-receipt-get",
+			ExpectedVersion: 1,
+			Title:           &newTitle,
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "simulated update receipt get error")
 	})
 
 	t.Run("non_event_kind_or_unknown_type", func(t *testing.T) {
