@@ -1,8 +1,8 @@
 // Post-deploy smoke test for the single calendarius.app origin. Asserts both
 // halves of the routing model render: the static Astro LANDING at reserved
 // public paths, and the root-mounted APP shell for application deep links. A
-// broken deploy (blank page, 404, wrong half served, dead worker) fails here
-// before users see it. See backstage ADR 0001 / the landings worker.js.
+// broken deploy (blank page, 404, wrong half served, dead deploy) fails here
+// before users see it. See backstage ADR 0001 / public/_redirects.
 //
 // Usage: node scripts/post-deploy-smoke.mjs [baseUrl]
 //   baseUrl defaults to https://calendarius.app
