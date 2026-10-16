@@ -3,27 +3,21 @@
   "name": "calendarius",
   "compatibility_date": "2026-06-23",
   "workers_dev": true,
-  // Edge router: reserved public paths -> landing; everything else -> the
-  // root-mounted app shell (index.app.html). run_worker_first makes the Worker
-  // authoritative for the split (see worker.js).
-  "main": "worker.js",
+  // Assets-only: NO Worker script. Every request is answered by Cloudflare
+  // static assets (free, never billed against the Workers request quota).
+  // A path with a file gets that file; any other path gets the app SPA shell
+  // dist/index.html (200, URL kept), so the app's routes need no list here.
+  // public/_redirects rewrites exactly `/` to the landing home
+  // (dist/landing.html) and holds the legacy 301s.
   "assets": {
     "directory": "./dist",
-    "binding": "ASSETS",
-    "run_worker_first": true,
-    "not_found_handling": "none"
+    "not_found_handling": "single-page-application"
   },
-  // calendarius.app is attached to this worker as a Cloudflare **Custom Domain**
-  // (Cloudflare manages the proxied DNS record + TLS cert). Declaring it here
-  // keeps repo config matching reality. NOTE: attaching/creating a custom domain
-  // requires the deploy token to have Zone:DNS:Edit — a plain OAuth/`workers`-only
-  // token cannot create it (do it once in the dashboard, then CI with a scoped
-  // CLOUDFLARE_API_TOKEN keeps it in sync).
-  //
-  // www -> apex: served as a 301 by this Worker (see worker.js) via the
-  // `www.*` zone route below — NOT a 2nd custom domain (no duplicate content).
-  // This replaces the zone-Redirect-Rule approach because creating one needs a
-  // Rulesets/Zone:DNS:Edit token the deploy OAuth token does not have.
+  // Hosts are attached as Cloudflare Custom Domains / zone routes (unchanged).
+  // Attaching a custom domain needs a token with Zone:DNS:Edit (done once in
+  // the dashboard). Firebase Auth's /__/* is NOT served here: where a site needs
+  // it, a zone route sends it to the shared sneat-firebase-auth-proxy Worker
+  // (sneat-sites repo). www -> apex, where wanted, is a zone Redirect Rule.
   "routes": [
     { "pattern": "calendarius.app", "custom_domain": true },
     { "pattern": "www.calendarius.app/*", "zone_name": "calendarius.app" }
