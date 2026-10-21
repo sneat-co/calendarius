@@ -11,7 +11,7 @@ require (
 	github.com/sneat-co/sneat-core-modules v0.73.0
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.12
-	github.com/sneat-co/sneat-go-core v0.71.8
+	github.com/sneat-co/sneat-go-core v0.71.9
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/decimal v0.1.5
 	github.com/strongo/delaying v0.2.9
