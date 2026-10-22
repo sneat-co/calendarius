@@ -10,22 +10,22 @@ overrides:
   '@angular/animations': 22.2.3
   '@angular-devkit/core': 22.2.3
   '@angular-devkit/schematics': 22.2.3
-  '@sneat/api-firebase-auth': 0.27.40
-  '@sneat/api-public': 0.27.40
-  '@sneat/api': 0.27.40
-  '@sneat/app-auth': 0.27.40
-  '@sneat/app-ionic': 0.27.40
-  '@sneat/app-public': 0.27.40
-  '@sneat/app': 0.27.40
-  '@sneat/auth-core': 0.27.40
-  '@sneat/auth-models': 0.27.40
-  '@sneat/auth-ui': 0.27.40
-  '@sneat/components': 0.27.40
-  '@sneat/core-public': 0.27.40
-  '@sneat/core': 0.27.40
-  '@sneat/data': 0.27.40
-  '@sneat/datagrid': 0.27.40
-  '@sneat/dto': 0.27.40
+  '@sneat/api-firebase-auth': 0.27.41
+  '@sneat/api-public': 0.27.41
+  '@sneat/api': 0.27.41
+  '@sneat/app-auth': 0.27.41
+  '@sneat/app-ionic': 0.27.41
+  '@sneat/app-public': 0.27.41
+  '@sneat/app': 0.27.41
+  '@sneat/auth-core': 0.27.41
+  '@sneat/auth-models': 0.27.41
+  '@sneat/auth-ui': 0.27.41
+  '@sneat/components': 0.27.41
+  '@sneat/core-public': 0.27.41
+  '@sneat/core': 0.27.41
+  '@sneat/data': 0.27.41
+  '@sneat/datagrid': 0.27.41
+  '@sneat/dto': 0.27.41
   # '@sneat/extension-calendarius-contract' is DELIBERATELY absent from this
   # block. It was pinned here, and the reason given for keeping it ("pnpm keeps
   # resolving the old version otherwise") was circular -- pnpm resolved the old
@@ -36,15 +36,15 @@ overrides:
   # override-removal lane: shrink it by one rather than grow it by habit.
   '@sneat/extension-calendarius-internal': 0.27.2
   '@sneat/extension-calendarius-shared': 0.27.2
-  '@sneat/grid': 0.27.40
-  '@sneat/logging': 0.27.40
-  '@sneat/space-components': 0.27.40
-  '@sneat/space-models': 0.27.40
-  '@sneat/space-nav-ionic': 0.27.40
-  '@sneat/space-nav-router': 0.27.40
-  '@sneat/space-services': 0.27.40
-  '@sneat/ui': 0.27.40
-  '@sneat/wizard': 0.27.40
+  '@sneat/grid': 0.27.41
+  '@sneat/logging': 0.27.41
+  '@sneat/space-components': 0.27.41
+  '@sneat/space-models': 0.27.41
+  '@sneat/space-nav-ionic': 0.27.41
+  '@sneat/space-nav-router': 0.27.41
+  '@sneat/space-services': 0.27.41
+  '@sneat/ui': 0.27.41
+  '@sneat/wizard': 0.27.41
   # Transitive-dependency CVE pins, salvaged from the parked
   # calendarius-dependency-update worktree. They lived under package.json's
   # "pnpm" field there, which pnpm 11 no longer reads — it warns
