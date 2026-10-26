@@ -18,6 +18,7 @@ github.com/sneat-co/sneat-core-modules v0.73.0 h1:EVhEx01/9Z6XiqZHC0g5ZiF6s6ilSe
 github.com/sneat-co/sneat-core-modules v0.73.0/go.mod h1:TIBuZIQraEMnpldYn/vb+OwzRj6tQA5yXWG5Zpc74Qk=
 github.com/sneat-co/sneat-core-modules v0.100.2/go.mod h1:FX119j24Rs/ynoHz6BIPFsXxxvRZoEgMVEDDU/QPzbM=
 github.com/sneat-co/sneat-core-modules v0.100.4/go.mod h1:EMU0i3uTTK2FsHySEHfdeVxRtRXzXg3VqeqaEFsDwBQ=
+github.com/sneat-co/sneat-core-modules v0.104.0/go.mod h1:3atuV31ZM8g/t1GBqkwB4AmwGdwbrmQEkqVmYqygyto=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8 h1:5OCEV+UjzOY/AqUBV+wtAweD7E63CXKyKY1SkGx2+e8=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8/go.mod h1:YdSXtRm3Wn3KKiIxhdTTHoSlaU4JtFm+jTFubBDx2MU=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.12 h1:NdMmVsNo3HZ8aYTHgFZhZlD1aYE7LgglrzzFTa8942M=
@@ -32,6 +33,8 @@ github.com/sneat-co/sneat-go-core v0.71.10 h1:aECyumeD9XrjDUvhyONq4AUNXBRJP9DlRm
 github.com/sneat-co/sneat-go-core v0.71.10/go.mod h1:rZk2pm0aq+qrCsisXFVJLt06WoDSJqZHV0/RP5R0Ufk=
 github.com/sneat-co/sneat-go-core v0.71.11 h1:Ome3j5RRnDzDnwa27n7mrXwUU/r34X5kWmj/5DXFGZE=
 github.com/sneat-co/sneat-go-core v0.71.11/go.mod h1:MfnTpnJVNevirapd6qLFVOGkyDOYh14nwW48qHooiy0=
+github.com/sneat-co/sneat-go-core v0.71.14 h1:64cnsmOf1u3wbVBcehbwy9E8uTvKgtRzoR3fz0plfP8=
+github.com/sneat-co/sneat-go-core v0.71.14/go.mod h1:88+0btU9/1LxkheqKPSYrq4Pr1qXDXLjivbaytNgFM4=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/testify v1.5.1/go.mod h1:5W2xD1RspED5o8YsWQXVCued0rvSQ+mT+I5cxcmMvtA=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
