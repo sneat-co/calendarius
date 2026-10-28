@@ -25,10 +25,13 @@ github.com/sneat-co/sneat-core-modules v0.100.4/go.mod h1:EMU0i3uTTK2FsHySEHfdeV
 github.com/sneat-co/sneat-core-modules v0.104.0/go.mod h1:3atuV31ZM8g/t1GBqkwB4AmwGdwbrmQEkqVmYqygyto=
 github.com/sneat-co/sneat-core-modules v0.104.1/go.mod h1:bcv2XebIAAQkGOSxv8Y1F2h0ipwN1g3ndn+lF0WOBOs=
 github.com/sneat-co/sneat-core-modules v0.104.4/go.mod h1:0ZQv1sUHFCyW2ykmZYDmAQ5D3Ervt7/8m68SaLgmQQQ=
+github.com/sneat-co/sneat-core-modules v0.104.7/go.mod h1:MK2lerl05uJkYvRiKuy+SKCrLb/Fb9x6McNSC8Q+OQA=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8 h1:5OCEV+UjzOY/AqUBV+wtAweD7E63CXKyKY1SkGx2+e8=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8/go.mod h1:YdSXtRm3Wn3KKiIxhdTTHoSlaU4JtFm+jTFubBDx2MU=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.12 h1:NdMmVsNo3HZ8aYTHgFZhZlD1aYE7LgglrzzFTa8942M=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.12/go.mod h1:Wz8hTMTrB06/TseQvlplzSS95rIH7Q44uOyQ+VCY6wA=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.13 h1:MX94IAMra5zhfpM2qwMarHaFOChPrTucRRJYhO1NkgI=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.13/go.mod h1:6+MqtNpL4I7PuPAvLZbkwRsBaZ2VgWhbU0NxwMFTTjc=
 github.com/sneat-co/sneat-ext-contracts/media v0.1.1 h1:3IAIiloQ7NRNgPTkpaVIIh4FnskrJVvz1gfszpKbkfc=
 github.com/sneat-co/sneat-ext-contracts/media v0.1.1/go.mod h1:h9Oe1tfafplZzHu8JhDNmyHkKKiYSP77qKPH6TAFj9k=
 github.com/sneat-co/sneat-go-core v0.71.8 h1:k7rPqFXgp/qAwc7RAT6UnrWfJpFaTTHoKX0hmUTEPpc=
@@ -45,6 +48,8 @@ github.com/sneat-co/sneat-go-core v0.72.0 h1:vqZhM5d4xFTEylxS/bUCwBksM08IrcdXyc1
 github.com/sneat-co/sneat-go-core v0.72.0/go.mod h1:88+0btU9/1LxkheqKPSYrq4Pr1qXDXLjivbaytNgFM4=
 github.com/sneat-co/sneat-go-core v0.72.2 h1:0T4YenQybj0KtB7aIDN9jak4+5Wo69VAAH2Qezo8UDo=
 github.com/sneat-co/sneat-go-core v0.72.2/go.mod h1:jrmhT0s23CtEYd2+054X/O9YNUzQMnFOHO5kQHZUbxs=
+github.com/sneat-co/sneat-go-core v0.72.3 h1:3/ekF/CFgaf0B/kuZWqVa8+o48WZXcMexXCAsEHHwNE=
+github.com/sneat-co/sneat-go-core v0.72.3/go.mod h1:jrmhT0s23CtEYd2+054X/O9YNUzQMnFOHO5kQHZUbxs=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/testify v1.5.1/go.mod h1:5W2xD1RspED5o8YsWQXVCued0rvSQ+mT+I5cxcmMvtA=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
