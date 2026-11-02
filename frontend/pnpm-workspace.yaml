@@ -1,15 +1,15 @@
 overrides:
-  '@angular/router': 22.2.3
-  '@angular/platform-server': 22.2.3
-  '@angular/platform-browser-dynamic': 22.2.3
-  '@angular/platform-browser': 22.2.3
-  '@angular/forms': 22.2.3
-  '@angular/core': 22.2.3
-  '@angular/compiler': 22.2.3
-  '@angular/common': 22.2.3
-  '@angular/animations': 22.2.3
-  '@angular-devkit/core': 22.2.3
-  '@angular-devkit/schematics': 22.2.3
+  '@angular/router': 22.2.4
+  '@angular/platform-server': 22.2.4
+  '@angular/platform-browser-dynamic': 22.2.4
+  '@angular/platform-browser': 22.2.4
+  '@angular/forms': 22.2.4
+  '@angular/core': 22.2.4
+  '@angular/compiler': 22.2.4
+  '@angular/common': 22.2.4
+  '@angular/animations': 22.2.4
+  '@angular-devkit/core': 22.2.5
+  '@angular-devkit/schematics': 22.2.5
   '@sneat/api-firebase-auth': 0.27.46
   '@sneat/api-public': 0.27.46
   '@sneat/api': 0.27.46
