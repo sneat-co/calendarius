@@ -69,7 +69,7 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 			if err = ensureEventHappeningAbsent(txCtx, tx, space, happeningID); err != nil {
 				return err
 			}
-			now := params.Started.UTC()
+			now := params.Started.UTC().Truncate(time.Microsecond)
 			auditID := eventScopeHash("audit", scope)
 			if err = ensureEventAuditAbsent(txCtx, tx, space, auditID); err != nil {
 				return err
@@ -253,7 +253,7 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 			if current.Version != request.ExpectedVersion {
 				return contract4calendarius.ErrEventHappeningVersionConflict
 			}
-			now := params.Started.UTC()
+			now := params.Started.UTC().Truncate(time.Microsecond)
 			auditID := eventScopeHash("audit", scope)
 			if err = ensureEventAuditAbsent(txCtx, tx, space, auditID); err != nil {
 				return err

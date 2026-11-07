@@ -85,7 +85,8 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 		startClock, _ := time.Parse("15:04", request.Spec.StartTime)
 		endClock := startClock.Add(time.Duration(duration) * time.Minute)
 		slot := &dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{Timing: dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Date: request.Spec.FirstDate, Time: request.Spec.StartTime}, End: dbo4calendarius.DateTime{Time: endClock.Format("15:04")}, DurationInMinutes: duration, TimeZone: request.Spec.TimeZone}, Repeats: dbo4calendarius.RepeatPeriodWeekly, Weekdays: []dbo4calendarius.WeekdayCode{request.Spec.Weekday}}}
-		dbo := &dbo4calendarius.HappeningDbo{HappeningBase: dbo4calendarius.HappeningBase{Type: dbo4calendarius.HappeningTypeRecurring, Kind: dbo4calendarius.HappeningKindTask, Status: dbo4calendarius.HappeningStatusActive, Title: request.Spec.Title, Slots: map[string]*dbo4calendarius.HappeningSlot{responsibilitySlotID: slot}, Responsibility: &request.Spec, Ext: ext}, WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{WithRelated: dbo4linkage.WithRelated{Related: related}}, Description: request.Spec.Description, CreatedFields: with.CreatedFields{CreatedByField: with.CreatedByField{CreatedBy: userID}, CreatedAtField: with.CreatedAtField{CreatedAt: params.Started.UTC()}}}
+		now := params.Started.UTC().Truncate(time.Microsecond)
+		dbo := &dbo4calendarius.HappeningDbo{HappeningBase: dbo4calendarius.HappeningBase{Type: dbo4calendarius.HappeningTypeRecurring, Kind: dbo4calendarius.HappeningKindTask, Status: dbo4calendarius.HappeningStatusActive, Title: request.Spec.Title, Slots: map[string]*dbo4calendarius.HappeningSlot{responsibilitySlotID: slot}, Responsibility: &request.Spec, Ext: ext}, WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{WithRelated: dbo4linkage.WithRelated{Related: related}}, Description: request.Spec.Description, CreatedFields: with.CreatedFields{CreatedByField: with.CreatedByField{CreatedBy: userID}, CreatedAtField: with.CreatedAtField{CreatedAt: now}}}
 		dbo.UserIDs = append([]string(nil), params.Space.Data.UserIDs...)
 		_ = dbo4linkage.UpdateRelatedIDs(space, &dbo.WithRelated, &dbo.WithRelatedIDs)
 		_ = dbo.Validate()
@@ -100,7 +101,7 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 		params.SpaceModuleEntry.Data.RecurringHappenings[happeningID] = brief
 		params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, happeningID}, brief))
 		result = calendariusmodels.ScheduledResponsibilityMutation{Responsibility: projectResponsibility(happeningID, dbo), Disposition: calendariusmodels.ResponsibilityCreated}
-		receipt = &dbo4calendarius.ResponsibilityReceiptDbo{PrincipalID: userID, SpaceID: spaceID, RequestID: request.RequestID, Operation: "create", Fingerprint: fingerprint, HappeningID: happeningID, CreatedAt: params.Started.UTC()}
+		receipt = &dbo4calendarius.ResponsibilityReceiptDbo{PrincipalID: userID, SpaceID: spaceID, RequestID: request.RequestID, Operation: "create", Fingerprint: fingerprint, HappeningID: happeningID, CreatedAt: now}
 		return tx.Insert(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewResponsibilityReceiptKey(space, receiptID), receipt))
 	})
 	if err != nil {
@@ -214,13 +215,13 @@ func (v *ScheduledResponsibilitiesFacade) CompleteResponsibilityOccurrence(ctx c
 		if completion != nil {
 			result = calendariusmodels.ResponsibilityCompletionMutation{Completion: *completion, Disposition: calendariusmodels.ResponsibilityUnchanged}
 		} else {
-			completion = &calendariusmodels.ResponsibilityCompletion{OccurrenceKey: canonical.Key(), HappeningID: canonical.HappeningID, SlotID: canonical.SlotID, Date: canonical.Date, AssignedContactID: assigned, CompletedBy: userID, CompletedAt: params.Started.UTC()}
+			completion = &calendariusmodels.ResponsibilityCompletion{OccurrenceKey: canonical.Key(), HappeningID: canonical.HappeningID, SlotID: canonical.SlotID, Date: canonical.Date, AssignedContactID: assigned, CompletedBy: userID, CompletedAt: params.Started.UTC().Truncate(time.Microsecond)}
 			if err := tx.Insert(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewResponsibilityCompletionKey(space, canonical.Key()), &dbo4calendarius.ResponsibilityCompletionDbo{ResponsibilityCompletion: *completion})); err != nil {
 				return err
 			}
 			result = calendariusmodels.ResponsibilityCompletionMutation{Completion: *completion, Disposition: calendariusmodels.ResponsibilityCompleted}
 		}
-		receipt = &dbo4calendarius.ResponsibilityReceiptDbo{PrincipalID: userID, SpaceID: spaceID, RequestID: request.RequestID, Operation: "complete", Fingerprint: fingerprint, HappeningID: canonical.HappeningID, Completion: &result.Completion, CreatedAt: params.Started.UTC()}
+		receipt = &dbo4calendarius.ResponsibilityReceiptDbo{PrincipalID: userID, SpaceID: spaceID, RequestID: request.RequestID, Operation: "complete", Fingerprint: fingerprint, HappeningID: canonical.HappeningID, Completion: &result.Completion, CreatedAt: params.Started.UTC().Truncate(time.Microsecond)}
 		return tx.Insert(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewResponsibilityReceiptKey(space, receiptID), receipt))
 	})
 	if err != nil {
