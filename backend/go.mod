@@ -8,7 +8,6 @@ require (
 	github.com/crediterra/money v0.4.2
 	github.com/dal-go/dalgo v0.102.0
 	github.com/dal-go/record v0.1.5
-	github.com/sneat-co/sneat-core-modules v0.73.0
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.13
 	github.com/sneat-co/sneat-go-core v0.77.3
@@ -32,6 +31,5 @@ require (
 	github.com/strongo/analytics v0.2.12 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
