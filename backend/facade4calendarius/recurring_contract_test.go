@@ -11,6 +11,7 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
@@ -163,7 +164,7 @@ func TestRecurringProjection_ExtensionTypes(t *testing.T) {
 		"other": map[string]any{"key": "other"},
 	}
 
-	proj := recurringProjection("h1", dbo)
+	proj := recurringProjection("space1", "h1", dbo)
 	assert.Equal(t, "h1", proj.ID)
 	assert.True(t, proj.Active)
 	assert.JSONEq(t, `{"key":"raw"}`, string(proj.Extensions["raw"]))
@@ -315,10 +316,9 @@ func TestRecurringFacade_ExpandOccurrences_ErrorsAndFallbacks(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotEmpty(t, occs)
 
-	// Invalid timezone -> fallback to UTC
-	occs, err = facade.ExpandOccurrences(ctx, "space1", "h-tz", "Invalid/Timezone", from, to)
-	assert.NoError(t, err)
-	assert.NotEmpty(t, occs)
+	// Invalid fallback timezone -> error, never a silent UTC
+	_, err = facade.ExpandOccurrences(ctx, "space1", "h-tz", "Invalid/Timezone", from, to)
+	assert.ErrorIs(t, err, calendariusmodels.ErrInvalidRecurringRequest)
 }
 
 func TestRecurringFacade_ListActiveRecurring_ErrorsAndFiltering(t *testing.T) {
