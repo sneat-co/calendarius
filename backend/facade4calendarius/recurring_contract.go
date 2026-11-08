@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -33,7 +34,7 @@ func recurringHappeningKey(spaceID, happeningID string) *dalrecord.Key {
 	return dalrecord.NewKeyWithParentAndID(extKey, const4calendarius.HappeningsCollection, happeningID)
 }
 
-func recurringProjection(id string, dbo *dbo4calendarius.HappeningDbo) calendariusmodels.RecurringHappening {
+func recurringProjection(spaceID, id string, dbo *dbo4calendarius.HappeningDbo) calendariusmodels.RecurringHappening {
 	extensions := make(map[string]json.RawMessage, len(dbo.Ext))
 	for extensionID, data := range dbo.Ext {
 		switch data := data.(type) {
@@ -61,9 +62,11 @@ func recurringProjection(id string, dbo *dbo4calendarius.HappeningDbo) calendari
 		}
 	}
 	return calendariusmodels.RecurringHappening{
-		ID:         id,
-		Active:     dbo.Status == dbo4calendarius.HappeningStatusActive,
-		Extensions: extensions,
+		ID:           id,
+		SpaceID:      spaceID,
+		Active:       dbo.Status == dbo4calendarius.HappeningStatusActive,
+		Extensions:   extensions,
+		Participants: append([]string(nil), dbo.ParticipantIDs...),
 	}
 }
 
@@ -95,9 +98,12 @@ func legacyRawMessage(values []any) (json.RawMessage, bool) {
 	return json.RawMessage(data), true
 }
 
-// ListActiveRecurring returns active recurring happenings of the requested kind.
+// ListActiveRecurring returns active recurring happenings of the requested
+// kind across every Space. Happenings live under
+// spaces/{spaceID}/ext/calendarius/happenings, so this is a collection-group
+// query (a root "happenings" query matches nothing in Firestore).
 func (f *RecurringFacade) ListActiveRecurring(ctx context.Context, kind string) ([]calendariusmodels.RecurringHappening, error) {
-	query := dal.From(dal.NewRootCollectionRef(const4calendarius.HappeningsCollection, "")).
+	query := dal.From(dal.NewCollectionGroupRef(const4calendarius.HappeningsCollection, "")).
 		NewQuery().
 		SelectIntoRecord(func() dalrecord.Record {
 			return dalrecord.NewRecordWithData(
@@ -115,12 +121,36 @@ func (f *RecurringFacade) ListActiveRecurring(ctx context.Context, kind string) 
 		if dbo == nil || dbo.Type != dbo4calendarius.HappeningTypeRecurring || dbo.Status != dbo4calendarius.HappeningStatusActive || string(dbo.Kind) != kind {
 			continue
 		}
-		id, _ := record.Key().ID.(string)
-		if id != "" {
-			result = append(result, recurringProjection(id, dbo))
+		if spaceID, id, ok := calendariusHappeningLocation(record.Key()); ok {
+			result = append(result, recurringProjection(spaceID, id, dbo))
 		}
 	}
 	return result, nil
+}
+
+// calendariusHappeningLocation extracts (spaceID, happeningID) from a
+// collection-group key, accepting both a parent-chained key and a key whose
+// ID is the full "spaces/{s}/ext/calendarius/happenings/{id}" path. Keys of
+// other modules' "happenings" collections are rejected.
+func calendariusHappeningLocation(key *dalrecord.Key) (spaceID, happeningID string, ok bool) {
+	if key == nil {
+		return "", "", false
+	}
+	id := fmt.Sprint(key.ID)
+	segments := strings.Split(id, "/")
+	if len(segments) == 1 {
+		var parents []string
+		for parent := key.Parent(); parent != nil; parent = parent.Parent() {
+			parents = append([]string{parent.Collection(), fmt.Sprint(parent.ID)}, parents...)
+		}
+		segments = append(append(parents, key.Collection()), id)
+	}
+	if len(segments) != 6 || segments[0] != dbo4spaceus.SpacesCollection || segments[2] != "ext" ||
+		segments[3] != string(const4calendarius.ExtensionID) || segments[4] != const4calendarius.HappeningsCollection ||
+		segments[1] == "" || segments[5] == "" {
+		return "", "", false
+	}
+	return segments[1], segments[5], true
 }
 
 // GetRecurring returns one recurring happening projection.
@@ -133,7 +163,7 @@ func (f *RecurringFacade) GetRecurring(ctx context.Context, spaceID, happeningID
 	if dbo.Type != dbo4calendarius.HappeningTypeRecurring {
 		return calendariusmodels.RecurringHappening{}, fmt.Errorf("happening %s is not recurring", happeningID)
 	}
-	return recurringProjection(happeningID, dbo), nil
+	return recurringProjection(spaceID, happeningID, dbo), nil
 }
 
 // SetExtensionData updates one extension-owned blob without changing calendar fields.
@@ -156,8 +186,17 @@ func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeni
 	})
 }
 
-// ExpandOccurrences delegates recurring-slot math to Calendarius.
+// ExpandOccurrences implements contract4calendarius.RecurringHappeningsFacade:
+// each slot uses its own stored IANA zone (timezone is the fallback for legacy
+// slots), and per-date day records (cancellations, reschedules) are applied.
 func (f *RecurringFacade) ExpandOccurrences(ctx context.Context, spaceID, happeningID, timezone string, from, to time.Time) ([]calendariusmodels.Occurrence, error) {
+	var fallback *time.Location
+	if timezone != "" {
+		var err error
+		if fallback, err = calendariusmodels.LoadRecurringTimeZone(timezone); err != nil {
+			return nil, err
+		}
+	}
 	dbo := new(dbo4calendarius.HappeningDbo)
 	record := dalrecord.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
 	if err := f.db.Get(ctx, record); err != nil {
@@ -166,16 +205,38 @@ func (f *RecurringFacade) ExpandOccurrences(ctx context.Context, spaceID, happen
 		}
 		return nil, err
 	}
-	location := time.UTC
-	if timezone != "" {
-		if loaded, err := time.LoadLocation(timezone); err == nil {
-			location = loaded
+	dates, err := dbo4calendarius.RecurringCandidateDates(dbo.Slots, from, to, fallback)
+	if err != nil {
+		return nil, err
+	}
+	days := make(map[string]*dbo4calendarius.CalendarDayDbo, len(dates))
+	if len(dates) > 0 {
+		records := make([]dalrecord.Record, len(dates))
+		for i, date := range dates {
+			day := dbo4calendarius.NewCalendarDayEntry(coretypes.SpaceID(spaceID), date)
+			days[date] = day.Data
+			records[i] = day.Record
+		}
+		if err = f.db.GetMulti(ctx, records); err != nil {
+			return nil, fmt.Errorf("load calendar days: %w", err)
+		}
+		for i, date := range dates {
+			if !records[i].Exists() {
+				delete(days, date)
+			}
 		}
 	}
-	expanded := dbo4calendarius.Occurrences(dbo.Slots, &dbo.Adjustments, from, to, location)
+	expanded, err := dbo4calendarius.ExpandRecurring(happeningID, dbo.Slots, &dbo.Adjustments, days, from, to, fallback)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]calendariusmodels.Occurrence, 0, len(expanded))
 	for _, occurrence := range expanded {
-		result = append(result, calendariusmodels.Occurrence{Start: occurrence.Start, End: occurrence.End})
+		result = append(result, calendariusmodels.Occurrence{
+			Start: occurrence.Start, End: occurrence.End,
+			HappeningID: happeningID, SlotID: occurrence.SlotID, LocalDate: occurrence.LocalDate,
+			OriginalStart: occurrence.OriginalStart, Cancelled: occurrence.Cancelled, Rescheduled: occurrence.Rescheduled,
+		})
 	}
 	return result, nil
 }

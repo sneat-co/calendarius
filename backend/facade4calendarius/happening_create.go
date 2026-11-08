@@ -141,16 +141,30 @@ func createHappeningTx(
 		return response, err
 	}
 	response.ID = happeningID
+	err = insertHappeningTx(ctx, tx, happeningID, happeningKey, happeningDbo, params)
+	return
+}
+
+// insertHappeningTx inserts a prepared happening under a known ID and, for a
+// recurring one, adds its brief to the Calendarius Space record.
+func insertHappeningTx(
+	ctx context.Context,
+	tx dal.ReadwriteTransaction,
+	happeningID string,
+	happeningKey *dalrecord.Key,
+	happeningDbo *dbo4calendarius.HappeningDbo,
+	params *dal4spaceus2.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo],
+) (err error) {
 	record := dalrecord.NewRecordWithData(happeningKey, happeningDbo)
 
 	_ = dbo4linkage.UpdateRelatedIDs(params.Space.ID, &happeningDbo.WithRelated, &happeningDbo.WithRelatedIDs)
 
 	if err = happeningDbo.Validate(); err != nil {
-		return response, fmt.Errorf("happening record is not valid for insertion: %w", err)
+		return fmt.Errorf("happening record is not valid for insertion: %w", err)
 	}
 	//panic("spaceDates: " + strings.Join(happeningDbo.TeamDates, ","))
 	if err = tx.Insert(ctx, record); err != nil {
-		return response, fmt.Errorf("failed to insert new happening record: %w", err)
+		return fmt.Errorf("failed to insert new happening record: %w", err)
 	}
 	if happeningDbo.Type == dbo4calendarius.HappeningTypeRecurring {
 		params.SpaceModuleEntry.Record.MarkAsChanged()

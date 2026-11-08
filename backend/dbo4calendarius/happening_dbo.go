@@ -34,6 +34,17 @@ type HappeningDbo struct {
 	Description string `json:"description,omitempty" firestore:"description,omitempty"`
 
 	Adjustments HappeningAdjustment `json:"adjustments,omitempty" firestore:"adjustments,omitempty"`
+
+	// ParticipantIDs are opaque consumer principal IDs (contact or user IDs)
+	// set through the recurring-schedule contract. They are not contactus
+	// Linkage participants.
+	ParticipantIDs []string `json:"participantIDs,omitempty" firestore:"participantIDs,omitempty"`
+	// ParticipantsRequestIDs are the SetParticipants request IDs already
+	// applied (most recent last, bounded); a repeat is a no-op.
+	ParticipantsRequestIDs []string `json:"participantsRequestIDs,omitempty" firestore:"participantsRequestIDs,omitempty"`
+	// CreateRequestFingerprint is the payload fingerprint of the idempotent
+	// recurring-schedule create request that produced this Happening.
+	CreateRequestFingerprint string `json:"createRequestFingerprint,omitempty" firestore:"createRequestFingerprint,omitempty"`
 	//dbmodels.WithSpaceDates
 	//briefs4contactus.WithMultiSpaceContacts[*briefs4contactus.ContactBrief]
 }
