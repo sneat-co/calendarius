@@ -223,3 +223,18 @@ func TestExpandRecurring_TieOrderedBySlotID(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// A legacy AdjustSlot adjustment carrying a far date (e.g. the series start
+// date) keeps the original date with the adjusted time instead of vanishing.
+func TestExpandRecurring_FarAdjustmentKeepsOriginalDate(t *testing.T) {
+	slots := map[string]*HappeningSlot{"s": zonedWeeklySlot("Europe/Dublin", "18:00", 60, Thursday2)}
+	far := *slots["s"]
+	far.Start = DateTime{Date: "2025-01-02", Time: "09:00"}
+	days := map[string]*CalendarDayDbo{"2026-10-22": {HappeningIDs: []string{"h1"}, HappeningAdjustments: map[string]*HappeningAdjustment{"h1": {Slots: map[string]*SlotAdjustment{"s": {Adjustment: &far}}}}}}
+	from := time.Date(2026, time.October, 20, 0, 0, 0, 0, time.UTC)
+	got := expandOrFail(t, slots, nil, days, from, from.AddDate(0, 0, 7), nil)
+	want := time.Date(2026, time.October, 22, 9, 0, 0, 0, mustLoadLoc(t, "Europe/Dublin"))
+	if len(got) != 1 || !got[0].Start.Equal(want) || !got[0].Rescheduled {
+		t.Fatalf("got %+v, want start %v", got, want)
+	}
+}

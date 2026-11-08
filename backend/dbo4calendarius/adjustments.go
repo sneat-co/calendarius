@@ -32,6 +32,9 @@ func (v *HappeningAdjustment) Validate() error {
 type SlotAdjustment struct {
 	Adjustment   *HappeningSlot `json:"adjustment,omitempty" firestore:"adjustment,omitempty"`
 	Cancellation *Cancellation  `json:"canceled,omitempty" firestore:"canceled,omitempty"`
+	// RequestIDs are the recurring-schedule request IDs already applied to
+	// this occurrence (most recent last, bounded); a repeat is a no-op.
+	RequestIDs []string `json:"requestIDs,omitempty" firestore:"requestIDs,omitempty"`
 }
 
 func (v *SlotAdjustment) IsEmpty() bool {

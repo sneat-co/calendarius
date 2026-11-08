@@ -39,6 +39,9 @@ type HappeningDbo struct {
 	// set through the recurring-schedule contract. They are not contactus
 	// Linkage participants.
 	ParticipantIDs []string `json:"participantIDs,omitempty" firestore:"participantIDs,omitempty"`
+	// ParticipantsRequestIDs are the SetParticipants request IDs already
+	// applied (most recent last, bounded); a repeat is a no-op.
+	ParticipantsRequestIDs []string `json:"participantsRequestIDs,omitempty" firestore:"participantsRequestIDs,omitempty"`
 	// CreateRequestFingerprint is the payload fingerprint of the idempotent
 	// recurring-schedule create request that produced this Happening.
 	CreateRequestFingerprint string `json:"createRequestFingerprint,omitempty" firestore:"createRequestFingerprint,omitempty"`

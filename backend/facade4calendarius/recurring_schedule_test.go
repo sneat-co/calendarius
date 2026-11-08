@@ -94,6 +94,9 @@ func TestRecurringSchedule_InputValidation(t *testing.T) {
 	long := strings.Repeat("x", calendariusmodels.RecurringReasonMaxBytes+1)
 	assert.ErrorIs(t, f.CancelOccurrence(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", long, "r"), calendariusmodels.ErrInvalidRecurringRequest)
 	assert.ErrorIs(t, f.CancelHappening(ctx, rsUser, rsSpace, created.HappeningID, long, "r"), calendariusmodels.ErrInvalidRecurringRequest)
+	assert.ErrorIs(t, f.CancelOccurrence(ctx, rsUser, rsSpace, created.HappeningID, "", "2026-10-22", "", "r"), calendariusmodels.ErrInvalidRecurringRequest)
+	assert.ErrorIs(t, f.CancelOccurrence(ctx, rsUser, rsSpace, created.HappeningID, "0", "", "", "r"), calendariusmodels.ErrInvalidRecurringRequest)
+	assert.ErrorIs(t, f.RescheduleOccurrence(ctx, rsUser, rsSpace, created.HappeningID, "", "", time.Now(), "r"), calendariusmodels.ErrInvalidRecurringRequest)
 	_, err = f.CreateRecurringHappening(ctx, rsUser, rsSpace, calendariusmodels.CreateRecurringHappeningRequest{})
 	assert.ErrorIs(t, err, calendariusmodels.ErrInvalidRecurringRequest)
 

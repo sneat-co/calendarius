@@ -157,7 +157,15 @@ func adjustedStart(slot *HappeningSlot, date string, original time.Time, loc *ti
 	if err != nil {
 		return time.Time{}, fmt.Errorf("adjustment time: %w", err)
 	}
-	return calendariusmodels.ResolveLocalTime(day.Year(), day.Month(), day.Day(), hour, minute, loc), nil
+	start := calendariusmodels.ResolveLocalTime(day.Year(), day.Month(), day.Day(), hour, minute, loc)
+	if start.Sub(original).Abs() > calendariusmodels.OccurrenceRescheduleMaxShift {
+		// A stored move beyond the expansion horizon (e.g. a legacy AdjustSlot
+		// carrying the series start date) keeps the original date with the
+		// adjusted time instead of making the occurrence vanish.
+		originalDay, _ := time.Parse(time.DateOnly, date)
+		start = calendariusmodels.ResolveLocalTime(originalDay.Year(), originalDay.Month(), originalDay.Day(), hour, minute, loc)
+	}
+	return start, nil
 }
 
 // ExpandRecurring expands the weekly slots of happeningID to the occurrences
