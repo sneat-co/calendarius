@@ -109,8 +109,7 @@ as `ref`. In one transaction, with all reads before the first write (Firestore
 rejects reads after writes):
 
 1. Read the hub, the actor's copy (if any), and every gating copy together with
-   its Space's Calendarius record (the brief map `recurringHappenings`,
-   `backend/dbo4calendarius/calendarius_space_dbo.go:70`).
+   the records its conflict check needs (see Conflict check in stage 1).
 2. If the hub plus all copies is at most `InlineHappeningWriteLimit` (10)
    happenings, read all the copies too.
 3. Ask the injected authorizer whether the actor may make this change.
@@ -134,7 +133,14 @@ happenings to update (group happening included)".
 - A hub with up to 9 copies writes all of them in stage 1. Each copy is also its
   Space's brief document, so this is up to 20 document writes.
 - A hub with 10 or more copies writes the hub, the actor's copy and the gating
-  copies in stage 1. It queues the rest.
+  copies in stage 1. It queues the rest. An actor who has no copy (for example
+  an operator acting for the declaring module) writes the hub and the gating
+  copies only.
+- The limit also bounds that path. `LinkCopy` refuses a new gating link when
+  the hub already has `InlineHappeningWriteLimit - 2` (8) gating copies, so the
+  hub, the actor's copy and the gating copies never exceed 10 happenings.
+- Reads count too: each gating copy adds its conflict-check reads to the
+  transaction's lock set.
 - Consequences: a hub with 2 copies (for example a 1:1 meeting) and most small
   groups are consistent when the transaction commits. A larger transaction
   holds more document locks, so contention rises and it is bounded by
@@ -157,6 +163,26 @@ check. There is no second sync implementation.
   through `NewCalendarHappeningBriefFromDbo`
   (`backend/dbo4calendarius/calendarius_space_dbo.go:55`), the single brief
   projection.
+
+### Who may write a copy
+
+A copy usually sits in a Space the actor does not belong to: a participant's
+change writes the organizer's copy, and a queued task has no actor at all.
+Core's Space worker admits only members (`sneat-core-modules
+spaceus/dal4spaceus/space_worker.go:126-137`).
+
+- Consent is given once, at link time. `LinkCopy` calls `AuthorizeLink`, which
+  must prove authority over the **target** Space: the actor is a member of it
+  (for example the person joining links their own Space), or the declaring
+  module presents a one-use consent from such a member. Authority over the hub
+  alone is never enough.
+- After that, `applyLinkedCopy` writes the copy through a Calendarius link
+  worker. It authorizes by the link, not by membership: the copy must be listed
+  in the hub's `linkedCopies`, and the copy's `linkedFrom` must name that hub.
+  It writes only shared fields and the brief.
+- The link worker never relies on the empty-user branch of that check, which
+  lets an empty user ID through for non-system Spaces (`space_worker.go:133`).
+  An empty principal is an error.
 
 ### Stage 2: the queue
 
@@ -190,15 +216,23 @@ new queue `linked-happenings` is added next to `QueueHappeningBrief`.
   applies that later state. Both are correct.
 - The apply handler runs `applyLinkedCopy` in one transaction on the copy's
   Space, and reads the hub in that transaction too.
+- Operations: the Cloud Tasks queue `linked-happenings` must be provisioned in
+  each Google Cloud project before the feature is enabled.
+- Local development uses the goroutine delayer, which sleeps briefly and runs
+  the task once with no retry (`strongo/delaying goroutine_delayer.go`). An
+  early task there would be lost, so the local delayer must retry a retryable
+  error before AC: early-task-retries can hold locally.
 - Propagation is event-driven. Nothing polls.
 
 ### Link creation and ending
 
-- `LinkCopy(actor, hubRef, targetSpaceID, gating)` creates the copy in the
-  target Space from the hub's current shared fields, with
-  `appliedRevision = linkRevision`, and adds the entry to `linkedCopies`. It
-  runs in one transaction. Adding a link does not change the revision.
-- `UnlinkCopy(actor, hubRef, copyRef)` removes the entry from `linkedCopies`
+- `LinkCopy(actor, hubRef, targetSpaceID, gating)` runs in one transaction. It
+  calls `AuthorizeLink` (see Who may write a copy). For a gating link it also
+  runs the conflict check against the target Space and refuses on conflict. It
+  then creates the copy from the hub's current shared fields, with
+  `appliedRevision = linkRevision`, and adds the entry to `linkedCopies`. Adding
+  a link does not change the revision.
+- `UnlinkCopy(actor, hubRef, copyRef)` calls `AuthorizeUnlink`, removes the entry from `linkedCopies`
   and sets `linkedFrom.endedAt` on the copy. By default it also sets the copy's
   `status` to `archived`, so the past stays visible and nothing future is shown
   (see Open Questions: ended-copy-fate).
@@ -212,10 +246,18 @@ new queue `linked-happenings` is added next to `QueueHappeningBrief`.
 
 A gating copy's Space refuses a change when a new or moved occurrence of the
 hub overlaps another active happening in that Space, the copy itself excluded.
-Occurrences are expanded with the existing recurrence helpers
-(`backend/dbo4calendarius/recurring_expand.go:109`) over a bounded horizon. If
-the Space has `kind=availability` happenings, the new occurrences must also fall
-inside them. The check reads only the gating Space's own records. The
+
+- Recurring happenings come from the Space's brief map `recurringHappenings`
+  (`backend/dbo4calendarius/calendarius_space_dbo.go:70`). Their occurrences are
+  expanded with the existing helpers (`WeeklyOccurrenceStart` and
+  `originalOccurrences`, `backend/dbo4calendarius/recurring_expand.go:60,92`)
+  over a bounded horizon.
+- Single happenings, bookings and events are not in that map. They are read by
+  a query, inside the transaction, of the Space's active happenings in the
+  horizon.
+- If the Space has `kind=availability` happenings, the new occurrences must
+  also fall inside them.
+- The same check runs when a gating link is created. The check reads only the gating Space's own records. The
 double-booking question is therefore answered inside each person's own Space,
 and never needs a cross-Space index.
 
@@ -226,6 +268,7 @@ and never needs a cross-Space index.
 | The authorizer or a conflict check refuses | Stage 1 aborts. Nothing is written or enqueued. The caller gets the reason. |
 | An inline copy cannot be written | Stage 1 aborts. The whole change fails. |
 | Enqueue fails inside stage 1 | Stage 1 aborts. |
+| The transaction body is retried | The fan-out task may be enqueued once per attempt. `taskshost` sets no task name, so nothing deduplicates it (`taskshost/service.go:94-117`). Duplicates are harmless because applying is idempotent. |
 | A queued apply fails with a transient error | Cloud Tasks retries with backoff. Retries are safe because the apply is idempotent. |
 | The copy, or its Space, no longer exists | The apply writes nothing. It enqueues one hub-side task that ends the link. |
 | Retries are exhausted | The failure is logged as an error. Any later change to the hub enqueues every non-inline copy again, and `ResyncLinkedHappening(hubRef)` enqueues all copies on demand, so a stale copy is repaired by the next event. |
@@ -285,9 +328,18 @@ has no global default policy. A queued apply is not re-authorized, because it
 only replays a change that was already authorized.
 
 ### REQ: link-lifecycle
-`LinkCopy` creates the copy and the link in one transaction. `UnlinkCopy`
+`LinkCopy` authorizes against the target Space, checks conflicts for a gating
+link, and creates the copy and the link in one transaction. `UnlinkCopy`
 removes the link and marks the copy ended in one transaction. Linking and
 unlinking never change `linkRevision`.
+
+### REQ: link-is-the-write-authority
+After a link exists, `applyLinkedCopy` writes the copy by the link's authority,
+checked on both ends. It never writes with an empty principal and never writes
+private fields.
+
+### REQ: gating-cap
+A hub has at most `InlineHappeningWriteLimit - 2` gating copies.
 
 ## Acceptance Criteria
 
@@ -330,7 +382,8 @@ Then the copy has the new title and still has the tag `prep`, and the hub and
 other copies have no `prep` tag.
 
 ### AC: copy-edit-goes-through-hub
-Given a participant who edits the title on their own copy,
+Given an authorizer that lets participants edit the title, and a participant
+who edits the title on their own copy,
 When the change is saved,
 Then the hub and the participant's copy carry the new title in one transaction,
 and every other copy receives it inline or by queue.
@@ -340,6 +393,23 @@ Given a linked copy,
 When the declaring module calls `UnlinkCopy`,
 Then the hub no longer lists the copy, the copy has `linkedFrom.endedAt` and
 `status = archived`, and later hub changes do not touch it.
+
+### AC: gating-link-refuses-on-conflict
+Given a hub meeting on Tuesdays 19:00 and a target Space with a happening on
+Tuesday 19:00-19:30,
+When the declaring module links a gating copy into that Space,
+Then the link is refused, no copy is created, and the hub is unchanged.
+
+### AC: link-needs-target-consent
+Given an actor who is a member of the hub's Space but not of the target Space,
+and no consent from a member of the target Space,
+When the actor calls `LinkCopy` into the target Space,
+Then the call is refused and nothing is written.
+
+### AC: gating-cap-enforced
+Given a hub that already has 8 gating copies,
+When a ninth gating link is requested,
+Then it is refused, and a non-gating link to the same Space is still allowed.
 
 ## Open Questions
 
