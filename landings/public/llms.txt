@@ -1,0 +1,8 @@
+# Calendarius
+
+Calendarius is the time and place foundation for the Sneat ecosystem, with happenings, recurrence, locations and participants.
+
+- Product overview: https://calendarius.app/
+- Tech stack: https://calendarius.app/about/tech-stack/
+- Privacy: https://calendarius.app/en/privacy/
+- Source: https://github.com/sneat-co/calendarius
