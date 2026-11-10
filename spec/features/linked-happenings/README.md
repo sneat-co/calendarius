@@ -58,8 +58,12 @@ Round-8 IDs `A8-*` / `G8-*` refer to Astra and Gemini 4 Argon High's blind
 reviews of commitius `023f04f` / calendarius `d454fe3`; verification and
 dispositions are in the [round-8 record](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r8-dispositions.md).
 
+Round-9 IDs `A9-B1`, `G9-B1`, `G9-m1`, `G9-m2` and `O9-B1` are verified in the
+[round-9 record](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r9-dispositions.md).
+
 All code citations below refer to `origin/main` in the read-only
-`/home/ai/projects/sneat-co/` clones, not this branch. Unqualified backend paths
+`/home/ai/projects/sneat-co/` clones and the Host/delaying provider clones listed
+in the round-9 record, not this branch. Unqualified backend paths
 belong to calendarius; shortened filenames keep their preceding path. `A2-*`
 identifies Astra's round-2 review. `A3-*` and `F3-*` identify the blind round-3
 reviews and their [verified dispositions](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r3-dispositions.md).
@@ -192,19 +196,18 @@ check-ins, Core-side leave forwarding, substitution hubs and slot-split history.
 
 ### Visibility
 
-`space.userIDs` is the Firestore read gate for the whole Space subtree
-(`sneat-core-modules invitus/facade4invitus/claim_personal_invite.go:379-391`),
-apart from server-only collections listed in the deployed rules
-(`sneat-co/sneat-firebase firebase/firestore.rules:167-203`, for example
-bookius `bookings` at `:200`).
+Current rules grant Calendarius module/subtree reads through Space membership,
+document userIDs or shared-Space intersection (`sneat-firebase:firebase/firestore.rules:51-90,161-203`).
+The proposed P-LH1 server-only exclusions and P-LH9 native read/publication
+boundary must constrain every overlapping grant before links launch.
 
 | Record | Who can read it |
 |---|---|
-| Hub: shared fields, `linkRevision`, `linkModule`, bounded manifest | Members of the hub Space; no target IDs or private audit payloads. |
-| Held single, including final attendance/history and `linkModule` | Members of the source group Space; never copied to a personal Space. |
+| Hub: shared fields, `linkRevision`, `linkModule`, bounded manifest | Members with native owning-Space read/publication proof under P-LH9; no target IDs or private audit payloads. |
+| Held single, including final attendance/history and `linkModule` | Members of the source group Space under P-LH9 publication/original-history proof; never copied to a personal Space. The native boundary preserves the founder's group history policy. |
 | Copy index, command receipts, target generations, delivery/completion and exception checkpoints | Backend only; all these collections and subtrees join the server-only list (P-LH1). |
-| Copy, shared and private fields | Members of the copy's Space. `linkedFrom` names only the authorized hub. Link consent does not itself grant hub-Space membership; an occurrence-only participant receives only that occurrence's projection through the declaring module. |
-| Day exceptions | Members of the Space that holds that day record. |
+| Copy, shared and private fields | Authorized members of the owning native Space incarnation, subject to P-LH9 read/publication proof; membership at a reused ID alone is insufficient. `linkedFrom` names only the authorized hub. Link consent grants no hub membership; occurrence-only participants receive only accepted projections. Original authorized history remains available through the native history proof below. |
+| Day exceptions, recurring briefs and other calendar entry pages/manifests | Same native-incarnation read/publication boundary for every exposed entry; mixed or unproven raw aggregates are not readable until safe publication. Backend history access preserves original native authority. |
 
 No member-readable document may list another member's personal Space ID
 (ruling 2, F-M4, A2-B1). The server-only copy index is necessary but insufficient:
@@ -424,8 +427,9 @@ still apply, including at most ten inline happenings.
 
 For an existing oversized aggregate encountered after link admission, return
 `calendar_storage_recovery_required` with durable recovery status, not an
-instruction to delete unrelated personal data. Independent scheduled repair
-performs resumable **storage-only** repacking under a calendar storage-generation
+instruction to delete unrelated personal data. Its committed recovery intent
+invokes **storage-only** repacking through the Event-driven recovery contract,
+under a calendar storage-generation
 fence. Read the legacy source (which may exceed the proposed margin), copy all
 entries into bounded staging pages in bounded transactions, verify complete
 coverage against the same source generation, and atomically publish the manifest
@@ -555,7 +559,7 @@ header and receipt checks; delivery never consumes new consent, admits a new
 link or invents a new module command. There is no delivery-time reauthorization
 of the original human or check of a CM system role. Module observer effects may
 remain pending until that module resumes; Calendarius retains intent and retries
-acknowledgment without repeating completed copy writes. Delivery/heartbeat alarms
+acknowledgment without repeating completed copy writes. Delivery/failure alarms
 remain active. Committed work can therefore change calendars while CM is paused;
 CM's system-pause-control decision states this boundary and rejects new user
 commands with `system_paused` before effects.
@@ -600,37 +604,118 @@ round-1 ruling 12's attempt-count drop: a retry count cannot prove abortion.
 #### Queue policy and recovery
 
 Proposed queue settings remain max attempts 20, min/max backoff 1/300 seconds,
-max doublings 8 and max retry duration 24 hours, with queue-wide maximum concurrent dispatches 20
-(Decision: copy-index-layout, F4-M3). They are configuration values,
-not a promise that attempt 20 is the last invocation: Cloud Tasks evaluates
-the attempt and duration limits together. See
-[Cloud Tasks retry policy](https://docs.cloud.google.com/tasks/docs/configuring-queues#set_retry_parameters).
-Delivery truth remains in Firestore after a task is deleted or expires.
+max doublings 8, max retry duration 24 hours and queue-wide max concurrent
+dispatches 20 (Decision: copy-index-layout, F4-M3). These bound transport use,
+not completion: Cloud Tasks applies attempt/duration limits together and also
+has finite retention. See the [Cloud Tasks retry contract](https://docs.cloud.google.com/tasks/docs/configuring-queues#set_retry_parameters).
+[Eventarc's retry contract](https://docs.cloud.google.com/eventarc/docs/retry-events)
+also has finite retention; undelivered messages can be discarded without a
+configured dead-letter topic. Neither transport nor a DLQ is permanent intent
+storage. No final application invocation is assumed when either expires.
 
-- Each intent, child apply, cleanup and observer record starts `pending` with
-  a five-minute overdue deadline. Provision an independent Cloud Scheduler job
-  every five minutes that invokes an authenticated Cloud Run repair consumer.
-  It pages an indexed pending/overdue delivery query, at most 100 records per
-  page, retaining a cursor and using bounded continuation tasks. Pending work is
-  never expired because an event or task exhausted retries. This deliberately
-  replaces the unnamed watchdog and no-polling default (F3-M12, Decision:
-  durable-delivery). [Cloud Scheduler supports authenticated Cloud Run targets](https://docs.cloud.google.com/run/docs/triggering/using-scheduler).
-- Eventarc is the proposed primary dispatch; an after-commit enqueue may also
-  accelerate it. The independent repair scan closes both lost-event and
-  crash-before-enqueue gaps. Trigger and
-  scheduler heartbeat/failure alarms go to an independently monitored operator
-  channel. Alert when overdue age exceeds 15 minutes or a scheduled repair run
-  fails; retain intent IDs for replay after outage. These are proposed launch
-  bounds, not provider delivery guarantees. No application final-handler
-  invocation or new user action is required for discovery.
-- `ResyncLinkedHappening(hubRef)` resumes **all pending** fan-out, apply, end,
-  cleanup and observer work from receipts/cursors. Declaring-module-authorized
-  operators, later hub actions and group-open events provide additional repair
-  signals. Local execution exercises the same committed intent, paging, retry
-  and acknowledgment contract (P-LH4).
-- Attempt count is diagnostic, never proof of abortion. Provision and verify
-  Eventarc, Scheduler, query indexes, continuation bounds and failure monitoring
-  before enabling links; these dependencies are P-LH2/P-LH3/P-LH6.
+#### Event-driven recovery contract
+
+This is the canonical recovery contract for Calendarius fan-out, apply, end,
+cleanup, observer and storage-repack intents, and consuming CM operations,
+outbox and deadline intents (A9-B1, G9-B1; Decision: durable-delivery).
+It supersedes all earlier five-minute Scheduler/discovery and periodic
+escalation recommendations, including F3-M12 and round-8 dispositions' description
+of that architecture as approved. Those recommendations were not founder
+approvals. Binding Addendum A.5 forbids cron and polling.
+
+Reuse existing providers rather than invent a timing engine. On origin/main,
+CM arms after successful mutations (`sneat-go:pkg/modules/commitius/committedme_cm_routes.go:70-74`),
+coalesces delaying wakes from NextWake (`committedme_cm_delays.go:18-59,71-102`),
+and re-evaluates after jobs/payment events (`committedme_cm_runtime.go:154-173`).
+NextWake returns zero with no pending work (`commitius:backend/cmapp4commitius/committedme.go:86-113`).
+The existing Cloud Run provider converts delay to ScheduleTime and submits a
+Cloud Task (`sneat-go-host:taskshost/service.go:65-79,110-119`); host selection
+uses local goroutines for development (`taskshost/platform.go:49-63`), whose
+in-process invocation is not durable (`strongo/delaying:goroutine_delayer.go:66-89`).
+These are reuse points, not proof of the additional recovery contract below;
+the existing CM coalescer explicitly relies on a later mutation after a lost
+wake (`sneat-go:pkg/modules/commitius/committedme_cm_delays.go:18-20`). P-LH2/P-LH4
+and CM P12/P22/P24 must supply and test the missing guarantees.
+
+- **Retained truth and dispatch.** Commit intent, exact owner/generation/epochs,
+  phase/cursor, due/retry time and required acknowledgments with the mutation.
+  Pending work never expires, including when no handler/enqueue ran. The
+  creation-only Eventarc trigger dispatches; after-commit/after-mutation enqueue
+  is a fast path. Only durable business effects/end proofs and consumer
+  acknowledgments complete work, never task success, enqueue, DLQ forwarding,
+  retry count or an operator's incident acknowledgment. Repack intents are
+  committed with recovery status; their completed publication emits retry of
+  the blocked original operation. All reads/writes retain authority checks,
+  whole-plan budgets, fixed end bounds and small-hub atomicity.
+- **Owners and failure events.** Calendarius owns link/repack handlers and
+  acknowledgments; CM owns operation compensation/roll-forward, domain outbox
+  and business-deadline handlers. sneat-go composes them through the existing
+  delaying providers. sneat-go-host owns authenticated dispatcher lifecycle and
+  control-plane failure collection. Provision Eventarc transport dead-letter
+  forwarding/subscription and delivery-failure alerts; host failure collection
+  consumes DLQ arrivals and Cloud Tasks dispatch/enqueue/queue/IAM failure
+  signals independently of the product handler. It retains a replay request
+  and incident with affected intent IDs or queue/trigger scope before
+  acknowledging a failure event. Platform on-call owns that incident, DLQ
+  inspection and authorized replay after repair; product staff own business
+  refusals. No-handler transport failures must reach that channel. DLQ/log
+  retention can also end, so recovery never depends on their completeness.
+- **Named replay triggers.** After dispatcher startup/restart and dependency
+  readiness, sneat-go-host initiates one bounded recovery pass for its owned
+  intent namespaces. Queue resume, trigger/IAM/config restoration and incident
+  recovery actions must invoke the same authenticated recovery entry point;
+  the platform on-call runbook explicitly invokes it after an outage/retention
+  loss even if no process restarted and no DLQ event survived. A received
+  failure event requests targeted replay immediately when dependencies are
+  healthy, otherwise keeps the incident pending for that recovery action.
+  Declaring-module-authorized `ResyncLinkedHappening(hubRef)` and CM staff/owner
+  resync request the same protocol for their authorized scope. Host recovery
+  dispatches retained work only; it grants no new business/native authority and
+  cannot bypass intentional CM pause. Owner resume emits a replay event, with
+  expired consent/paymentus resolution preceding new activation.
+- **Bounded replay, no rediscovery loop.** A replay request durably fixes its
+  namespace/scope and high-water cutoff, pages *all* nonterminal intents through
+  that cutoff (including never-dispatched and retry-exhausted records), at most
+  100 records/page, with stable cursor and fenced replay ownership. It persists
+  progress and continuation intent in the owning Space's existing server-only
+  intent namespace. Replay-control/incident/cursor records are excluded from
+  business-intent discovery and cannot dispatch another recovery run themselves.
+  Each continuation advances that finite cursor; a crash
+  replays the page idempotently. Completed steps are skipped, due work resumes
+  under retry-owner fencing, and future deadlines are rearmed from retained
+  state. Post-cutoff creations use normal creation dispatch. Exhausting the
+  snapshot ends discovery; an empty pass stops. Unresolved work stays pending
+  with an incident/status and needs its specific retry/deadline or a new named
+  recovery event, never a recurring global/per-record sweep.
+- **Work-bound continuations and deadlines.** Use delaying for a known pending
+  step/page, transient-failure retry at recorded nextRetryAt, or a single real
+  business deadline. A lease-expiry takeover retries only that unfinished step;
+  it never becomes an idle lease heartbeat. Retry episodes obey the Queue
+  policy; exhausted episodes park with retained failure/incident until replay,
+  rather than renewing themselves forever. NextWake may coalesce these known
+  due intents, returns no wake for empty/terminal work, and must not invent a
+  periodic discovery timestamp. Generation-bound deadline intents are created
+  or superseded by relevant mutations, perform one due transition/notification,
+  and terminate on resolution, supersession or terminal acknowledgment. Human
+  waits use expiry, not repeated work retries. No daily re-alert loop; persistent
+  escalation is visible on reads and relevant state-change notifications.
+- **Observable latency and supplemental reads.** Five minutes is a proposed
+  per-intent overdue threshold/healthy-dispatch retry target, not an independent
+  recovery interval or unconditional completion guarantee. A retained one-shot
+  overdue alarm targets 15 minutes past due; host failure events alert on-call
+  independently of product execution. During total transport outage alarms too
+  may lag; startup/recovery/resync reports retained ages, missing acknowledgments,
+  cursors and blocked reasons and emits missed alarms. There is no guaranteed
+  discovery time without a delivered event or an on-call recovery action after
+  silent transport loss. Launch requires that runbook, failure channel and
+  tested recovery hooks. Group/hub/copy/ops reads and mutations can request
+  authorized targeted repair and show overdue/expiry status, but are supplemental;
+  tests must recover unexecuted committed work with no customer activity.
+
+P-LH2/P-LH3/P-LH4/P-LH6 provision and verify these proposed facilities before
+links launch. Local execution uses the same retained-intent/cursor/acknowledgment
+protocol and restart/failure injection; a goroutine enqueue alone proves none of
+its durability.
 
 ### Hub declaration and release
 
@@ -638,8 +723,13 @@ Only trusted module composition calls `DeclareLinkedHub(tx, actor, module,
 hubSpec, requestID)` (F3-M8, Decision: hub-ownership-commands). It takes the
 caller's transaction so a product can create its group record atomically with
 the hub. Resolve the module-scoped receipt first, then verify module authority
-and Space/gate policy, preload/preflight the full plan, and create the non-event
-hub, ownership declaration, module projection, empty index and receipt/result.
+and Space/gate policy. In that same transaction read the native hub Space,
+require active status and a valid LifecycleEpoch under P-LH8, and bind that
+`hubSpaceEpoch` into both the new copy-index header and declaration receipt.
+Preload/preflight the full plan and create the non-event hub, ownership
+declaration, bounded calendar projection, empty index and receipt/result
+atomically. Missing/corrupt epoch refuses unchanged; native lifecycle changes
+contend with that read (G9-m1).
 It cannot adopt an existing unrelated happening or trust DTO-supplied link fields.
 The authorizer also exposes declaration/release/scope/materialization authority;
 these calls are not generic membership bypasses.
@@ -1194,7 +1284,62 @@ write. Every later cleanup/task remains scoped to the old link and epochs.
 Readers must not treat surviving obsolete-epoch projections as active calendar,
 reminder or busy state (P-LH5); retirement neither rewrites those projections
 into the new incarnation nor deletes a replacement. Group-only held singles
-remain outside this personal-copy mechanism.
+remain outside this personal-copy mechanism. Native write fencing and inactive
+calendar filtering do not establish confidentiality; the read/publication
+boundary below is also required (O9-B1).
+
+#### Native read/publication boundary (O9-B1)
+
+The direct-read concern is real, without assuming any new business history
+restriction: current rules authorize from the current Space's userIDs and also
+from document-listed users or shared-Space intersections, with no native epoch
+condition (`sneat-firebase:firebase/firestore.rules:51-90,161-203`). Native
+lifecycle evidence is explicitly not a permission or membership grant
+(`sneat-core-modules:spaceus/contract4spaceus/root_space_lifecycle.go:23-31`);
+current native membership checks bind current Space/user state, not surviving
+calendar history (`spaceus/facade4spaceus/read_session_access_authority.go:78-96`).
+Inference: these contracts do not prove that every reader admitted after same-ID recreation
+owns the prior incarnation's data. Generic deletion currently restricts deletion
+to group Spaces and refuses nonempty module data
+(`spaceus/facade4spaceus/delete_space.go:155-156,191-199`); that does not protect
+the required same-ID recreation/surviving-subtree scenario for linked endpoints.
+
+Under Decision: native-incarnation-read-boundary, P-LH9 is mandatory before
+publishing linked calendars. Every readable copy (shared **and** target-private
+fields), hub/history record, day projection/exception, recurring brief, calendar
+entry/page and manifest must have server-owned native read-publication evidence
+bound to its owning Space's LifecycleEpoch and authoritative read scope.
+Every overlapping client grant must require that evidence, or exclude that
+entire raw path and use the authorized backend read port. Missing, malformed,
+obsolete or mixed-incarnation raw documents fail closed even when the reader is
+listed in the new root, in the document, or through a shared-Space intersection.
+A rule on the copy alone cannot protect its brief/day aggregates. Queries must
+prove the same boundary for every returned document; client filtering is not
+access control. Legacy/mixed aggregates stay backend-only while bounded P-LH7
+publication makes their readable contents safe; staging remains server-only.
+
+Epoch mismatch alone is **not** a decision to erase or revoke original history.
+The P-LH9 native read port must verify current principal plus authoritative
+original Space/history ownership and permitted continuity across archive/restore
+or recreation, then return only that principal's already-authorized history.
+Current membership in a replacement is not, by itself, continuity proof; the
+same original personal owner or other natively authorized history reader must
+retain access through that port. No new CM/Calendarius history-sharing policy,
+parallel Space epoch or automatic permission based on surviving link metadata
+is introduced. If native proof is unavailable, retain data, return explicit
+`calendar_history_authority_unavailable`, and block launch until that provider
+contract exists; do not guess an entitlement or silently drop history.
+
+Backend reads and bounded publication recheck native authority/epoch in the
+same read session/transaction, with publication contending with lifecycle
+changes. Publication may expose only proven entries and must not relabel an
+entire stale/mixed aggregate to the new epoch. Archive/restore may republish
+historically authorized data under native continuity proof, but cannot reactivate
+old schedule/link consent or delivery authority. A new incarnation's membership
+can be published while stale raw calendar paths remain denied; it cannot open
+those subtrees. No worker observation of absence is needed for denial.
+Group-only held singles remain group-only, and the founder's existing group
+history/check-in visibility and ended-copy policy are unchanged.
 
 ### Failure and retry
 
@@ -1206,28 +1351,30 @@ remain outside this personal-copy mechanism.
 | Queue task has no committed intent yet | Retry; a count or elapsed time never proves abortion. |
 | Caller repeats a retained command | Receipt returns the original result; pending completion resumes. Expired commands refuse rather than execute anew. |
 | Old task or active snapshot arrives after ending | Current index/generation/scope reads in the copy transaction prevent new writes. |
-| Fan-out/apply/cleanup/observer stops, even without executing application code | Persisted pending intent remains discoverable; independent scheduled pending-work repair and failure alarms resume its cursor/progress. |
+| Fan-out/apply/cleanup/observer stops, even without executing application code | Retained intent/acknowledgments survive; the Event-driven recovery contract resumes bounded cursors on startup, infrastructure recovery or authorized resync, including no-handler failure. |
 | Copy/Space missing | Authorized absence retirement proves end; scheduling stays suspended until replacement, while terminal closure completes without replacement (A7-B1). |
-| Ambient module/day aggregate exceeds the safety margin | Persist storage-recovery status; independent storage-only repacking preserves unrelated content, then retry closure with its original proof/atomicity rules (A7-M2). |
-| Task retries/retention exhausted | Durable work is still pending; independent scheduled repair discovers pending work, without a last handler invocation. |
+| Ambient module/day aggregate exceeds the safety margin | Persist repack intent with storage-recovery status; canonical event/recovery dispatch repacks without changing unrelated content, then retries closure with its original proof/atomicity rules (A7-M2). |
+| Task retries/retention exhausted | Durable work stays pending; host failure/DLQ events and startup/infrastructure-recovery/authorized-resync replay recover it without a last handler invocation or surviving transport message. |
 
 ### Changes outside Calendarius
 
 | # | Repository | Change |
 |---|---|---|
-| P-LH1 | sneat-co/sneat-firebase | Add Calendarius `happeningLinks`, `linkCommands`, `linkTargets`, `linkDeliveries` and `linkExceptionStates`, including child records, to server-only exclusions (`firebase/firestore.rules:167-203`); verify overlapping grants cannot expose target IDs or audit state. |
-| P-LH2 | sneat-co/sneat-go-host, sneat-co/sneat-go | Provision Eventarc Firestore creation-only trigger on intent document pattern `spaces/{spaceID}/ext/calendarius/linkDeliveries/{deliveryID}` (no leading slash), excluding updates/progress/ack children (F4-m4), to an authenticated Cloud Run dispatcher, plus an independent five-minute Cloud Scheduler repair invocation, indexed overdue queries (100/page), continuations and 15-minute-overdue/heartbeat/failure monitoring. Covers lost triggers and no-handler execution without final-attempt callbacks. These are new dependencies, not claimed fleet precedent (F3-M12). |
+| P-LH1 | sneat-co/sneat-firebase | Add Calendarius `happeningLinks`, `linkCommands`, `linkTargets`, `linkDeliveries` and `linkExceptionStates`, including child records, to server-only exclusions (`firebase/firestore.rules:167-203`); verify overlapping grants cannot expose target IDs or audit state. These metadata exclusions do not protect calendar content by themselves; P-LH9 additionally gates every copy/aggregate read. |
+| P-LH2 | sneat-co/sneat-go-host, sneat-co/sneat-go | Provision creation-only Eventarc trigger on `spaces/{spaceID}/ext/calendarius/linkDeliveries/{deliveryID}` (no leading slash; no updates/progress/ack children), authenticated dispatcher and the canonical Event-driven recovery contract. Host owns failure/DLQ collection, retained incidents/replay requests, startup/dependency-ready and infrastructure-recovery hooks; on-call owns incident recovery/resync. Wire queue resume/trigger/IAM restoration to bounded replay (100/page) and missed-alarm reporting, including no-handler/expired-transport cases. Use existing delaying providers; no cron/empty heartbeat. These recovery hooks are new prerequisites, not existing guarantees (A9-B1, G9-B1). |
 | P-LH3 | sneat-co/sneat-go | Provision the `linked-happenings` queue with the Queue policy, next to the queues in `docs/CLOUD-RUN-PROVISIONING.md:37-58`, before the feature is enabled in each project. |
-| P-LH4 | strongo/delaying, local host composition | Local committed-intent dispatch, scheduled pending-work repair, retry and acknowledgment behavior exercises the production recovery contract. |
+| P-LH4 | strongo/delaying, local host composition | Local retained-intent dispatch, restart/recovery/resync replay, bounded continuations, retry/deadline and acknowledgment behavior exercises the canonical recovery contract; test lost in-process wakes, not just successful goroutine invocation. |
 | P-LH5 | sneat-ext-contracts (published Calendarius frontend/backend contract), sneat-libs (calendar consumers) | Add link-window/lifecycle/scope/effective-dated-scope-history/epoch/history-source, single-completion/group-source suppression and explicit substitution-projection fields to published DTOs and recurring briefs; update calendar expansion, single/history queries, reminders and conflict consumers before activation. The existing brief constructor only projects base/relationships/tags (`calendarius backend/dbo4calendarius/calendarius_space_dbo.go:55-63`). No local contract package. |
-| P-LH6 | sneat-firebase | Indexes for bounded exception checkpoint pages, collection-group pending/overdue delivery lookup, recurring/single history-source identity and suppression lookup, source tombstones, scope state and interval candidate queries; index exemptions and measured size accounting must satisfy the preflight contract. |
-| P-LH7 | calendarius, sneat-ext-contracts, sneat-libs, sneat-firebase | Bounded recurring-brief/day-entry storage with bounded paged manifests and direct entry lookup; all ordinary/linked writers enforce serialized size and storage-generation fencing, all readers/reminders/conflicts consume one complete published generation. Server-only repair staging/progress, appropriate read rules for published projections, independent pending-repack discovery/repair and all required indexes. Resumably repack oversized legacy aggregates without deleting unrelated data, publish a smaller manifest atomically, then resume terminal operations. Validate platform request/index bytes for the shrinking legacy-publication transaction and post-admission growth recovery before links launch (A7-M2). |
+| P-LH6 | sneat-firebase | Indexes for bounded exception checkpoint pages, collection-group nonterminal delivery/recovery lookup by stable cursor/high-water cutoff, due/retry/deadline lookup, recurring/single history-source identity and suppression lookup, source tombstones, scope state and interval candidate queries; index exemptions and measured size accounting must satisfy the preflight contract. |
+| P-LH7 | calendarius, sneat-ext-contracts, sneat-libs, sneat-firebase | Bounded recurring-brief/day-entry storage with bounded paged manifests and direct entry lookup; all ordinary/linked writers enforce serialized size and storage-generation fencing, all readers/reminders/conflicts consume one complete published generation. Server-only repair staging/progress, appropriate read rules for published projections, event-driven pending-repack dispatch and canonical startup/infrastructure-recovery/resync replay, plus all required indexes. Resumably repack oversized legacy aggregates without deleting unrelated data, publish a smaller manifest atomically, then resume terminal operations. Validate platform request/index bytes for the shrinking legacy-publication transaction and post-admission growth recovery before links launch (A7-M2). |
 | P-LH8 | sneat-core-modules | Reuse native `LifecycleEpoch` as the authoritative incarnation for every linked Space, including CM children; supply transaction-bound status/epoch evidence and trusted missing-epoch enrollment/repair without caller-selected or parallel epochs. Ensure native creation/recreation and genuine archive/restore rotate epochs, no-op/profile edits preserve them, and lifecycle writes contend with link authorization reads. Extend the current root lifecycle foundation to required child transitions (CM P9). Empty/corrupt epochs never authorize; no inference from surviving subcollections or link generations (A8-B1). |
+| P-LH9 | sneat-core-modules, sneat-firebase, calendarius, sneat-ext-contracts, sneat-libs | Native-incarnation-aware read/publication contract reusing LifecycleEpoch, native principals/membership and authoritative original history ownership/continuity, with no new product history policy or local epoch. Cover every copy/shared/private field, hub/history record, day/brief entry, page and manifest; server-only legacy/mixed/staging records until bounded safe publication. Every matching Firestore grant must gate or exclude the path, including Space-member, document userIDs, sharesSpaceWithUser, recursive/list/collection-group grants; no narrower deny can override another allow. Backend reads and publication use same-session native evidence, contend with lifecycle changes and never restamp unproven entries; supply filtered history access for original authorized readers across archive/restore/recreation. Publish DTO/read-port changes and adapt all readers before enabling links, with direct-get/list/emulator tests for all overlapping grants, stale/missing/mixed evidence and positive authorized-history cases (O9-B1). |
 
 P-LH5 also publishes both native epoch bindings and both projection-currency
 stamps; all calendar/reminder/conflict consumers recognize obsolete incarnations
 and scoped catch-up. P-LH8 is a linked-copy launch prerequisite, alongside the
-existing P-LH1 to P-LH7 gates (A8-B1, A8-M1).
+existing P-LH1 to P-LH7 gates (A8-B1, A8-M1). P-LH9 read/publication proof
+is an additional launch prerequisite; CM lists it as P27 (O9-B1).
 
 Consuming products list these in their own platform-change lists.
 
@@ -1301,12 +1448,21 @@ The list of a hub's copies, with their Space IDs, is kept only in the
 server-only copy index. No member-readable record lists another member's Space
 ID.
 
+### REQ: native-incarnation-readable-projections
+Before links launch, P-LH9 protects copies and every exposed calendar aggregate
+through native read/publication proof across all overlapping client grants and
+backend reads. A recreated root cannot authorize stale raw data merely by
+membership; original authorized history remains available through native proof.
+Missing or mixed proof denies raw reads, never falls back to UI hiding (O9-B1).
+
 ### REQ: queued-and-event-driven
 Queued work uses the existing `strongo/delaying` delayers backed by Cloud Tasks,
 on a `linked-happenings` queue with the stated Queue policy. Stage 1 writes
 durable delivery intent with the mutation; committed events dispatch fan-out.
-Independent scheduled pending-work repair and failure monitoring recover every
-delivery phase, including when the event dispatcher never ran (F3-M12).
+The canonical Event-driven recovery contract covers every delivery/repack phase
+through retained intents, failure/dead-letter handling and bounded startup,
+infrastructure-recovery and authorized-resync replay, even when no dispatcher
+handler ran or transport retention expired. No cron/polling loop (A9-B1, G9-B1).
 
 ### REQ: idempotent-out-of-order
 Delivering the same task twice, or delivering tasks for revisions N and N+1 in
@@ -1344,9 +1500,10 @@ to a personal Space (F5-M2).
 
 ### REQ: durable-completion-and-repair
 Fan-out, apply, cleanup and observer work remain pending until durably
-acknowledged. Committed intent and independent scheduled repair recover work even
-when no application handler ran. Unlink completion independently fences its
-lifecycle version before product membership removal.
+acknowledged. Retained intent and the canonical Event-driven recovery contract
+recover work even when no application handler ran and every transport message
+expired; reads supplement named recovery triggers, not replace them. Unlink
+completion independently fences its lifecycle version before product membership removal.
 
 ### REQ: injected-authorizer
 The declaring module supplies a `LinkedHappeningAuthorizer` with
@@ -1572,9 +1729,14 @@ bounded plan, and no inline copy silently falls back to the queue.
 
 ### AC: delivery-and-observer-recovery
 Given failures before fan-out finishes, after apply, and after live-index removal,
-When handlers never run again or the observer response is lost,
-Then independent scheduled pending-work repair discovers all unfinished
-phases; repair resumes them, and CM frees the seat or finishes archive once.
+When the original handlers never run or an observer response is lost and all
+Eventarc/Cloud Tasks/DLQ messages expire, then dispatcher startup, infrastructure
+recovery or authorized on-call resync invokes canonical replay,
+Then every retained phase/cursor resumes without customer activity, acknowledgments
+follow real effects, and CM frees the seat or finishes archive once. Repeat with
+the first handler never invoked, a repack publication crash and a lost replay
+page continuation. Empty/terminal snapshots stop; stale tasks preserve every
+authority fence, cap and small-hub transaction rule (A9-B1, G9-B1).
 
 ### AC: missing-gate-replacement
 Given a suspended hub whose old gating Space is missing,
@@ -1668,6 +1830,31 @@ restore between deliveries, and missing/corrupt epochs: neither restore nor
 matching shared/scope stamps revives old authority. Trusted enrollment supplies
 fresh native evidence before new admission; title edits and no-op native status
 changes preserve valid current authority (A8-B1).
+
+### AC: native-incarnation-direct-read
+Given a root recreated at the same ID before any worker observes absence,
+with old copy shared/private fields, day exceptions, recurring briefs, entry
+pages/manifests and group history still present,
+When a newly admitted principal without original-history authority directly
+gets/lists/collection-group queries those raw paths through the Firestore emulator,
+Then every matching rule denies stale/mixed/unproven documents, including when
+malformed userIDs/spaceIDs would match document-listed/shared-user grants.
+Repeat for missing/corrupt publication proof and archive/restore races with
+backend reads/publication; no mixed aggregate is relabeled wholesale. Test both
+server-only fallback and positive current-incarnation publications. Original
+natively authorized history readers, including the original personal owner,
+retain their permitted history through the read port across valid lifecycle
+continuity; that read never reactivates old links or copies held singles to a
+personal Space. Concurrent lifecycle change cannot publish against a stale
+proof. Feature activation refuses until P-LH9 and all grant/read-path tests pass
+(O9-B1).
+
+### AC: declaration-native-epoch
+Given a trusted DeclareLinkedHub call, including an atomic CM group declaration,
+When the native hub epoch is missing/corrupt or its status changes concurrently,
+Then declaration refuses or transactionally retries without a partial group,
+hub, header or receipt. Successful header and receipt bind the same active native
+hubSpaceEpoch observed in the declaration transaction (G9-m1).
 
 ### AC: completed-scope-history
 Given a substitute accepted A and B without series access,
@@ -1792,6 +1979,25 @@ only the founder rows and quoted inline limit are approved.
   (A8-B1, A8-m2).
 - Requires product-owner approval.
 
+### Decision: native-incarnation-read-boundary
+- Options: (a) native epoch/read-scope publication proof for raw projections,
+  with backend-only access to stale/mixed/unproven documents and a native
+  original-history read port; (b) require a native quarantine/purge protocol
+  proving all old subtrees inaccessible before publishing replacement membership.
+- Consequences: (a) needs P-LH9 across rules, native authority, every calendar
+  projection/writer and all readers. Original authorized history stays readable;
+  current membership at a reused ID alone grants no old-history authority.
+  Mixed aggregates cannot be raw-read or blindly restamped. (b) needs complete
+  provider-wide publication fencing and history retention/relocation before
+  recreation; an asynchronous cleanup after membership publication is unsafe.
+  Neither option introduces a new business entitlement or deletes original history.
+- Recommended default: (a), same-session native proof and bounded publication within all existing
+  read/write/document/request/index-byte caps,
+  explicit unavailable status if authoritative history proof is missing; gate
+  launch on provider support and overlapping-grant/direct-read/emulator evidence.
+  Native epoch write fences and client hiding alone are insufficient (O9-B1).
+- Requires product-owner approval.
+
 ### Decision: committed-delivery-boundary
 - Options: (a) allow delivery of previously committed commands while a declaring
   module pauses new commands; (b) add a module execution-policy check inside
@@ -1803,7 +2009,7 @@ only the founder rows and quoted inline limit are approved.
   calendar changes and needs an execution gate distinct from reauthorizing the
   original human, including pause-aware repair/alarms.
 - Recommended default: (a), matching CM Decision: system-pause-control;
-  retain Calendarius delivery/heartbeat alarms and receipt attribution while
+  retain Calendarius delivery/failure alarms and receipt attribution while
   the module rejects new commands before effects (A6-M3, F6-M2).
 - Requires product-owner approval.
 
@@ -1845,18 +2051,21 @@ only the founder rows and quoted inline limit are approved.
 - Requires product-owner approval.
 
 ### Decision: durable-delivery
-- Options: (a) mutation-atomic intent, creation-only Eventarc Firestore trigger
-  on the exact intent document path (no updates/progress children) to Cloud Run
-  dispatch, plus independent Cloud Scheduler pending-work repair; (b) after-commit
-  enqueue with repair only on later hub action/resync; (c) enqueue inside the
-  transaction and infer abortion from attempts.
-- Consequences: (a) needs P-LH2 infrastructure and monitoring; it discovers a
-  lost event or never-run handler without new user action. The repair scan adds
-  bounded recurring query cost. (b) needs less infrastructure but work may stall
-  indefinitely without later action; (c) can lose committed changes/notifications.
-- Recommended default: (a): five-minute pending deadlines and repair runs,
-  100-record pages, bounded continuations and alert after 15 overdue minutes.
-  Queue retry settings above are diagnostics, never delivery truth (F3-M12).
+- Options: (a) mutation-atomic retained intents, creation-only Eventarc dispatch,
+  existing delaying providers and the canonical Event-driven recovery contract;
+  (b) after-commit enqueue with only later user-action/on-read repair;
+  (c) enqueue in the transaction and infer abortion from attempts.
+- Consequences: (a) needs P-LH2/P-LH4 failure/DLQ collection, startup and explicit
+  infrastructure-recovery hooks, bounded replay and an on-call resync runbook.
+  It recovers never-run work after transport expiry without a customer read.
+  Total transport loss still needs a recovery event or on-call action; no
+  unconditional five-minute recovery SLA is claimed. (b) can strand committed
+  work indefinitely without a user; (c) can lose changes/notifications.
+- Recommended default: (a), canonical 100-record replay pages, work-bound
+  retries/deadlines and conditional overdue targets; durable acknowledgment is
+  the only completion evidence. Supersedes the incompatible Scheduler/periodic
+  discovery recommendation (F3-M12, A9-B1, G9-B1); no idle heartbeat or daily
+  re-alert loop. Binding A.5 is unchanged.
 - Requires product-owner approval.
 
 ### Decision: lifecycle-completion
@@ -2018,7 +2227,8 @@ only the founder rows and quoted inline limit are approved.
   (b) retain one growing module/day map and require ordinary resync before end;
   (c) raise only the terminal document budget.
 - Consequences: (a) needs P-LH7 published reader/storage contracts, indexing,
-  writer fencing and complete-generation publication. Repair may delay closure
+  writer fencing, complete-generation publication and canonical event/recovery
+  replay of retained repack intents. Repair may delay closure
   but preserves every unrelated entry and changes no schedule or link lifecycle.
   Legacy preimages may exceed the safety margin; staging pages and the smaller
   published result must fit, as must actual platform request/index costs.
