@@ -43,7 +43,7 @@ import {
   isValidDateString,
   SneatSelectAllOnFocusDirective,
 } from '@sneat/core';
-import { emptyTiming, HappeningType, ITiming } from '@sneat/extension-calendarius-contract';
+import { HappeningType, ITiming } from '@sneat/extension-calendarius-contract';
 import { dateToTimeOnlyStr } from '@sneat/extension-calendarius-contract';
 import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import { isTomorrow } from '../calendar-core';
@@ -330,6 +330,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   }
 
   private emitTimingChanged(_source?: string): void {
+    void _source;
     this.timing.set({ ...this.timing() });
   }
 

@@ -112,6 +112,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   }
 
   protected assign(event: Event, _target?: 'member'): void {
+    void _target;
     event.stopPropagation();
     event.preventDefault();
     const space = this.$space();
