@@ -46,6 +46,9 @@ Round-4 IDs `A4-*` / `F4-*` refer to the independent reviews of commitius
 Round-5 IDs `A5-*` / `F5-*` refer to the independent reviews of commitius
 `229cf1d` / calendarius `565b078`; verification and dispositions are in the
 [round-5 record](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r5-dispositions.md).
+Round-6 IDs `A6-*` / `F6-*` refer to the independent reviews of commitius
+`039b6da` / calendarius `6f876d4`; source verification and dispositions are in
+the [round-6 record](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r6-dispositions.md).
 
 All code citations below refer to `origin/main` in the read-only
 `/home/ai/projects/sneat-co/` clones, not this branch. Unqualified backend paths
@@ -161,7 +164,8 @@ check-ins, Core-side leave forwarding, substitution hubs and slot-split history.
   hub-wide entry map or shared header counter. Bulk ending writes its barrier
   once; no new admission can pass it. Stage 1 reads the header and relevant
   current per-link records transactionally. No cap or founder atomicity changes.
-- A target Space has at most one link in state `active` or `ending` per hub.
+- A target Space has at most one link in effective state `active` or `ending`
+  per hub; effective `ending` is header-derived, not a persisted per-link state.
   `ChangeLinkScope` expands/reduces occurrence scope or promotes/demotes gating
   on that same generation, using fresh consent and `expectedScopeRevision`;
   no duplicate link is needed (A3-M2, F3-M14).
@@ -330,8 +334,9 @@ happenings to update (group happening included)".
   counts happenings written in the stage-1 transaction, the hub included. It is
   not a per-caller setting. It can become configurable later if a product needs
   a different value.
-- A hub with up to 9 live copies writes all of them in stage 1. `active` and
-  `ending` both count until the end transaction and index cleanup commit; held
+- A hub with up to 9 live copies writes all of them in stage 1. Effective
+  `active` and header-derived `ending` both count until the end transaction and
+  index cleanup commit; held
   singles do not count because they have no copy links (F3-m8).
 - Evaluate this threshold against the resulting live set in the transaction,
   including every new `LinkCopy` composed with a shared change. Nine existing
@@ -395,7 +400,8 @@ writer. Stage 1 and queue delivery use the same function (A2-B2, A2-B5).
   generation, scope revision and committed command identity **inside the same
   transaction as the copy write**. A preloaded immutable snapshot may be used
   only if these reads prove it current; otherwise retry/reload. An apply must
-  find its exact `active` or `ending` generation at both ends. No outside read
+  find its exact generation at both ends in effective `active` or header-derived
+  `ending` state. No outside read
   is write authority. This replaces leases entirely (A3-M5, F3-M13).
 - End and apply contend on that **per-link document**, not an entry in a shared
   document (F4-M3). A stale apply either commits before
@@ -446,8 +452,9 @@ spaceus/dal4spaceus/space_worker.go:126-137`). This is ruling 6 (F-M3).
   only existing-link writer that calls `facade.SpaceAccessAuthorizedByCaller`
   (`sneat-go-core facade/context_with_user.go:74-108`), and it calls it only
   after the two-ended link check **inside the copy transaction**:
-  - the copy index of `hubRef` lists `linkID` in state `active` or `ending`
-    with this target Space, current generation and scope revision; and
+  - the copy index of `hubRef` lists `linkID` in effective state `active` or
+    header-derived `ending`, with this target Space, current generation and
+    scope revision (F6-m1); and
   - the copy's `linkedFrom` names the same hub and the same `linkID`.
 - Why it is safe: the helper is documented for exactly this case, an
   operation authorized by its own proof (`context_with_user.go:84-105`).
@@ -468,6 +475,19 @@ spaceus/dal4spaceus/space_worker.go:126-137`). This is ruling 6 (F-M3).
   additional, not the audit mechanism for other edits. The DAL's empty user ID
   is never used for audit (`sneat-go-core facade/context_with_user.go:97-101`)
   (A2-m2).
+
+Under Decision: committed-delivery-boundary (A6-M3, F6-M2), a declaring module's
+pause/role removal stops its new commands, not delivery already authorized by
+a committed Calendarius command. Queued shared projection, committed completion
+close, end proofs and cleanup may converge under the same current generation,
+header and receipt checks; delivery never consumes new consent, admits a new
+link or invents a new module command. There is no delivery-time reauthorization
+of the original human or check of a CM system role. Module observer effects may
+remain pending until that module resumes; Calendarius retains intent and retries
+acknowledgment without repeating completed copy writes. Delivery/heartbeat alarms
+remain active. Committed work can therefore change calendars while CM is paused;
+CM's system-pause-control decision states this boundary and rejects new user
+commands with `system_paused` before effects.
 
 ### Stage 2: the queue
 
@@ -642,7 +662,9 @@ membership removal through an end-mode string (F5-m3, A5-M1).
   status and end proof, index retirement, command result and observer intent
   commit in **one transaction**. It need not increment `linkRevision`. If its
   full plan cannot fit, refuse unchanged with catch-up required; resync first,
-  then retry. There is no pending lease to drain (A3-M5, F3-M13).
+  then retry. There is no persisted per-link `ending` state for a single unlink:
+  it retires atomically. Only a bulk header can derive effective `ending` for
+  a still-live entry. There is no pending lease to drain (A3-M5, F3-M13, F6-m1).
 - `EndAllLinks(actor, hubRef, requestID, expectedRevision, origin)` resolves its receipt
   first, then preloads the stage-1 plan and all selected end plans. In one
   transaction it cancels the prospective hub at `linkRevision + 1`, fixes
@@ -715,7 +737,10 @@ pending close work. This capture transaction changes no shared field or personal
 copy and does not begin per-link ends. It does not cancel the accepted meeting
 or project attendance.
 
-Completion fixes `endAt` at server completion time after the scheduled end, so
+The successful **capture transaction** fixes and persists `endAt` at its server
+completion time after the scheduled end; the later close transaction and every
+retry reuse that immutable command timestamp, never their own wall clock
+(F6-m5). Thus
 the accepted scheduled occurrence remains inside personal link windows.
 Full completion uses a separate non-canceling bulk-close transaction under that
 same durable command: write the hub/end barrier and all copies when there are at most nine,
@@ -1087,7 +1112,8 @@ and observer call is routed by it.
 ### REQ: command-idempotency
 `DeclareLinkedHub`, `ReleaseLinkedHub`, `ChangeLinkedHappening`, `LinkCopy`,
 `ChangeLinkScope`, `MaterializeHeldOccurrence`, `UnlinkCopy`, `EndAllLinks` and
-`RetireMissingGatingEndpoint` take a request ID and retain durable receipts.
+`RetireMissingGatingEndpoint`, plus `CompleteSingleHub` and
+`RetireMissingEndpoint`, take a request ID and retain durable receipts (A6-m1).
 Within the explicit receipt-retention window a repeat with the
 same payload returns the original result, including after unlink/rejoin; another
 payload refuses. A retained accepted receipt is resolved even after its request
@@ -1158,7 +1184,10 @@ transaction after the reads and before the writes, the same shape as
 `facade4linkage.SpaceLinkAuthorizer`
 (`sneat-core-modules linkage/facade4linkage/space_links.go:34-43`). Calendarius
 has no global default policy. A queued apply is not re-authorized, because it
-only replays a change that was already authorized.
+only replays a change that was already authorized. Under Decision:
+committed-delivery-boundary, even after the declaring module pauses new commands,
+delivery continues with current link/header/generation/receipt proof; only the
+module's observer effects/acknowledgments may wait for resume (A6-M3, F6-M2).
 
 ### REQ: link-lifecycle
 `LinkCopy` authorizes against the target Space, checks conflicts for a gating
@@ -1495,11 +1524,42 @@ header, and consumers recover only the originating operation's effects. Missing
 non-gating retirement never touches a replacement generation or implies a
 gating suspension (A5-M1, F5-m3, F5-m4).
 
+### AC: committed-delivery-during-module-pause
+Given a stage-1 command committed before its declaring module pauses new work,
+When queued projection/end work runs before module resume,
+Then current generation/header/receipt proofs allow committed deliveries to
+converge without new command admission or human/system-role reauthorization.
+Observer effects remain pending if the module cannot acknowledge; resume
+replays those effects once, and delivery/infrastructure alarms remain enabled
+(A6-M3, F6-M2).
+
+### AC: single-close-reuses-capture-time
+Given successful single-hub capture and a crash before its bulk close,
+When close retries at a later time,
+Then all selected links use the capture transaction's persisted `endAt` and
+the original completion command; no retry moves the boundary or copies group
+attendance/history into a personal Space (F6-m5).
+
 ## Open Questions
 
 Each item is a pending decision with options, consequences and a recommended
 default. Every new design detail above belongs to these proposed defaults;
 only the founder rows and quoted inline limit are approved.
+
+### Decision: committed-delivery-boundary
+- Options: (a) allow delivery of previously committed commands while a declaring
+  module pauses new commands; (b) add a module execution-policy check inside
+  every delivery transaction and preserve pending work until resume.
+- Consequences: (a) keeps calendars converging under current two-ended
+  link/header/generation proof, even while CM lacks its system role. Module
+  observer effects/acknowledgments may lag until resume; intent remains durable.
+  It authorizes no new command, link or consent. (b) also freezes committed
+  calendar changes and needs an execution gate distinct from reauthorizing the
+  original human, including pause-aware repair/alarms.
+- Recommended default: (a), matching CM Decision: system-pause-control;
+  retain Calendarius delivery/heartbeat alarms and receipt attribution while
+  the module rejects new commands before effects (A6-M3, F6-M2).
+- Requires product-owner approval.
 
 ### Decision: single-hub-completion
 - Options: (a) one meeting per prospective single hub, explicit group-only
@@ -1507,7 +1567,9 @@ only the founder rows and quoted inline limit are approved.
   indefinitely and store attendance in a separate product-only record.
 - Consequences: (a) adds `CompleteSingleHub`, immutable source identity,
   group-source suppression and P-LH5/P-LH6 readers/indexes. Completion after
-  effective scheduled end preserves the accepted personal schedule without
+  effective scheduled end fixes `endAt` in the capture transaction's receipt;
+  close/replay reuse it rather than taking a later timestamp (F6-m5). This
+  preserves the accepted personal schedule without
   attendance/history-single delivery. A revision-fenced completion barrier and
   resumable end proofs free live capacity without removing membership; the
   founder's inline threshold still applies. (b) grows live work and leaves
@@ -1530,7 +1592,8 @@ only the founder rows and quoted inline limit are approved.
 - Recommended default: (a), 16 KiB header, 64 KiB per-link records, 256-byte
   occurrence keys, existing 50-key scope-set limits, 501-row overflow probe and
   queue-wide max concurrent dispatches 20. All plans still obey complete
-  serialized transaction preflight and the founder's 500-live-link/8-gate caps;
+  serialized transaction preflight, the approved 500-live-link cap, the founder's
+  ten-happening inline limit and the derived eight-gate cap (A6-m2);
   queue concurrency is a resource bound, never a substitute for transaction
   fencing (F4-M3).
 - Requires product-owner approval.
