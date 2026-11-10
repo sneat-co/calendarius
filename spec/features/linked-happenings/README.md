@@ -25,8 +25,8 @@ each other directly. Every change goes through the hub:
    to the actor's copy, together with every copy that can refuse the change.
    When the hub has few copies, all copies are written here too.
 2. **Stage 2 (queue):** the remaining copies are updated by queued tasks that
-   carry the hub's new revision and apply only if that revision is newer than
-   the copy's.
+   carry the hub's new revision and apply only if shared or scope state needs
+   catch-up, with lifecycle completion checked independently.
 
 Calendarius owns the mechanism. A consuming module only declares the links:
 which hub, which Spaces get copies, and which copies can refuse a change. No
@@ -53,6 +53,10 @@ the [round-6 record](https://github.com/sneat-co/commitius/blob/cm-group-spaces/
 Round-7 IDs `A7-*` / `F7-*` refer to the independent reviews of commitius
 `db88f27` / calendarius `7e74ba1`; source verification and dispositions are in
 the [round-7 record](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r7-dispositions.md).
+
+Round-8 IDs `A8-*` / `G8-*` refer to Astra and Gemini 4 Argon High's blind
+reviews of commitius `023f04f` / calendarius `d454fe3`; verification and
+dispositions are in the [round-8 record](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r8-dispositions.md).
 
 All code citations below refer to `origin/main` in the read-only
 `/home/ai/projects/sneat-co/` clones, not this branch. Unqualified backend paths
@@ -129,10 +133,11 @@ check-ins, Core-side leave forwarding, substitution hubs and slot-split history.
 | Link | One hub-to-copy relationship, identified by a link ID. It records the target Space, whether the copy is **gating**, its state and its effective times. |
 | Link ID | A deterministic ID: a base32 SHA-256 of hub Space ID, hub happening ID, target Space ID and link generation, truncated to 26 characters. It is alphanumeric, so it is a safe Firestore map key (F-m6). The copy's happening ID is the link ID. |
 | Link generation | 1 for the first link of a target Space to a hub, plus 1 for each later link of the same target (rejoin). |
+| Space incarnation | The native Space document's valid `LifecycleEpoch`, distinct from link generation. Bind both hub and target epochs; neither IDs nor matching surviving link records prove the same incarnation (A8-B1). |
 | Copy index | The hub's server-only record of its links (see Storage). |
 | Gating copy | A copy whose Space can refuse a change, for example because its owner is busy at the new time. It is always written in stage 1. |
 | Revision | `linkRevision` on the hub: a monotonic int64, incremented on every change to a shared field or an occurrence exception. |
-| Applied revision | `linkedFrom.appliedRevision` on a copy: the hub revision the copy reflects. |
+| Projection currency | Both `linkedFrom.appliedRevision` and `linkedFrom.appliedScopeRevision` must match the authoritative shared and scope revisions. Shared revision alone never proves a widened scope is seeded (A8-M1). |
 | Declaring module | The module that creates links and supplies the authorizer and observer. The hub stores its ID. |
 | Effective window | A link's `[joinedAt, endedAt)`. The copy shows occurrences only inside it. |
 
@@ -141,9 +146,9 @@ check-ins, Core-side leave forwarding, substitution hubs and slot-split history.
 | Record | Path | Fields this feature adds |
 |---|---|---|
 | Hub | the existing happening record in the hub Space | `linkRevision`; `linkModule` (ownership, independent of link count); bounded exception manifest/checkpoint pointer; suspension/replacement gate state. Durable command receipts are separate server-only records, not a 20-entry map. |
-| Copy-index header | `/spaces/{hubSpaceID}/ext/calendarius/happeningLinks/{hubHappeningID}`, built with `dbo4spaceus.NewSpaceModuleItemKey` (`sneat-core-modules spaceus/dbo4spaceus/space_module_item.go:12`), the factory the day records use (`backend/dbo4calendarius/calendar_day.go:64-66`) | Small fixed-shape admission version and bulk-ending/completion barrier, no per-target map. |
-| Per-link index record | `/spaces/{hubSpaceID}/ext/calendarius/happeningLinks/{hubHappeningID}/links/{linkID}` | One live generation: `{spaceID, happeningID, gating, occurrenceScope?, gatingScope?, excludedOccurrences?, scopeRevision, joinedAt, lifecycleVersion, commandID}`. Effective `ending`, `endAt` and `endMode` derive from the header's bulk command/barrier until atomic retirement; no per-link bulk-start write is implied. Retirement deletes only this record in the end-proof transaction; generation/replay truth stays separate (F4-M3, F5-m4). |
-| Copy | the existing happening record in the target Space | `linkedFrom {spaceID, happeningID, linkID, module, appliedRevision, appliedLifecycleVersion, appliedScopeRevision, joinedAt, endedAt?, occurrenceScope?, excludedOccurrences?}`. Index/delivery scope must match; a restricted link projects only its accepted occurrence set. Held singles are not copies. |
+| Copy-index header | `/spaces/{hubSpaceID}/ext/calendarius/happeningLinks/{hubHappeningID}`, built with `dbo4spaceus.NewSpaceModuleItemKey` (`sneat-core-modules spaceus/dbo4spaceus/space_module_item.go:12`), the factory the day records use (`backend/dbo4calendarius/calendar_day.go:64-66`) | Small fixed-shape admission version, native hub epoch and bulk-ending/completion barrier, no per-target map. |
+| Per-link index record | `/spaces/{hubSpaceID}/ext/calendarius/happeningLinks/{hubHappeningID}/links/{linkID}` | One live generation: `{spaceID, happeningID, hubSpaceEpoch, targetSpaceEpoch, gating, occurrenceScope?, gatingScope?, excludedOccurrences?, scopeRevision, joinedAt, lifecycleVersion, commandID}`. Effective `ending`, `endAt` and `endMode` derive from the header's bulk command/barrier until atomic retirement; no per-link bulk-start write is implied. Retirement deletes only this record in the end-proof transaction; generation/replay truth stays separate (F4-M3, F5-m4, A8-B1). |
+| Copy | the existing happening record in the target Space | `linkedFrom {spaceID, happeningID, linkID, module, hubSpaceEpoch, targetSpaceEpoch, appliedRevision, appliedLifecycleVersion, appliedScopeRevision, joinedAt, endedAt?, occurrenceScope?, excludedOccurrences?}`. Index/delivery scope and epochs must match; a restricted link projects only its accepted occurrence set. Held singles are not copies. |
 | Command receipt | `/spaces/{hubSpaceID}/ext/calendarius/linkCommands/{commandID}` | Actor-scoped request identity, payload fingerprint, original human actor or system-operation reference, operation kind, expected/shared revision, lifecycle version, generation, result, completion/expiry state. This is the authoritative audit record for every linked change (A2-m2). |
 | Target generation | `/spaces/{hubSpaceID}/ext/calendarius/linkTargets/{targetKey}` | One per hub/target, last generation and live link ID; `targetKey` hashes the hub and target, so counters do not accumulate inside one document. |
 | Delivery/completion | `/spaces/{hubSpaceID}/ext/calendarius/linkDeliveries/{deliveryID}` | Durable committed intent, fan-out cursor and per-link acknowledgment, apply/end/cleanup/observer progress, overdue time and repair status; identity includes command and lifecycle version. Child progress uses separate bounded records, not one unbounded map. |
@@ -319,7 +324,9 @@ write (Firestore rejects reads after writes):
    group-only held suppression never travels to personal copies. No reads after
    the first write. Preflight the full read/write/byte plan below.
 5. Ask the declaring-module authorizer; a missing gating endpoint or conflict
-   aborts with no shared change. Missing-endpoint notification is recorded by a
+   aborts prospective admission/schedule changes with no shared change. Authorized
+   terminal closure uses Decision: suspended-terminal-exit (A8-m2).
+   Missing-endpoint notification is recorded by a
    separate idempotent authorized transaction after the abort.
 6. Write the hub at `linkRevision + 1`, the durable command receipt with original
    actor, authoritative exception/checkpoint state, and each gating Space's
@@ -370,7 +377,7 @@ with 9 lagging copies and 50 pending exception dates:
 | Target day catch-up | Up to **450** reads and writes (9 × 50), plus one hub day for the new change |
 | Exception source state | Up to 50 source day/checkpoint records plus bounded manifest pages; read each once |
 | Receipt, copy index, bounded checkpoint/manifest update and durable intent | Receipt/index/manifest reads and their actual writes, including lifecycle/completion records when applicable; included in preflight, never hidden in the ten-happening count |
-| Authorizer | Every declaring-module role, consent, membership and operation-fence read; the injected policy must declare a bounded read/write footprint |
+| Authorizer | Both native Space status/epoch reads plus every declaring-module role, consent, membership and operation-fence read; the injected policy must declare a bounded read/write footprint |
 | Conflict candidates per gating Space | Up to 200 single/booked rows plus bounded recurring-storage pages under P-LH7; 146 day records is the baseline for 12 weeks plus 31 days on both sides, before timezone boundary dates and overlap-duration padding. Include every page/manifest read. The actual widened query and the whole-transaction read cap govern, not the baseline. |
 
 - The day count is over 450 before auxiliary writes, rather than the previous
@@ -447,7 +454,9 @@ writer. Stage 1 and queue delivery use the same function (A2-B2, A2-B5).
 - Read the current hub revision/checkpoint pointer, copy-index header including
   its bulk command/barrier, per-link entry, target
   generation, scope revision and committed command identity **inside the same
-  transaction as the copy write**. A preloaded immutable snapshot may be used
+  transaction as the copy write**. Also read both native Space documents and
+  validate their epochs against admission, receipt and both link ends under
+  Decision: native-space-incarnation. A preloaded immutable snapshot may be used
   only if these reads prove it current; otherwise retry/reload. An apply must
   find its exact generation at both ends in effective `active` or header-derived
   `ending` state. No outside read
@@ -458,8 +467,13 @@ writer. Stage 1 and queue delivery use the same function (A2-B2, A2-B5).
   commit after the index entry is retired. A crash before commit writes nothing;
   a crash after commit replays the receipt/proof and acknowledges once. There
   is no lease holder, expiry, takeover or abandoned-owner barrier to recover.
-- Shared projection is skipped when `appliedRevision >= linkRevision`, but
-  lifecycle processing is **independent**: `appliedLifecycleVersion` must reach
+- Projection is current only when both applied shared and scope revisions equal
+  their current authoritative revisions. Skip shared/scope projection only when
+  both match; an ahead or inconsistent stamp refuses/reloads rather than proving
+  currency. With the shared revision unchanged but scope advanced, seed the newly
+  authorized schedule, exceptions/clears, day projections and recurring brief
+  before stamping that scope applied (A8-M1). Lifecycle processing is
+  **independent**: `appliedLifecycleVersion` must reach
   the committed ending version even if shared revisions already match. Apply
   all pending exceptions/clears before declaring a copy current; creation uses
   a full seed rather than pretending an empty copy has applied the revision.
@@ -487,6 +501,11 @@ spaceus/dal4spaceus/space_worker.go:126-137`). This is ruling 6 (F-M3).
   must prove authority over the **target** Space: the actor is a member of it,
   or the declaring module presents a one-use consent from such a member.
   Authority over the hub alone is never enough.
+- Admission, consent derivatives, command receipts and delivery identity bind
+  both native Space epochs as well as link generation. Every creation, apply,
+  end and cross-Space cleanup transaction rechecks that binding before any
+  write or membership bypass. A stale epoch grants no write authority, even
+  when both old link ends survive (A8-B1; Decision: native-space-incarnation).
 - First creation uses `dal4calendarius.RunLinkedCopyCreationWorker(tx, ctx,
   hubRef, targetSpaceID, command, worker)` inside `LinkCopy`. Before invoking
   `SpaceAccessAuthorizedByCaller`, it resolves the receipt and proves module
@@ -503,8 +522,11 @@ spaceus/dal4spaceus/space_worker.go:126-137`). This is ruling 6 (F-M3).
   after the two-ended link check **inside the copy transaction**:
   - the copy index of `hubRef` lists `linkID` in effective state `active` or
     header-derived `ending`, with this target Space, current generation and
-    scope revision (F6-m1); and
-  - the copy's `linkedFrom` names the same hub and the same `linkID`.
+    scope revision (F6-m1);
+  - the copy's `linkedFrom` names the same hub and the same `linkID`; and
+  - both native Space epochs are valid and equal the admitted epochs at both
+    ends; admission and active projection also require active native Spaces. Terminal work
+    follows the restricted retirement contract for an obsolete incarnation.
 - Why it is safe: the helper is documented for exactly this case, an
   operation authorized by its own proof (`context_with_user.go:84-105`).
   Core already uses it for the same shape: a self-join authorized by the
@@ -555,7 +577,8 @@ round-1 ruling 12's attempt-count drop: a retry count cannot prove abortion.
    only (F4-m4), excluding every progress/acknowledgment child. The trigger invokes an
    authenticated Cloud Run dispatcher; an aborted transaction has no intent.
    This is proposed infrastructure, not an existing fleet facility (F3-M12).
-   Tasks carry intent/command identity, minimum revision and lifecycle version,
+   Tasks carry intent/command identity, admitted native epochs, minimum shared
+   and scope revisions and lifecycle version,
    never copied field values. Unknown intent retries; only an authoritative
    aborted/superseded terminal record permits a clean drop. See the official
    [Firestore-to-Cloud Run trigger contract](https://docs.cloud.google.com/eventarc/standard/docs/run/route-trigger-cloud-firestore).
@@ -563,8 +586,8 @@ round-1 ruling 12's attempt-count drop: a retry count cannot prove abortion.
    before acknowledging its intent. If it stops before all tasks are enqueued,
    unexpanded targets remain in the intent and repair resumes the cursor.
 3. Apply may preload immutable checkpoint data, but reads current hub/index,
-   generation and scope authority again in the copy transaction described above. Duplicate and
-   out-of-order deliveries converge. Success is acknowledged durably; a crash
+   generation, native epochs and scope authority again in the copy transaction
+   described above. Duplicate and out-of-order deliveries converge. Success is acknowledged durably; a crash
    after applying but before acknowledgment repeats harmlessly.
 4. End cleanup atomically persists terminal completion and pending observer
    delivery and retires the per-link index entry in the same transaction.
@@ -648,7 +671,9 @@ consent, conflict and inline-copy rules (ruling 7, A-M2):
 2. Read the hub, live copy index and separate target-generation record. Refuse
    another active/ending link unless an authorized missing-endpoint retirement
    has finalized that generation. Allocate the next generation only for a new
-   command, never for its replay.
+   command, never for its replay. Transactionally validate both native Space
+   epochs; bind the exact values into consent/admission and both ends. A legacy
+   missing or corrupt epoch cannot authorize (A8-B1, P-LH8).
 3. `AuthorizeLink` proves target-Space authority and reads one-use, named-hub
    consent, or a trusted once-bound enrolment authorization naming the eventual
    hub within its accepted plan/schedule/count bounds (CM Decision:
@@ -658,7 +683,8 @@ consent, conflict and inline-copy rules (ruling 7, A-M2):
 4. Preload the authoritative exception checkpoint, deltas and all target day
    records applicable to the new link window, including a moved occurrence
    whose original date is past. Seed every applicable exception/clear and
-   Space-local suppression only before setting `appliedRevision = linkRevision`.
+   Space-local suppression only before setting `appliedRevision = linkRevision`
+   and `appliedScopeRevision = scopeRevision`.
    A personal copy never seeds a held-single/group-suppression reference (F4-M4).
 5. Atomically write the copy, brief (if recurring), seeded day records, index,
    target generation, consumed consent and receipt/result. Resource overflow
@@ -932,7 +958,17 @@ happening's own `adjustments` field is not where occurrence exceptions live
 - `ChangeLinkScope(tx, actor, hubRef, linkID, expectedGeneration,
   expectedScopeRevision, scopeChange, consent, requestID)` resolves its receipt,
   checks module/target consent and lifecycle authority, preflights reads and
-  conflicts, then updates index/copy scopes and receipt atomically. New scope
+  conflicts, then updates index/copy scopes and receipt atomically. Before any
+  write, preload the complete resulting authorized schedule and exception
+  checkpoint/deltas, including previously canceled/moved occurrences outside the
+  old scope, clears, source/target day records and the recurring brief. In the
+  same transaction, seed that state and consume consent with the index/copy
+  scope update, both applied stamps and receipt. Scope is never advertised as
+  applied before its projections are complete. Check newly admitted gating time
+  against conflicts/availability and preflight the whole read/write/byte plan;
+  overflow refuses with all scopes, projections, stamps, consent and receipt
+  unchanged. Bounded repair may precede retry, never partial scope activation
+  (A8-M1). New scope
   admission requires fresh one-use consent; remove only owned temporary scope
   on withdrawal. A second substitute occurrence expands the same generation;
   permanent mentor promotion adds series/gating scope to an existing participant
@@ -1009,10 +1045,13 @@ availability, falls outside its **allowed intervals** (A-B4, F-M8).
   `kind=availability` happenings, with their day-record exceptions applied. A
   Space with no availability happening has no allowed-interval constraint.
 - **Sources.** Recurring happenings, events included, come from the Space's
-  brief map `recurringHappenings`
+  brief map `recurringHappenings` in today's code
   (`backend/dbo4calendarius/calendarius_space_dbo.go:69-71`). Recurring events
   are written there too
-  (`backend/facade4calendarius/event_happenings.go:459-470`). Single
+  (`backend/facade4calendarius/event_happenings.go:459-470`). At launch P-LH7
+  replaces that single map with bounded recurring-brief pages/manifests; conflict
+  checks read one complete published generation under its storage-generation
+  fence, accounting for every page/manifest in preflight (G8-m3). Single
   happenings are read by one bounded query of the Space's active happenings in
   the horizon, including single intervals starting before it but overlapping it.
   Day-record candidate dates cover the horizon expanded by the permitted
@@ -1103,7 +1142,9 @@ Ruling 10 (A-M5, F-M11), A2-M7; proposed Decision: missing-gating-retirement.
 - A new, consented replacement generation may link after retirement, including
   into a recreated personal Space. Suspension clears only when its gating link
   and declaring-module replacement binding commit; failure keeps it suspended.
-  Transactional index/generation checks reject stale writes if a deleted endpoint is recreated.
+  Native epoch checks, in addition to index/link generation checks, reject stale
+  writes even when deletion/recreation completes before any worker observes
+  absence and the old copy survives (A8-B1).
 - `RetireMissingEndpoint(actor, hubRef, linkID, expectedGeneration, origin,
   requestID)` is the non-gating command. It resolves the receipt first, verifies
   module authority, the exact non-gating generation and authoritative absence,
@@ -1112,6 +1153,48 @@ Ruling 10 (A-M5, F-M11), A2-M7; proposed Decision: missing-gating-retirement.
   substitute for the gating retirement command; no replacement-gate suspension
   is added (F5-m3). Every cleanup
   and observer event is addressed to the old link ID/generation only.
+
+#### Native Space incarnation (A8-B1)
+
+Core already defines `SpaceDbo.LifecycleEpoch` as changing on archive/restore
+and genuine recreation, never on title/profile edits, and forbids missing or
+corrupt epochs as authorization evidence (sneat-core-modules
+`spaceus/dbo4spaceus/space_dbo.go:204-212`). Native root transitions rotate it
+atomically and no-op transitions preserve it
+(`spaceus/facade4spaceus/root_space_lifecycle.go:55-57,89-107`); trusted legacy
+enrollment mints fresh randomness rather than reconstructing a historical token
+(`root_space_lifecycle.go:121-131`). Reuse that source; Core work for all linked
+Space types is P-LH8, not a Calendarius generation service.
+
+Under Decision: native-space-incarnation, an archive invalidates old delivery
+authority; restore does not revive it because it rotates again. New projection
+requires fresh current-incarnation consent/admission after old-link retirement,
+with a new link generation. Normal CM Archive ends links before its native
+status transition; restoring a Space never silently relinks its members.
+An unavailable/malformed epoch fails closed; only trusted native enrollment or
+repair can establish a valid current epoch, never an apply worker or request.
+
+For an obsolete link, an authorized retirement transaction reads the native
+Space evidence and proves absence or a valid epoch different from the admitted
+epoch, alongside the exact old link, receipt and header. It atomically records
+an obsolete-incarnation end proof, retires only that old index entry and emits
+the reason-aware observer intent; gating loss keeps scheduling suspended.
+It writes no copy, day record, brief or other calendar projection in a changed
+Space, even if the old copy is still present and its `linkedFrom` matches.
+The existing gating/non-gating retirement commands use this obsolete-epoch
+proof as an alternative to absence; they never relabel the replacement missing.
+Absence/mismatch is an alternative end proof, never permission to use the new
+epoch for the old command. If the hub incarnation itself changed, current
+gate-owner authority must explicitly authorize retirement of that old epoch's
+server-only state; the old module receipt alone grants no new-hub authority.
+Conditional identity/epoch checks protect any replacement index/header as well
+as its copy. Terminal closure retains its fixed reason/endAt and acknowledgment
+obligations while using this proof instead of an impossible old-incarnation
+write. Every later cleanup/task remains scoped to the old link and epochs.
+Readers must not treat surviving obsolete-epoch projections as active calendar,
+reminder or busy state (P-LH5); retirement neither rewrites those projections
+into the new incarnation nor deletes a replacement. Group-only held singles
+remain outside this personal-copy mechanism.
 
 ### Failure and retry
 
@@ -1139,6 +1222,12 @@ Ruling 10 (A-M5, F-M11), A2-M7; proposed Decision: missing-gating-retirement.
 | P-LH5 | sneat-ext-contracts (published Calendarius frontend/backend contract), sneat-libs (calendar consumers) | Add link-window/lifecycle/scope/effective-dated-scope-history/epoch/history-source, single-completion/group-source suppression and explicit substitution-projection fields to published DTOs and recurring briefs; update calendar expansion, single/history queries, reminders and conflict consumers before activation. The existing brief constructor only projects base/relationships/tags (`calendarius backend/dbo4calendarius/calendarius_space_dbo.go:55-63`). No local contract package. |
 | P-LH6 | sneat-firebase | Indexes for bounded exception checkpoint pages, collection-group pending/overdue delivery lookup, recurring/single history-source identity and suppression lookup, source tombstones, scope state and interval candidate queries; index exemptions and measured size accounting must satisfy the preflight contract. |
 | P-LH7 | calendarius, sneat-ext-contracts, sneat-libs, sneat-firebase | Bounded recurring-brief/day-entry storage with bounded paged manifests and direct entry lookup; all ordinary/linked writers enforce serialized size and storage-generation fencing, all readers/reminders/conflicts consume one complete published generation. Server-only repair staging/progress, appropriate read rules for published projections, independent pending-repack discovery/repair and all required indexes. Resumably repack oversized legacy aggregates without deleting unrelated data, publish a smaller manifest atomically, then resume terminal operations. Validate platform request/index bytes for the shrinking legacy-publication transaction and post-admission growth recovery before links launch (A7-M2). |
+| P-LH8 | sneat-core-modules | Reuse native `LifecycleEpoch` as the authoritative incarnation for every linked Space, including CM children; supply transaction-bound status/epoch evidence and trusted missing-epoch enrollment/repair without caller-selected or parallel epochs. Ensure native creation/recreation and genuine archive/restore rotate epochs, no-op/profile edits preserve them, and lifecycle writes contend with link authorization reads. Extend the current root lifecycle foundation to required child transitions (CM P9). Empty/corrupt epochs never authorize; no inference from surviving subcollections or link generations (A8-B1). |
+
+P-LH5 also publishes both native epoch bindings and both projection-currency
+stamps; all calendar/reminder/conflict consumers recognize obsolete incarnations
+and scoped catch-up. P-LH8 is a linked-copy launch prerequisite, alongside the
+existing P-LH1 to P-LH7 gates (A8-B1, A8-M1).
 
 Consuming products list these in their own platform-change lists.
 
@@ -1173,9 +1262,11 @@ has at most 9 copies, stage 1 writes every copy. Otherwise stage 1 writes the
 hub, the actor's copy and the gating copies, and queues the rest.
 
 ### REQ: single-apply-function
-Stage 1 and the queue handler write copies only through `applyLinkedCopy`. It advances shared fields only for a newer revision, and independently
-applies committed lifecycle versions and pending history/exception state.
-A current shared revision never skips an end fence.
+Stage 1 and the queue handler write copies only through `applyLinkedCopy`.
+Currency requires matching shared and scope revisions, with complete authorized
+schedule/exception/brief state; either changed revision requires projection work.
+Lifecycle versions remain independent. A current shared revision never skips
+scope catch-up or an end fence (A8-M1).
 
 ### REQ: linked-records-guarded
 Every existing Calendarius write route and in-process facade listed in Existing
@@ -1234,8 +1325,11 @@ point. A conflict aborts the change.
 
 ### REQ: fail-closed-gating
 A missing gating endpoint, an unexpandable busy item or an over-limit check
-query refuses the change. Unknown cadence values fail closed; every valid repeat
-period is supported at launch, not deferred behind the weekly-only helpers.
+query refuses prospective admission or schedule/scope expansion. Authorized
+terminal cancellation/sealed-single close uses Decision: suspended-terminal-exit
+and its absence/obsolete-incarnation proofs; authority, resource limits and
+atomicity still apply (A8-m2). Unknown cadence values fail closed; every valid
+repeat period is supported at launch, not deferred behind the weekly-only helpers.
 
 ### REQ: held-single-history
 Each explicitly held recurring occurrence materializes one group-only single with
@@ -1287,7 +1381,10 @@ After a link exists, copies are written only through `RunLinkedCopyWorker`, afte
 the two-ended link and current header/barrier checks. First creation instead
 uses the receipt/consent-authorized `RunLinkedCopyCreationWorker` inside
 `LinkCopy`; it creates both ends atomically. Neither writes private fields
-(F5-m2, F5-m4).
+(F5-m2, F5-m4). Admission and every cross-Space write also require current native
+hub/target epochs matching both ends and the committed command. Missing/corrupt
+or changed epochs cannot authorize projection or cleanup into a replacement;
+use Decision: native-space-incarnation and P-LH8 (A8-B1).
 
 ### REQ: gating-cap
 A hub has at most `InlineHappeningWriteLimit - 2` gating copies.
@@ -1430,9 +1527,11 @@ Then the link is refused, no copy is created, and the hub is unchanged.
 
 ### AC: missing-gating-fails-closed
 Given a hub whose gating copy's Space no longer exists,
-When anyone changes the hub,
+When anyone attempts prospective admission or a schedule/scope expansion,
 Then the change is refused with `gating_endpoint_missing`, and the declaring
-module's observer receives `OnLinkEndpointMissing`.
+module's observer receives `OnLinkEndpointMissing`. Authorized terminal
+cancellation or sealed-single close instead follows AC: suspended-terminal-exit,
+with absence/end proofs and acknowledgments, without replacement (A8-m2).
 
 ### AC: link-needs-target-consent
 Given an actor who is a member of the hub's Space but not of the target Space,
@@ -1545,6 +1644,31 @@ Then each uses a consented `ChangeLinkScope` on its existing generation; only
 owned temporary scope is removed on withdrawal, and the regular mentor's
 substituted date is hidden and non-busy (A3-M2, F3-M14).
 
+### AC: unchanged-shared-revision-scope-catchup
+Given an occurrence-only substitute at shared revision N and scope revision S,
+and a later occurrence canceled or moved outside that scope before promotion,
+When fresh consent promotes the substitute to permanent series/gating scope
+without changing shared revision N,
+Then one transaction seeds every newly authorized schedule/exception/clear,
+day projection and brief before setting scope and applied scope to S+1. The
+canceled occurrence stays absent and the moved occurrence appears only at its
+effective time within the accepted boundary. Conflicts or resource overflow
+leave scope, stamps, projections, consent and receipt unchanged. A stale task
+cannot roll back S+1 or skip its catch-up merely because shared N matches (A8-M1).
+
+### AC: native-incarnation-fences-delivery
+Given an admitted link whose old copy and both link ends survive,
+When the target Space is deleted and recreated at the same ID before any worker
+observes absence, then old delivery, end and cleanup tasks run,
+Then the changed native epoch refuses every old cross-Space write. Authorized
+retirement records only the old incarnation's end proof/index retirement and
+observer intent, even while that old copy remains. A newly consented replacement
+link/copy is unchanged by all old tasks. Repeat for hub recreation, archive then
+restore between deliveries, and missing/corrupt epochs: neither restore nor
+matching shared/scope stamps revives old authority. Trusted enrollment supplies
+fresh native evidence before new admission; title edits and no-op native status
+changes preserve valid current authority (A8-B1).
+
 ### AC: completed-scope-history
 Given a substitute accepted A and B without series access,
 When A completes, then B completes and the last live scope ends,
@@ -1650,6 +1774,23 @@ attendance/history into a personal Space (F6-m5).
 Each item is a pending decision with options, consequences and a recommended
 default. Every new design detail above belongs to these proposed defaults;
 only the founder rows and quoted inline limit are approved.
+
+### Decision: native-space-incarnation
+- Options: (a) bind admission and every cross-Space write to Core's native hub
+  and target `LifecycleEpoch`, retiring obsolete links without writing into a
+  replacement; (b) rely on Space IDs, link generations and surviving link ends.
+- Consequences: (a) requires P-LH8 transaction evidence for every linked Space
+  type and P-LH5 reader changes. Archive/restore invalidates prior delivery
+  authority and needs retirement plus fresh consent/admission to relink; legacy
+  missing/corrupt epochs block until trusted native enrollment/repair. Old-copy
+  survival cannot authorize new information or replacement cleanup. Terminal
+  closure uses explicit absence/epoch-mismatch proofs and still awaits observer
+  acknowledgment. (b) permits old writes after recreation or archive/restore
+  even when no worker observed absence. Neither changes group-only held history.
+- Recommended default: (a), reuse native epochs, never invent another Space
+  generation source; preserve the terminal-only exception and existing caps
+  (A8-B1, A8-m2).
+- Requires product-owner approval.
 
 ### Decision: committed-delivery-boundary
 - Options: (a) allow delivery of previously committed commands while a declaring
@@ -1847,6 +1988,11 @@ only the founder rows and quoted inline limit are approved.
   (A4-M2). This needs P-LH5/P-LH6 readers/indexes and history catch-up before
   last-scope end. (b) loses unrelated participation/history windows
   or conflicts with one-live-link-per-target. Both obey the approved caps.
+  In (a), currency requires both shared and scope revisions: expansion/promotion
+  atomically seeds newly authorized schedule/exception/clear/day/brief state,
+  consumes fresh consent and updates scopes/stamps/receipt only after conflict
+  and whole-plan resource checks. Matching shared revision is insufficient;
+  overflow refuses unchanged rather than partly applying scope (A8-M1).
 - Recommended default: (a), atomic adjustment/gating activation, fresh consent
   for expansion/promotion and owned-scope-only compensation (A3-M2, F3-M14).
 - Requires product-owner approval.
