@@ -1,12 +1,14 @@
 # Validation prerequisite reviews
 
-Review evidence for the [prerequisite plan](../README.md). This is a review log, not plan approval. Root will publish the revised head and obtain fresh blind Astra and Gemini reviews before the separate Gemini implementation session.
+Review evidence for the [prerequisite plan](../README.md). Round2 approved the original plan; the first implementation failed the full frontend test gate. Root will publish the Round3 revision and obtain fresh blind Astra and Gemini plan reviews before any renewed implementation. No R3 review is commissioned or performed in this author session; Claude/Fable remain forbidden.
 
 ## Rounds
 
 | Round | Reviewed head | Verdicts | Current disposition |
 | --- | --- | --- | --- |
-| [Round1](round1/README.md) | `6b59ddcd074902dd8542bc30a2266fad757e26c8` | Astra: REVISE, 1 blocker / 2 majors / 1 minor. Gemini: FAIL, 3 blockers / 3 majors / 2 minors. | Plan revised; fresh review pending. Neither report approves the revision. |
+| [Round1](round1/README.md) | `6b59ddcd074902dd8542bc30a2266fad757e26c8` | Astra: REVISE, 1 blocker / 2 majors / 1 minor. Gemini: FAIL, 3 blockers / 3 majors / 2 minors. | Plan revised; superseded by Round2. |
+| [Round2](round2/README.md) | `8c1dc83086b321e782cec9149a71dc1b01aa19a1` | Astra: APPROVE, 0 blockers / 0 majors / 0 minors. Gemini: APPROVE, 0 blockers / 0 majors / 0 minors. | Original plan approved. First implementation failed; four configs independently backed up and shelved. Original reports remain unchanged. |
+| [Round3](round3/README.md) | Authoring baseline `8c1dc83086b321e782cec9149a71dc1b01aa19a1`; revised publication head pending Root | Not reviewed; no approval claimed. | Docs-only failed-gate diagnosis, precise same-file correction and strengthened private verification requirements. New exact-head dual plan approval required. |
 
 ## Round1 dispositions
 
@@ -40,12 +42,12 @@ Only named source targets/providers and private reports were inspected; no fleet
 - SpecScore `/home/ai/projects/specscore/specscore-cli/internal/cli/spec_lint_plan_route_test.go:TestSpecLint_NoRouteConfigured_KeepsLocalPlansDefault` verifies local plans are linted without plans_repo. Failed integration's tracked `spec/README.md` has features/ideas only; `specscore.yaml` documents plans_repo as required for Plan commands, not this lint. No config change is warranted by these findings.
 - Capacity observation: `df -Pk` showed 6,216,632 KiB available at the observation; `du -sk` showed frontend dependencies 1,197,216 KiB and landings 376,460 KiB. These are snapshots, not execution permission or guaranteed peak estimates. Root's official-release availability JSON records the checksum quoted by the plan. Independent network recheck failed (web unavailable; curl DNS failure); release acquisition remains untested.
 
-## Validation and pending stages
+## Historical Round2 validation and pending stages
 
-Archived bytes are checked against the private originals; document links/anchors and whitespace are checked without relaxing Root's strict checker. SpecScore was invoked here and failed **before lint** for missing `specscore.yaml`. Actual combined integration lint, runtime acquisition, installs, graphs, tests/builds and cache proof remain pending. No implementation files, package/lock files, global settings or claims changed. No contacts, model calls, delegation, commits, pushes or PRs.
+At Round2 authoring, archived bytes, document links/anchors and whitespace were checked without relaxing Root's strict checker. SpecScore failed **before lint** for missing `specscore.yaml`. Runtime acquisition, installs and execution were then pending. Subsequent receipts establish completed prerequisite installs/lint/probes and an actual failed full test gate; [Round3 evidence](round3/README.md) supersedes those pending-execution statements. R2 raw reports remain verbatim historical records.
 
-Fresh dual plan approval, capacity resolution, separate implementation, independent code review and all combined integration gates remain outstanding.
+Original dual plan approval completed at `8c1dc83086b321e782cec9149a71dc1b01aa19a1` with 0B/0M/0m. Full test gate failure is not completion. Root's stash `af00727a545b56bcd91b88cb16b8d0e1e1746d29` and independent private backup preserve the four attempted configs; current configs equal baseline. R3 approval, corrected private runner/guards, implementation, meaningful affected verification, independent code review and all combined integration gates remain outstanding. Root/self summaries cannot accept code.
 
 ## Open Questions
 
-None beyond the plan's explicit capacity stop and pending approval/execution gates.
+The proposed correction's runtime sufficiency remains to be demonstrated under the new approved scope; residual failures must stop for a further sourced revision. Capacity, runtime/store identity, failure latch and independent acceptance gates remain mandatory.

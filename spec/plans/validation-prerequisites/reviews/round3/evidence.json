@@ -1,0 +1,238 @@
+{
+  "recorded_at_utc": "2026-11-10T13:02:50.804209+00:00",
+  "authoring_head": "8c1dc83086b321e782cec9149a71dc1b01aa19a1",
+  "revision_state": "R3 documentation only; not independently reviewed or approved",
+  "preservation_manifest": {
+    "head": "8c1dc83086b321e782cec9149a71dc1b01aa19a1",
+    "at": "2026-11-10T12:51:31.802440+00:00",
+    "patch_sha256": "4d2901f32715f380a2209be10d1812d2815e874a71bb2a17c25957a5253f6502",
+    "files": {
+      "frontend/nx.json": "2ce5882a13d51ffa218cc1047e137d163bfe791249cd5e2bc1dec280b28c299b",
+      "frontend/libs/extensions/calendarius/runtime/project.json": "25b22358ebe15d77ecd86fabe956b16270839e05031297858481d111cff3ab5f",
+      "frontend/libs/extensions/calendarius/ui/project.json": "317cbeaab31a6dcf9016f813a33799a17fee3fadaacc5c039be14f672b647a91",
+      "frontend/vite.config.base.ts": "5714bfa7d88b82a9ff97ac8df7751adcd4576e129a42dfa09c071580547fe1b3"
+    },
+    "tracked_four_config_stash": "af00727a545b56bcd91b88cb16b8d0e1e1746d29",
+    "post_shelving_sources_match_head": true
+  },
+  "preserved_private_files": {
+    "STOP_LATCH": {
+      "bytes": 86,
+      "sha256": "f81b79dd7f996fe21235be6747b1755576106b76520fa89586cd6349d3c938f4"
+    },
+    "configs.patch": {
+      "bytes": 5109,
+      "sha256": "4d2901f32715f380a2209be10d1812d2815e874a71bb2a17c25957a5253f6502"
+    },
+    "driver.py": {
+      "bytes": 11195,
+      "sha256": "0cb6c8fac053ba3f34af1545e6a16d01b9da42ee87af63d1c3f0098c7cbc10fb"
+    },
+    "frontend/libs/extensions/calendarius/runtime/project.json": {
+      "bytes": 860,
+      "sha256": "25b22358ebe15d77ecd86fabe956b16270839e05031297858481d111cff3ab5f"
+    },
+    "frontend/libs/extensions/calendarius/ui/project.json": {
+      "bytes": 825,
+      "sha256": "317cbeaab31a6dcf9016f813a33799a17fee3fadaacc5c039be14f672b647a91"
+    },
+    "frontend/nx.json": {
+      "bytes": 2931,
+      "sha256": "2ce5882a13d51ffa218cc1047e137d163bfe791249cd5e2bc1dec280b28c299b"
+    },
+    "frontend/vite.config.base.ts": {
+      "bytes": 3635,
+      "sha256": "5714bfa7d88b82a9ff97ac8df7751adcd4576e129a42dfa09c071580547fe1b3"
+    },
+    "gate1_test.log": {
+      "bytes": 1888,
+      "sha256": "2c217dd5668db12102abaf3bcb269c1fc4bc7cae14da6d333bd3859340f1a6a7"
+    },
+    "gate1_test.meta": {
+      "bytes": 503,
+      "sha256": "8c9397030424868e6a77c70e3344afa6f5a7644dcfd6e0fc29c00b5fab46852e"
+    },
+    "manifest.json": {
+      "bytes": 780,
+      "sha256": "6f5df5a767f243ae281a2e553cb20b67fad89e6b4a089aeebada2a7cbfba0687"
+    },
+    "preload.js": {
+      "bytes": 1157,
+      "sha256": "dcd0097cc6e141d0401c11a31099313a5c6e9096704ab8cb0987729433691050"
+    },
+    "runtime-test-failure.log": {
+      "bytes": 35367,
+      "sha256": "538589eeecb4f6b84a6f47747d36a1b6696a0c76cfdbde80c077db2337f15ed2"
+    },
+    "task_hash_sensitivity_proof.json": {
+      "bytes": 1014,
+      "sha256": "6370e55b6cf996755a632c00aaab6cfc83820de8baa14ba8a8f1aac53d7609c4"
+    }
+  },
+  "shipping_configs_equal_authoring_head": {
+    "frontend/nx.json": {
+      "baseline": {
+        "bytes": 3563,
+        "sha256": "d1889e8708871e5d875f649cbe6c6310fd38d057e5480f7b85afb4f85ef3623e"
+      },
+      "failed_attempt_sha256": "2ce5882a13d51ffa218cc1047e137d163bfe791249cd5e2bc1dec280b28c299b"
+    },
+    "frontend/libs/extensions/calendarius/runtime/project.json": {
+      "baseline": {
+        "bytes": 1178,
+        "sha256": "51208fd7e71a72a6812edda12e710fa009d94fa022ff0293c96b7d836ee6c324"
+      },
+      "failed_attempt_sha256": "25b22358ebe15d77ecd86fabe956b16270839e05031297858481d111cff3ab5f"
+    },
+    "frontend/libs/extensions/calendarius/ui/project.json": {
+      "baseline": {
+        "bytes": 1133,
+        "sha256": "ffe137a291fb032374123bd0cdea717ddd0657c98463b17827b11e16b873cc00"
+      },
+      "failed_attempt_sha256": "317cbeaab31a6dcf9016f813a33799a17fee3fadaacc5c039be14f672b647a91"
+    },
+    "frontend/vite.config.base.ts": {
+      "baseline": {
+        "bytes": 3987,
+        "sha256": "7e1038f1903fbb1ea3c70f36f9e3fa5a3b34886970cd1e230d33653fff483a57"
+      },
+      "failed_attempt_sha256": "5714bfa7d88b82a9ff97ac8df7751adcd4576e129a42dfa09c071580547fe1b3"
+    }
+  },
+  "archives": {
+    "runtime-test-failure.log": {
+      "original_path": "/home/ai/.wb/reports/cm-peer-groups-park/cal-quality-first-config-attempt-preserved/runtime-test-failure.log",
+      "bytes": 35367,
+      "sha256": "538589eeecb4f6b84a6f47747d36a1b6696a0c76cfdbde80c077db2337f15ed2",
+      "archive": "runtime-test-failure.log.gz",
+      "archive_receipt": {
+        "bytes": 3312,
+        "sha256": "9341f3cbc3c4ca0dc2e83124a7dbe9ab70e5f5d7acb6e6a5ffd250b508939929"
+      }
+    },
+    "gate1_test.log": {
+      "original_path": "/home/ai/.wb/reports/cm-peer-groups-park/cal-quality-first-config-attempt-preserved/gate1_test.log",
+      "bytes": 1888,
+      "sha256": "2c217dd5668db12102abaf3bcb269c1fc4bc7cae14da6d333bd3859340f1a6a7",
+      "archive": "gate1_test.log.gz",
+      "archive_receipt": {
+        "bytes": 672,
+        "sha256": "580e2d6766a9c756e35eeeac2fe96566c046495bc2a9135dc291fd269c75b8d0"
+      }
+    },
+    "gate1_test.meta": {
+      "original_path": "/home/ai/.wb/reports/cm-peer-groups-park/cal-quality-first-config-attempt-preserved/gate1_test.meta",
+      "bytes": 503,
+      "sha256": "8c9397030424868e6a77c70e3344afa6f5a7644dcfd6e0fc29c00b5fab46852e",
+      "archive": "gate1_test.meta.gz",
+      "archive_receipt": {
+        "bytes": 248,
+        "sha256": "fef05ab0ba386f70bf37ec5d9b512e531eafb1f30049480d9ad87c2fb2205247"
+      }
+    },
+    "ui-test.log": {
+      "original_path": "/home/ai/.nx/3f3f653ccff21cd7/cache/terminalOutputs/17055039388226991613",
+      "bytes": 90144,
+      "sha256": "c69a4f518894e4aab4530e99b81480b524c6351a69abd21163139fd06c13967f",
+      "archive": "ui-test.log.gz",
+      "archive_receipt": {
+        "bytes": 7674,
+        "sha256": "fff752c5de7edf674cc2e8de3efb67757f03d5482dc29ad7349ef12503fdf795"
+      }
+    }
+  },
+  "installed_source_receipts": {
+    "frontend/node_modules/@nx/vite/dist/plugins/nx-tsconfig-paths.plugin.js": {
+      "bytes": 544,
+      "sha256": "cacc26593f5d1edf23c88a9692944da1ffca34907e769d22e9add39878e636d2"
+    },
+    "frontend/node_modules/vite/dist/node/index.d.ts": {
+      "bytes": 161869,
+      "sha256": "880f6842437f143a392d7cf31ce54d2d228860db745846a3d79df5438a26b9ef"
+    },
+    "frontend/node_modules/vite/dist/node/chunks/node.js": {
+      "bytes": 1398192,
+      "sha256": "f090936143c2aad8b6aea6e6306b9617efc5282aa885e5694179b70b81d6d339"
+    },
+    "frontend/node_modules/vitest/dist/chunks/cli-api.COfZo8lK.js": {
+      "bytes": 511459,
+      "sha256": "a42f8ed8a242f47856eae9bbbb1ea403dc15279b1bb8c2dd59286513e6c12193"
+    },
+    "frontend/node_modules/@vitest/coverage-v8/dist/provider.js": {
+      "bytes": 14581,
+      "sha256": "fb0588f2a80879252d45bfbfc4e21ea5af65048b8b4f33571b5d0b8f001f7e72"
+    },
+    "frontend/node_modules/@analogjs/vite-plugin-angular/src/lib/angular-vite-plugin.js": {
+      "bytes": 77849,
+      "sha256": "68582d7af516465d75cf1f80b5ced3862ea9fae55f3549c6224f8a1fa22da1df"
+    },
+    "frontend/node_modules/@analogjs/vite-plugin-angular/src/lib/angular-vite-plugin.d.ts": {
+      "bytes": 7085,
+      "sha256": "fbf9215d51808fe94b420e55c3bbeb3fb35157aa3630efcaeadcb0b5deea35bd"
+    },
+    "frontend/tsconfig.base.json": {
+      "bytes": 702,
+      "sha256": "e321a6b8e0b4cd6d99f3bebb4676f023eeac76be711eabb538d595e3fe96d6cf"
+    },
+    "frontend/tsconfig.angular.json": {
+      "bytes": 228,
+      "sha256": "d9d2e459397497977a3c78df8fe225e479c8f5455b54130f67812b3ca5c90753"
+    },
+    "frontend/libs/extensions/calendarius/runtime/tsconfig.spec.json": {
+      "bytes": 599,
+      "sha256": "62c5b1db4f458e970b0ec1d7b5061495366851a334e0c39f6e20b9e055e964ff"
+    },
+    "frontend/libs/extensions/calendarius/ui/tsconfig.spec.json": {
+      "bytes": 599,
+      "sha256": "62c5b1db4f458e970b0ec1d7b5061495366851a334e0c39f6e20b9e055e964ff"
+    },
+    "frontend/node_modules/.modules.yaml": {
+      "bytes": 132374,
+      "sha256": "4476f30bb84b3f8650edc275a99af9a44068dba5f062b2b5b8f5634e8bf4946a"
+    },
+    "landings/node_modules/.modules.yaml": {
+      "bytes": 20740,
+      "sha256": "109e3c8c11f63b4b357f879c7a7d45076aa4147cd1dd0c85d2429c5f77e171c9"
+    }
+  },
+  "private_infrastructure_read_only": {
+    "node_modules/.cache/validation-prerequisites/phase4_task_hasher.py": {
+      "bytes": 4182,
+      "sha256": "b114e5827534252275a31c714b99366b271782a38ba5ded6e07d11d0996971fa"
+    },
+    "node_modules/.cache/validation-prerequisites/run_gate1.py": {
+      "bytes": 1541,
+      "sha256": "2572245684b74f78593a3c820e477188ef652dc3cba6c81a333b877056bc304a"
+    },
+    "node_modules/.cache/validation-prerequisites/run_gate2_to_6.py": {
+      "bytes": 12782,
+      "sha256": "a34b95350f7237378e4afc0646f5c1ca8d4357822a437575e8a676ac3f192238"
+    },
+    "node_modules/.cache/validation-prerequisites/guards/bin/node": {
+      "bytes": 456,
+      "sha256": "97271e5e15b672ae25a4d4ee07b7e6bb202dafe2d0a7bc5e10f55789ea6cf513"
+    },
+    "node_modules/.cache/validation-prerequisites/guards/bin/pnpm": {
+      "bytes": 323,
+      "sha256": "e19590d2800e3bd99acefe4ba67e289462a80fef2c7acaf7bb30c4dc0fb70f9e"
+    },
+    "node_modules/.cache/validation-prerequisites/guards/bin/go": {
+      "bytes": 321,
+      "sha256": "a69ab0ba0a2f9330b8165f25bda9349269a6d9535714f17c7709a36615ca40b2"
+    },
+    "node_modules/.cache/validation-prerequisites/STOP_LATCH": {
+      "bytes": 86,
+      "sha256": "f81b79dd7f996fe21235be6747b1755576106b76520fa89586cd6349d3c938f4"
+    }
+  },
+  "historical_lint_read_only": {
+    "node_modules/.cache/validation-prerequisites/gate1_lint.log": {
+      "bytes": 1367,
+      "sha256": "d99e33439bd11f26346e017ab672d9dcf487fbfa6a7fb760f32a0de67966411e"
+    },
+    "node_modules/.cache/validation-prerequisites/gate1_lint.meta": {
+      "bytes": 505,
+      "sha256": "459863a11316ec17f9720e60433344882f86257a296eed5007cf0b4cadf5df73"
+    }
+  }
+}

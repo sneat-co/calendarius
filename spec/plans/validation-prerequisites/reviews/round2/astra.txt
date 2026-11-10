@@ -1,0 +1,37 @@
+**Verdict: APPROVE the revised prerequisite plan. Counts: 0 blockers, 0 majors, 0 minors.** This is plan approval only. Implementation, runtime acquisition, execution proofs, independent code review, combined lint and the final WB aggregate remain pending. No feature implementation is approved.
+
+Confirmed clean HEAD `8c1dc83086b321e782cec9149a71dc1b01aa19a1`. Only six plan/index/review documents differ from main `715a1d9`; frontend, backend and landings also match refused integration `b4292bd`. I read the source brief, Addendum A, complete revised plan, index and both committed round1 reports. No excluded round2 material, HANDOFF or continuation state was read. No mutations, package-manager execution, tests, builds, contacts or delegation occurred.
+
+Round1 verification and dispositions:
+
+- **Astra B1 / Gemini B1—capacity:** Resolved in `spec/plans/validation-prerequisites/README.md:56–58`. The byte floor, additional peak reservation, repeated preflights and active-child monitoring are explicit. Reclamation receipts report **11,002,380,288 bytes** available, exceeding the initial **10,368,709,120-byte** requirement by approximately 634 MB. The historical 6.4 GB observation is correctly labeled; it is no longer evidence of a current capacity blocker. Fresh measurements, store-miss estimates and monitoring remain mandatory. Cleanup authorization is correctly withheld.
+- **Gemini B1—store identity:** Resolved at plan `:70–74`. Explicit process-scoped store selection agrees with installed `.modules.yaml`: frontend pnpm12/v11 and landings pnpm10/v10. Preserving populated-tree identity through integration avoids the earlier proposed store relocation.
+- **Gemini B2—runtime/handoff:** Resolved at plan `:76–82,149–163`. Both projects must prove actual exec identity; the preload checks script processes; the handoff supplies absolute runtime, guard and state paths. Declining an unconditional `/usr/bin` prepend claim is supported by actual pnpm lifecycle code.
+- **Astra M2 / Gemini B3 and m2—ordering/statuses:** Resolved at plan `:78–89,100–134`. Successful frozen installs precede graph/baseline work. The runner supplies cwd, preserves statuses, distinguishes expected failures and aggregates independent failures. Required dependency skips cannot pass.
+- **Astra M1 / Gemini M1—inputs and cache:** Resolved at plan `:38–43,91–93,145`. Inferred arrays survive through supported spread syntax; shared-base hashing is explicitly added to both aliases. Fresh processes/graphs, four-task hash sensitivity and exact-byte restoration are required. The cache experiment removes both original coverage locations before replay and demands actual restoration with matching manifests. Declining blanket removal of replacement defaults is justified.
+- **Gemini M2—duplication/alias:** Resolved as a cost correction at plan `:36,138–147`. One uncached local suite plus one necessary cache seed/replay replaces redundant full runs. Two option-keyed Vitest registrations are supported and preserve the existing alias; their extra inference cost is not a correctness defect.
+- **Gemini M3—documentation:** Resolved at plan `:165–171` and `spec/plans/README.md:11`. The additive root-index change preserves existing sources. SpecScore’s no-route test supports declining speculative `plans_repo` configuration. Its canonical vocabularies support current Draft/planning statuses. Actual combined lint remains required.
+- **Gemini m1 / Astra m1:** Resolved at plan `:32–34,91,140`: delete obsolete target blocks/options, verify inferred outputs, and compare redirect contents.
+
+I checked the installed Nx executor registries, Vitest options and option-hashed inference caches, ESLint/Vitest input construction, array merging, graph/plugin cache bypasses, internal hasher declarations and factory, remote-cache switch, V8 uncovered-file handling, Astro engines, pnpm runtime/store/lifecycle code, WB verification/integration paths, SpecScore routing/status rules, shared coverage script and landing assembler.
+
+Two literal current-interface excerpts:
+
+- `/home/ai/projects/.worktrees/cm-peer-groups/github.com/sneat-co/calendarius/frontend/node_modules/nx/dist/src/hasher/task-hasher.d.ts:49`:
+  `hashTask(task: Task, taskGraph: TaskGraph, env: NodeJS.ProcessEnv, cwd?: string): Promise<Hash>;`
+- `/home/ai/.local/lib/node_modules/pnpm/dist/pnpm.cjs:87283`:
+  `if (cfgsetting === false || cfgsetting == null) return false;`
+
+These support the planned interfaces; they do not establish that the probes have run.
+
+WB’s `internal/quality/verify.go:210–225` continues to checks after an install result, so the proposed failure latch is justified. Plan `:58,134` requires termination of active child groups: implementation must cover owned descendants and verify cessation, including Go children. Parent-only SIGINT is insufficient; the described Paymentus interruption does not establish a WB defect.
+
+Scope and gates remain intact: all **69 unit files**, setup/AOT/thread isolation, coverage selection/reporters, **18/19/0/9** suite floors, **25%** aggregate, existing Go **100%** policy, production Angular packaging and complete landing assembly. The four-file implementation boundary and review-before-expansion rule prevent unrelated repairs from slipping into this prerequisite.
+
+Nonblocking cost/simplicity tips:
+
+1. Send preload/guard diagnostics to dedicated receipts or stderr so machine-readable Nx stdout remains usable.
+2. Keep one phase ledger containing reservations, measured allocations and statuses; reuse it in the absolute-path handoff.
+3. Preserve the single cache seed/replay limit and avoid rerunning successful independent gates without changed inputs or a specific unresolved concern.
+
+Reviewed-Head: calendarius 8c1dc83086b321e782cec9149a71dc1b01aa19a1
