@@ -298,6 +298,7 @@ export class HappeningFormComponent
   }
 
   protected onTitleEnter(_event?: Event): void {
+    void _event;
     this.changeDetectorRef.markForCheck();
   }
 
@@ -334,6 +335,7 @@ export class HappeningFormComponent
   // }
 
   protected onSlotAdded(_slot?: unknown): void {
+    void _slot;
     this.happeningForm.markAllAsTouched();
   }
 

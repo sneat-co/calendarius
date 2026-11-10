@@ -13,7 +13,7 @@ import {
   IonLabel,
 } from '@ionic/angular';
 import { WdToWeekdayPipe } from '../../pipes/wd-to-weekday.pipe';
-import { emptyHappeningSlot, IHappeningContext, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
+import { IHappeningContext, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
 import { HappeningSlotModalService } from '../happening-slot-form/happening-slot-modal.service';
 
 @Component({

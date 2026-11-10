@@ -126,6 +126,7 @@ export class CalendarComponent
   }
 
   protected segmentChanged(_event?: Event): void {
+    void _event;
     this.$isWeekTabActivated.set(true);
     const tab = this.tab();
     history.replaceState(

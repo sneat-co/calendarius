@@ -10,6 +10,7 @@ interface Props {
   description?: string;
   /** Path-relative OG image, e.g. "/og.png" */
   image?: string;
+  jsonLd?: Record<string, unknown>;
 }
 
 const {
@@ -17,6 +18,7 @@ const {
   description =
     "Calendarius is the time-and-place backbone of the Sneat ecosystem: one recurrence engine, one happening/slot model (timing, location, participants), and one calendar surface. Single and recurring happenings, per-date adjustments and cancellations, day and week views. Part of the Sneat ecosystem.",
   image = "/og.png",
+  jsonLd,
 } = Astro.props;
 
 const canonical = new URL(Astro.url.pathname, Astro.site);
@@ -56,6 +58,7 @@ const siteName = "Calendarius";
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={imageUrl} />
+    {jsonLd && <script type="application/ld+json" is:inline set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />}
       <GoogleAnalytics id="G-B13LHBCK7H" privacyHref="/privacy/" />
   </head>
   <body>

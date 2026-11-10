@@ -1,6 +1,5 @@
 import { ViteUserConfig } from 'vitest/config';
 import angular from '@analogjs/vite-plugin-angular';
-import { nxViteTsPaths } from '@nx/vite/plugins/nx-tsconfig-paths.plugin';
 import { join } from 'path';
 
 export interface BaseViteConfigOptions {
@@ -49,6 +48,14 @@ export function createBaseViteConfig(
         'rxjs',
       ],
       alias: [
+        {
+          find: '@sneat/extension-calendarius-ui',
+          replacement: join(rootPath, 'libs/extensions/calendarius/ui/src/index.ts'),
+        },
+        {
+          find: '@sneat/extension-calendarius',
+          replacement: join(rootPath, 'libs/extensions/calendarius/runtime/src/index.ts'),
+        },
         //				{
         //					find: '@ionic/core/components',
         //					replacement: '@ionic/core/components/index.js',
@@ -65,7 +72,6 @@ export function createBaseViteConfig(
         jit: false,
         tsconfig: './tsconfig.spec.json',
       }),
-      nxViteTsPaths(),
     ],
     test: {
       name,
