@@ -1,0 +1,59 @@
+---
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+
+const url = "https://calendarius.app/about/tech-stack/";
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "AboutPage", name: "Calendarius tech stack", url, isPartOf: { "@type": "WebSite", name: "Calendarius", url: "https://calendarius.app/" } },
+    { "@type": "BreadcrumbList", itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Calendarius", item: "https://calendarius.app/" },
+      { "@type": "ListItem", position: 2, name: "Tech stack", item: url },
+    ] },
+  ],
+};
+---
+
+<BaseLayout
+  title="Tech stack | Calendarius"
+  description="See how Calendarius uses Astro, Angular, Ionic, Go, DALgo and Cloudflare to place recurring events, people and locations on one Sneat calendar."
+  jsonLd={jsonLd}
+>
+  <section class="section">
+    <div class="container narrow">
+      <p class="eyebrow">About Calendarius</p>
+      <h1>The stack behind the when and where</h1>
+      <p class="lede">A meeting, practice or appointment has more than a date. Calendarius keeps time, place and participants together, including the changes that happen to one occurrence in a recurring series.</p>
+    </div>
+  </section>
+
+  <section class="section soft" aria-labelledby="site-heading">
+    <div class="container narrow">
+      <h2 id="site-heading">From explanation to calendar</h2>
+      <p><a href="https://astro.build/">Astro</a> builds the public pages that explain the calendar model and the capabilities available today. Static pages make that model discoverable without a sign-in.</p>
+      <p>The signed-in interface uses <a href="https://angular.dev/">Angular</a> and <a href="https://ionicframework.com/">Ionic</a>. Shared Sneat libraries help events, participants and schedules follow familiar patterns across screens.</p>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="recurrence-heading">
+    <div class="container narrow">
+      <h2 id="recurrence-heading">A common model for recurring life</h2>
+      <p>Go services use <a href="https://github.com/dal-go/dalgo">DALgo</a> for data access. The backend handles happenings and recurrence so a single changed date or cancelled occurrence can still belong to the right series.</p>
+      <p>The public site and app shell are assembled for <a href="https://developers.cloudflare.com/workers/static-assets/">Cloudflare Workers static assets</a>. This route serves the actual landing page, while app routes lead to the calendar experience.</p>
+    </div>
+  </section>
+
+  <section class="section soft" aria-labelledby="more-heading">
+    <div class="container narrow">
+      <h2 id="more-heading">See the schedule take shape</h2>
+      <p>Explore the <a href="/#capabilities">current capabilities</a>, <a href="https://github.com/sneat-co/calendarius">browse the source</a>, or <a href="/">return to Calendarius</a>.</p>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .narrow { max-width: 800px; }
+  .lede { font-size: 1.2rem; line-height: 1.7; }
+  h2 { margin-bottom: var(--space-2); }
+  p:last-child { margin-bottom: 0; }
+</style>
