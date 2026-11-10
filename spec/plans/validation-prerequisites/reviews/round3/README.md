@@ -1,3 +1,7 @@
+---
+format: https://specscore.md/plan-specification
+---
+
 # Round3 failed-gate revision evidence
 
 **Date:** 2026-11-10. **Author:** Sol. **State:** Draft, not independently reviewed or approved. Authoring HEAD is `8c1dc83086b321e782cec9149a71dc1b01aa19a1`; Root will publish the revised documentation head and obtain fresh blind Astra and Gemini plan reviews. No models, reviews, delegation, contacts or implementation were invoked here. Claude/Fable remain forbidden.
@@ -114,3 +118,6 @@ No installs, acquisition, Vite/Nx graph execution, direct transform probes, suit
 ## Open Questions
 
 No implementer choice is left open. Runtime sufficiency of the exact correction and safe private verification remain to be established after new independent plan approval. Any residual failure must latch and return for sourced review before expanding scope.
+
+---
+*This document follows the https://specscore.md/plan-specification*

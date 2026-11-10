@@ -1,3 +1,7 @@
+---
+format: https://specscore.md/plan-specification
+---
+
 # Round1 raw review archive
 
 Both reviews cover head `6b59ddcd074902dd8542bc30a2266fad757e26c8`. Dispositions and source verification are in the [review log](../README.md); the [plan](../../README.md) remains Draft pending fresh reviews.
@@ -12,3 +16,6 @@ Copied byte-for-byte from private `/home/ai/.wb/reports/cm-peer-groups-park/cal-
 ## Open Questions
 
 None. These are historical revision verdicts, not approvals of the new head.
+
+---
+*This document follows the https://specscore.md/plan-specification*

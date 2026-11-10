@@ -1,3 +1,7 @@
+---
+format: https://specscore.md/plan-specification
+---
+
 # Validation prerequisite reviews
 
 Review evidence for the [prerequisite plan](../README.md). Round2 approved the original plan; the first implementation failed the full frontend test gate. Root will publish the Round3 revision and obtain fresh blind Astra and Gemini plan reviews before any renewed implementation. No R3 review is commissioned or performed in this author session; Claude/Fable remain forbidden.
@@ -78,3 +82,6 @@ The bounded amendment uses the same reusable profile everywhere: `NX_DAEMON=fals
 ## Open Questions
 
 The proposed correction's runtime sufficiency remains to be demonstrated under the new approved scope; residual failures must stop for a further sourced revision. Capacity, runtime/store identity, failure latch and independent acceptance gates remain mandatory.
+
+---
+*This document follows the https://specscore.md/plan-specification*

@@ -1,3 +1,7 @@
+---
+format: https://specscore.md/plan-specification
+---
+
 # Round2 raw review archive
 
 Both reviews cover head `8c1dc83086b321e782cec9149a71dc1b01aa19a1`. The [plan](../../README.md) is approved by both independent reviewers with 0 blockers, 0 majors, 0 minors. Implementation and verification gates remain pending code review and integration receipt.
@@ -12,3 +16,6 @@ Copied byte-for-byte from private `/home/ai/.wb/reports/cm-peer-groups-park/cal-
 ## Open Questions
 
 None. Both independent round2 reviews approve the prerequisite plan without reservation. Implementation and execution verification proceed under the approved boundaries.
+
+---
+*This document follows the https://specscore.md/plan-specification*
