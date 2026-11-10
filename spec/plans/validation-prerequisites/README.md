@@ -13,7 +13,7 @@ status: Draft
 
 ## Summary
 
-Restore existing validation before peer-groups integration. This source-less maintenance prerequisite is authorized by the private `calendarius-quality-prerequisite.md` brief; it does not approve or deliver product plans. Round2 independently approved head `8c1dc83086b321e782cec9149a71dc1b01aa19a1`. Its first implementation attempt **failed the actual full frontend test gate** on 2026-11-10. This Round3 revision is Draft and **not yet approved**: [failure, source diagnosis and revised scope](reviews/round3/README.md), [review history](reviews/README.md). Fresh independent Astra and Gemini plan approval of the exact revised head must precede any renewed implementation, followed by independent code review. Sol authors the plan; Root owns publishing, dispatch and integration. No Claude/Fable calls.
+Restore existing validation before peer-groups integration. This source-less maintenance prerequisite is authorized by the private `calendarius-quality-prerequisite.md` brief; it does not approve or deliver product plans. Round2 independently approved head `8c1dc83086b321e782cec9149a71dc1b01aa19a1`. Its first implementation attempt **failed the actual full frontend test gate** on 2026-11-10. Round3 addressed Vite alias and Analog include config requirements. Round4 incorporates the source-backed test helper project membership diagnosis and is approved by Astra (0B/0M/0m; plan SHA256 `4b9db30956a8e4416c163f966c11dfd7be17d6606c3c2e3eceea75bc10004e9a`, review SHA256 `809be38b379456a864e4b4138b9be71cca624cba415fad31137843bed869569f`): [Round4 review disposition](reviews/README.md#round4-source-amendment-disposition), [review history](reviews/README.md). Execution rearm remains strictly blocked pending separate declarative source-contract repin by Root. Sol authors the plan; Root owns publishing, dispatch and integration. No Claude/Fable calls.
 
 ## Evidence and boundaries
 
@@ -30,9 +30,22 @@ Root independently backed up exact source bytes/hashes and then atomically stash
 
 Installed checkout sources support two additional **same-file** corrections in `frontend/vite.config.base.ts`: replace the inert Nx path plugin with Vite native paths, and include project source in Analog's AOT compilation so untested coverage receives emitted JavaScript. Exact source citations, hashes, causal limits and preserved raw logs are in [Round3 evidence](reviews/round3/README.md#source-diagnosis). No external dependency patch or additional shipping file is proposed. Source support is not a passing test or proof that no later defect remains.
 
+### Round4 source amendment and probe correction
+
+On 2026-11-10, an actual Task 2 probe execution under R4 private infrastructure revealed a failure in `vite:import-analysis` when resolving the UI alias from `src/lib/testing/test-utils.ts`, even though `src/lib/provide-calendarius.ts` resolved both aliases and emitted valid JavaScript. Sol's source-backed diagnosis (`sol-cal-alias-failure-diagnosis.out`) established that Rolldown 1.2.16 / Oxc 11.24.3 automatic discovery relies on project ownership (`files`, `include`, `exclude`, referenced projects); `tsconfig.lib.json` explicitly excludes test helpers and `tsconfig.spec.json` previously omitted them. Analog 2.9.6 adds include globs to compiler root names, enabling TypeScript emission while native alias lookup failed in `vite:import-analysis`.
+
+Astra independently reviewed and approved the amendment (`cal-quality-r4-source-amendment-astra.out`) with **0 blockers / 0 majors / 0 minors**:
+- Reviewed plan SHA256: `4b9db30956a8e4416c163f966c11dfd7be17d6606c3c2e3eceea75bc10004e9a`
+- Reviewed review SHA256: `809be38b379456a864e4b4138b9be71cca624cba415fad31137843bed869569f`
+- Reviewed snapshot SHA256: `162d79529176bcb962069de45a00c8238ff8ab64a9745190c4bd1f03fe9fb029`
+
+The amendment adds `"src/lib/testing/**/*.ts"` immediately after `"src/**/*.spec.ts"` in `frontend/libs/extensions/calendarius/runtime/tsconfig.spec.json`. In the private probe `direct_transform_probe.mjs`, `server.ws: false` is added to prevent WebSocket listener collisions, and BOTH-alias assertions loop over BOTH real importers (`provide-calendarius.ts` and `test-utils.ts`).
+
+**Mandatory stop condition:** Approval authorizes only the exact source and probe patch. Execution rearm and executable guard expansion remain explicitly unauthorized. Current `driver.py:1001` accepts only four hard-coded modified paths/hashes; admitting the fifth config and documentation requires a separately reviewed declarative source-contract repin prepared by Root. All runtime gates, coverage floors (18/19/0/9), 25% aggregate, Go 100%, and cache restoration remain strictly pending.
+
 ## File scope and effective configuration
 
-These remain the **four expected implementation files**. This revision edits documentation only.
+These are the **five shipping implementation files**:
 
 | File | Required change |
 | --- | --- |
@@ -40,6 +53,7 @@ These remain the **four expected implementation files**. This revision edits doc
 | [runtime/project.json](../../../frontend/libs/extensions/calendarius/runtime/project.json) | Delete explicit `lint` and `test` blocks, including obsolete executors and `options.tsConfig`; inference supplies real targets and coverage output. Preserve build/configurations/tags. |
 | [ui/project.json](../../../frontend/libs/extensions/calendarius/ui/project.json) | Same deletion; preserve its distinct inferred coverage output. |
 | [frontend/vite.config.base.ts](../../../frontend/vite.config.base.ts) | Retain the approved `relative(__dirname, dirname)` / `join` cache and coverage anchoring and explicit `reportsDirectory` override. Remove obsolete coverage `all`, retaining `coverage.include`. **R3:** remove the `nxViteTsPaths` import and invocation; add `resolve.tsconfigPaths: true`. In the existing `angular({...})` add exactly `workspaceRoot: dirname` and `include: ['/src/**/*.ts']`, preserving `jit: false` and `tsconfig: './tsconfig.spec.json'`. |
+| [runtime/tsconfig.spec.json](../../../frontend/libs/extensions/calendarius/runtime/tsconfig.spec.json) | **R4:** Add `"src/lib/testing/**/*.ts",` immediately after `"src/**/*.spec.ts",` to assign test helpers to the referenced spec project, matching Oxc ownership rules while preserving the library exclusion and all other options. |
 
 Analog 2.9.6 joins its normalized `workspaceRoot` and each include pattern by string concatenation: the leading slash in `'/src/**/*.ts'` is intentional and resolves to each library's absolute source tree. It adds these files to compiler root names, not Vitest test selection or coverage exclusions. Keep `root: dirname`, dedupe, alias entries, dependency inlining, environment, setup, reporters, thresholds and pool unchanged. Keep Analog's normal AOT transform; do not enable a blanket Oxc fallback, fast compilation, JIT or another runner. The original three JSON conversions and all cache/input contracts below remain required.
 
@@ -50,7 +64,7 @@ Analog 2.9.6 joins its normalized `workspaceRoot` and each include pattern by st
 | `lint` | `default`, `^default`, resolved ESLint configs/ignore, external ESLint dependency, external tsconfig chain, custom `tools/eslint-rules/**/*`, output-file metadata | Do not transplant legacy arrays. Verify applicable old inputs remain covered; append only demonstrated missing inputs with `inputs: ["...", "{workspaceRoot}/<missing-path>"]`. |
 | `test`, `vite:test` | `default`, `^production`, dependency spec/storybook tsconfigs, compilerOptions chain, setup inputs, external Vitest dependency, `CI`, dependent JS outputs, cache and outputs | Add target-name defaults `inputs: ["...", "{workspaceRoot}/vite.config.base.ts"]` to **both** names. Shared base is outside project inputs and absent from inference-cache hashes. |
 
-Installed Nx `mergeArrayValue` supports literal `"..."`; without it arrays replace inferred inputs. Verify merged targets, not just authored JSON. For every config probe, validation and handoff use `NX_DAEMON=false NX_CACHE_PROJECT_GRAPH=false`: installed graph/plugin code bypasses persisted reads. A persistent plugin-invalidation repair would need sourced diagnosis and independent review first.
+Installed Nx `mergeArrayValue` supports literal `"..."`; without it arrays replace inferred inputs. Verify merged targets, not just authored JSON. For every config probe, validation and handoff use `NX_DAEMON=false NX_CACHE_PROJECT_GRAPH=true`. Installed Nx 24.0.5 needs persisted native ProjectGraph coordination metadata: the `run-many` parent creates the graph, while the Angular package executor child synchronously reads it before compilation. With `false`, the parent suppresses graph writes and the child can fail before invoking Angular. Graph metadata is separate from task-result caching: full test/build commands retain `--skip-nx-cache`, and the single cache seed/replay contract is unchanged. Fresh processes must use native graph construction; freeze `NX_FORCE_REUSE_CACHED_GRAPH`, `NX_WORKSPACE_DATA_DIRECTORY`, `NX_PROJECT_GRAPH_CACHE_DIRECTORY` and `NX_WORKSPACE_ROOT_PATH` at their unset defaults through the existing identity/child guards, so force reuse or alternate graph/root locations fail identity verification; recheck effective targets and all four task hashes through shared-base mutation and exact restoration under this same profile. Enabling native graph/plugin persistence does not prove cache correctness; those actual probes, proper AOT/maps, full suites/coverage and build gates remain required. Any further plugin-invalidation repair needs sourced diagnosis and independent review first.
 
 Before TypeScript implementation, follow applicable CodeGrapher guidance and trace config consumers. No product/backend behavior, package/lock changes, global settings, dependency upgrades, deployment or cleanup. Any necessary additional repair needs baseline reproduction under identical runtime/dependencies, causal sources, an exact plan scope update and independent review **before** editing it. Prohibited changes block the lane.
 
@@ -78,7 +92,7 @@ export PNPM_HOME="$task_state/pnpm"
 export XDG_CACHE_HOME="$task_state/cache"
 export TMPDIR="$task_state/tmp"
 export npm_config_store_dir=/home/ai/.local/share/pnpm/store
-export NX_DAEMON=false NX_CACHE_PROJECT_GRAPH=false
+export NX_DAEMON=false NX_CACHE_PROJECT_GRAPH=true
 ```
 
 Keep HOME, `XDG_DATA_HOME`, `XDG_STATE_HOME` and global config unchanged. The store override is process-scoped and inherited by WB, separate from task-owned runtime/cache. `pnpm --dir <dir> store path` must resolve frontend to **`/home/ai/.local/share/pnpm/store/v11`** with declared pnpm **12.18.0**, landings to **`/home/ai/.local/share/pnpm/store/v10`** with pnpm **10.31.0**. Compare populated `.modules.yaml` before installs, including integration. Unexpected identity stops work; never reinstall a populated tree against a new store.
@@ -146,7 +160,7 @@ env PATH="$absolute_guard_bin:$absolute_node_bin:$PATH" \
   XDG_CACHE_HOME="$absolute_task_state/cache" TMPDIR="$absolute_task_state/tmp" \
   npm_config_store_dir=/home/ai/.local/share/pnpm/store \
   NODE_OPTIONS="$recorded_node_options" \
-  NX_DAEMON=false NX_CACHE_PROJECT_GRAPH=false \
+  NX_DAEMON=false NX_CACHE_PROJECT_GRAPH=true \
   wb integration merge sneat-co/calendarius integration/cm-peer-groups \
   --worktree /home/ai/projects/.worktrees/cm-peer-groups/github.com/sneat-co/calendarius
 ```
@@ -167,7 +181,7 @@ R3 (2026-11-10) read both review rounds, the approved plan, preserved failure/ag
 
 ## Open Questions
 
-No unbounded implementation choice is delegated: the exact supported correction is above. Its runtime/coverage sufficiency remains unproved; any residual failure stops for sourced scope review. Fresh capacity/remaining-peak and corrected-runner proofs are mandatory. R3 plan approval, corrected implementation and its affected verification, independent code review, final WB aggregate and combined documentation lint remain pending.
+No unbounded implementation choice is delegated: the exact supported correction is above. Its runtime/coverage sufficiency remains unproved; any residual failure stops for sourced scope review. Fresh capacity/remaining-peak and corrected-runner proofs are mandatory. R4 source amendment is approved by Astra (0B/0M/0m); execution rearm and guard repin, corrected implementation and its affected verification, independent code review, final WB aggregate and combined documentation lint remain pending.
 
 ---
 *This document follows the https://specscore.md/plan-specification*

@@ -9,6 +9,7 @@ Review evidence for the [prerequisite plan](../README.md). Round2 approved the o
 | [Round1](round1/README.md) | `6b59ddcd074902dd8542bc30a2266fad757e26c8` | Astra: REVISE, 1 blocker / 2 majors / 1 minor. Gemini: FAIL, 3 blockers / 3 majors / 2 minors. | Plan revised; superseded by Round2. |
 | [Round2](round2/README.md) | `8c1dc83086b321e782cec9149a71dc1b01aa19a1` | Astra: APPROVE, 0 blockers / 0 majors / 0 minors. Gemini: APPROVE, 0 blockers / 0 majors / 0 minors. | Original plan approved. First implementation failed; four configs independently backed up and shelved. Original reports remain unchanged. |
 | [Round3](round3/README.md) | Authoring baseline `8c1dc83086b321e782cec9149a71dc1b01aa19a1`; revised publication head pending Root | Not reviewed; no approval claimed. | Docs-only failed-gate diagnosis, precise same-file correction and strengthened private verification requirements. New exact-head dual plan approval required. |
+| [Round4](#round4-source-amendment-disposition) | Baseline HEAD `bb07e118005f732a484127305ff8e778dc49d804` | Astra: APPROVE, 0 blockers / 0 majors / 0 minors (amendment plan `4b9db30956a8e4416c163f966c11dfd7be17d6606c3c2e3eceea75bc10004e9a`, review `809be38b379456a864e4b4138b9be71cca624cba415fad31137843bed869569f`). | Source and probe amendment approved; execution rearm and executable guard expansion explicitly blocked pending separate declarative contract repin. |
 
 ## Round1 dispositions
 
@@ -47,6 +48,32 @@ Only named source targets/providers and private reports were inspected; no fleet
 At Round2 authoring, archived bytes, document links/anchors and whitespace were checked without relaxing Root's strict checker. SpecScore failed **before lint** for missing `specscore.yaml`. Runtime acquisition, installs and execution were then pending. Subsequent receipts establish completed prerequisite installs/lint/probes and an actual failed full test gate; [Round3 evidence](round3/README.md) supersedes those pending-execution statements. R2 raw reports remain verbatim historical records.
 
 Original dual plan approval completed at `8c1dc83086b321e782cec9149a71dc1b01aa19a1` with 0B/0M/0m. Full test gate failure is not completion. Root's stash `af00727a545b56bcd91b88cb16b8d0e1e1746d29` and independent private backup preserve the four attempted configs; current configs equal baseline. R3 approval, corrected private runner/guards, implementation, meaningful affected verification, independent code review and all combined integration gates remain outstanding. Root/self summaries cannot accept code.
+
+## Round4 source amendment disposition
+
+On 2026-11-10, an actual Task 2 probe execution under R4 private infrastructure revealed a failure in `vite:import-analysis` when resolving the UI alias from `src/lib/testing/test-utils.ts`, even though `src/lib/provide-calendarius.ts` resolved both aliases and emitted valid JavaScript. Sol's source-backed diagnosis (`sol-cal-alias-failure-diagnosis.out`) established:
+
+- Automatic tsconfig discovery in installed Rolldown 1.2.16 / Oxc 11.24.3 evaluates project ownership using `files`, `include`, `exclude`, and referenced projects; it does not infer membership by tracing spec imports.
+- `tsconfig.lib.json` explicitly excludes `src/lib/testing/**/*`.
+- `tsconfig.spec.json` included specs, tests, declarations, and setup, but omitted ordinary testing helpers (`src/lib/testing/**/*`).
+- Analog 2.9.6 appends its include pattern directly to compiler roots, allowing `test-utils.ts` to emit code while native alias discovery found no owning project for the importer.
+- The justified shipping source amendment adds `"src/lib/testing/**/*.ts"` immediately after `"src/**/*.spec.ts"` in `frontend/libs/extensions/calendarius/runtime/tsconfig.spec.json`, assigning test helpers to the referenced spec project while preserving the library exclusion and all other options.
+- The private direct transform probe in `node_modules/.cache/validation-prerequisites/attempts/r3-20261110-133000/direct_transform_probe.mjs` was amended to add transport option `ws: false` to Vite server options (avoiding WebSocket listener collisions) and to loop both alias resolution checks across both real importers (`provide-calendarius.ts` and `test-utils.ts`), preserving existing receipt keys consumed by Task 2.
+
+Astra independently reviewed and approved the amendment (`cal-quality-r4-source-amendment-astra.out`) with **0 blockers / 0 majors / 0 minors**:
+- Reviewed plan SHA256: `4b9db30956a8e4416c163f966c11dfd7be17d6606c3c2e3eceea75bc10004e9a`
+- Reviewed review SHA256: `809be38b379456a864e4b4138b9be71cca624cba415fad31137843bed869569f`
+- Reviewed snapshot SHA256: `162d79529176bcb962069de45a00c8238ff8ab64a9745190c4bd1f03fe9fb029`
+
+**Mandatory stop condition:** Approval authorizes only the exact source and probe patch. Execution rearm and executable guard expansion remain explicitly unauthorized. Current `driver.py:1001` accepts only four hard-coded modified paths/hashes; admitting the fifth config and documentation requires a separately reviewed declarative source-contract repin prepared by Root. All runtime gates, coverage floors (18/19/0/9), 25% aggregate, Go 100%, and cache restoration remain strictly pending.
+
+## R10 native ProjectGraph coordination amendment
+
+Actual R9 Task2 proved the existing CalendarTab alias and the Week/Weekday interfaces through the proper UI Analog AOT context, parsed empty JavaScript and exact original-source maps. The full 69-file / 261-test uncached gate and coverage reconciliation passed. The subsequent production build failed before Angular compilation: the UI executor reported `[readCachedProjectGraph] ERROR: No cached ProjectGraph is available`; runtime build did not run. These results do not establish a full build or completed validation.
+
+The installed Nx 24.0.5 provider is `/home/ai/projects/.worktrees/cm-calendarius-quality/github.com/sneat-co/calendarius/frontend/node_modules/nx`. Its `dist/src/command-line/run-many/run-many.js:runMany` creates the graph in the parent. `dist/src/project-graph/project-graph.js:buildProjectGraphAndSourceMapsWithoutDaemon` suppresses both file-map reuse and `writeCache` when `NX_CACHE_PROJECT_GRAPH=false`. The native executor child (`dist/bin/run-executor.js`) calls `dist/src/command-line/run/run.js:run`, which synchronously calls `readCachedProjectGraph` before executor initialization. `dist/src/project-graph/nx-deps-cache.js` reads the persisted graph without bypassing that read for the false flag. `dist/src/utils/cache-directory.js` normally places this coordination metadata in the frontend workspace's `.nx/workspace-data`, separately from task-result cache outputs.
+
+The bounded amendment uses the same reusable profile everywhere: `NX_DAEMON=false NX_CACHE_PROJECT_GRAPH=true`. Full test/build task results remain uncached via `--skip-nx-cache`; the one two-project seed/replay, both importers, six original runtime transforms, three exact zero-statement proofs, all coverage/source requirements and byte-based capacity checks remain unchanged. No source/runtime config, dependencies, selections, floor or guard algorithm changes are authorized. The private driver defaults and frozen-parent environment descriptor must explicitly agree on the new graph flag, and only these three documentation hashes are mechanically repinned inside the existing eight-path source contract. Native graph/plugin persistence is now permitted, so correctness remains contingent on fresh actual effective-target checks and four-task hash mutation/restoration, proper AOT/maps and every remaining gate under the reviewed profile. Bind the existing native selectors `NX_FORCE_REUSE_CACHED_GRAPH`, `NX_WORKSPACE_DATA_DIRECTORY`, deprecated `NX_PROJECT_GRAPH_CACHE_DIRECTORY` and `NX_WORKSPACE_ROOT_PATH` as unset in the same identity/child-environment contract; no force reuse or alternate graph/root location is permitted. Preserve the failed namespace and require independent review and explicit Root acceptance before renewed execution.
 
 ## Open Questions
 

@@ -1,7 +1,6 @@
 import { ViteUserConfig } from 'vitest/config';
 import angular from '@analogjs/vite-plugin-angular';
-import { nxViteTsPaths } from '@nx/vite/plugins/nx-tsconfig-paths.plugin';
-import { join } from 'path';
+import { join, relative } from 'path';
 
 export interface BaseViteConfigOptions {
   dirname: string;
@@ -14,29 +13,15 @@ export function createBaseViteConfig(
 ): ViteUserConfig {
   const { dirname, name, reportsDirectory } = options;
 
-  // Better way to calculate relative path to root based on distance from root
-  const rootPath = process.cwd();
-  const relativeToRoot = join(
-    dirname,
-    Array(dirname.replace(rootPath, '').split('/').filter(Boolean).length)
-      .fill('..')
-      .join('/'),
-    'node_modules/.vite',
-    dirname.replace(rootPath, ''),
-  );
-  const coverageDir = join(
-    dirname,
-    Array(dirname.replace(rootPath, '').split('/').filter(Boolean).length)
-      .fill('..')
-      .join('/'),
-    'coverage',
-    dirname.replace(rootPath, ''),
-  );
+  const relFromConfig = relative(__dirname, dirname);
+  const relativeToRoot = join(__dirname, 'node_modules/.vite', relFromConfig);
+  const coverageDir = join(__dirname, 'coverage', relFromConfig);
 
   return {
     root: dirname,
     cacheDir: relativeToRoot,
     resolve: {
+      tsconfigPaths: true,
       dedupe: [
         '@angular/core',
         '@angular/common',
@@ -64,8 +49,9 @@ export function createBaseViteConfig(
         // ("Cannot set property ɵfac which has only a getter").
         jit: false,
         tsconfig: './tsconfig.spec.json',
+        workspaceRoot: dirname,
+        include: ['/src/**/*.ts'],
       }),
-      nxViteTsPaths(),
     ],
     test: {
       name,
@@ -85,7 +71,6 @@ export function createBaseViteConfig(
         reportsDirectory: reportsDirectory || coverageDir,
         provider: 'v8' as const,
         reporter: ['text', 'json', 'json-summary', 'html', 'lcov'],
-        all: true,
         include: ['src/**/*.ts'],
         exclude: [
           'src/**/*.spec.ts',

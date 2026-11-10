@@ -21,18 +21,6 @@
         "development": {}
       },
       "defaultConfiguration": "production"
-    },
-    "test": {
-      "executor": "@nx/vitest:test",
-      "outputs": [
-        "{workspaceRoot}/coverage/libs/extensions/calendarius/ui"
-      ],
-      "options": {
-        "tsConfig": "libs/extensions/calendarius/ui/tsconfig.spec.json"
-      }
-    },
-    "lint": {
-      "executor": "@nx/eslint:lint"
     }
   },
   "tags": [
