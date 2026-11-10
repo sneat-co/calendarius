@@ -50,6 +50,10 @@ Round-6 IDs `A6-*` / `F6-*` refer to the independent reviews of commitius
 `039b6da` / calendarius `6f876d4`; source verification and dispositions are in
 the [round-6 record](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r6-dispositions.md).
 
+Round-7 IDs `A7-*` / `F7-*` refer to the independent reviews of commitius
+`db88f27` / calendarius `7e74ba1`; source verification and dispositions are in
+the [round-7 record](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r7-dispositions.md).
+
 All code citations below refer to `origin/main` in the read-only
 `/home/ai/projects/sneat-co/` clones, not this branch. Unqualified backend paths
 belong to calendarius; shortened filenames keep their preceding path. `A2-*`
@@ -304,7 +308,9 @@ write (Firestore rejects reads after writes):
    executing again (Decision: replay-and-lifetime-storage).
 2. Read the hub, copy index, declaring-module authority/fences and exception
    checkpoint; require `hub.linkRevision == expectedRevision`, otherwise
-   `stale_revision`. Suspension without a replacement gate refuses changes.
+   `stale_revision`. Suspension without a replacement gate refuses schedule
+   changes and new links/scope expansion. Authorized terminal cancellation or
+   sealed-single close uses Decision: suspended-terminal-exit instead (A7-B1).
 3. Read the actor's copy and every gating copy, their Space/module records and
    all conflict candidates. At most 9 copies means read **all** copies.
 4. Preload every applicable exception, clear/tombstone, source day record and
@@ -360,12 +366,12 @@ with 9 lagging copies and 50 pending exception dates:
 | Record | Maximum reads/writes to plan before mutation |
 |---|---|
 | Hub and copies | 10 reads and 10 writes |
-| Calendarius module documents, including gating serialization | Up to 10 reads and 10 writes |
+| Calendarius calendar storage, including gating serialization | Actual bounded entry pages/manifests and storage-generation fences for every touched Space; account for all reads/writes under P-LH7, not one assumed module write per happening (A7-M2) |
 | Target day catch-up | Up to **450** reads and writes (9 × 50), plus one hub day for the new change |
 | Exception source state | Up to 50 source day/checkpoint records plus bounded manifest pages; read each once |
 | Receipt, copy index, bounded checkpoint/manifest update and durable intent | Receipt/index/manifest reads and their actual writes, including lifecycle/completion records when applicable; included in preflight, never hidden in the ten-happening count |
 | Authorizer | Every declaring-module role, consent, membership and operation-fence read; the injected policy must declare a bounded read/write footprint |
-| Conflict candidates per gating Space | Up to 200 single/booked rows plus the recurring module; 146 day records is the baseline for 12 weeks plus 31 days on both sides, before timezone boundary dates and overlap-duration padding. The actual widened query and the whole-transaction read cap govern, not the baseline. |
+| Conflict candidates per gating Space | Up to 200 single/booked rows plus bounded recurring-storage pages under P-LH7; 146 day records is the baseline for 12 weeks plus 31 days on both sides, before timezone boundary dates and overlap-duration padding. Include every page/manifest read. The actual widened query and the whole-transaction read cap govern, not the baseline. |
 
 - The day count is over 450 before auxiliary writes, rather than the previous
   claim of 30. Coalesce multiple changes to one document. Enforce an explicit
@@ -389,6 +395,49 @@ with 9 lagging copies and 50 pending exception dates:
   transactions and retry the original command. Never silently queue small-hub
   copies or partly commit its change to get under budget. If one inline copy
   fails, all inline happenings and the hub remain unchanged.
+
+#### Ambient calendar growth and closure (A7-M2)
+
+Ordinary creation currently adds recurring briefs to the shared module map
+(`backend/facade4calendarius/happening_create.go:169-177`), whose validator checks
+entries without a serialized-byte cap
+(`backend/dbo4calendarius/calendarius_space_dbo.go:69-83`). Resync of a linked
+copy cannot shrink unrelated entries in that map. Therefore resync alone is
+not a recovery prescription for an oversized module/day aggregate.
+
+Under Decision: ambient-storage-recovery, P-LH7 is a launch dependency for all
+calendar writers/readers, including ordinary creation, apply, end, reminders and
+conflicts. Store recurring briefs and per-day entries in bounded independently
+addressed records/pages with bounded, paged manifests and direct entry lookup,
+not one growing map. Enforce
+the 256 KiB serialized-document safety margin on all new/rewritten aggregates;
+split before growth exceeds it. A terminal operation updates only the relevant
+pages and bounded metadata, never unrelated calendar entries. Full plan limits
+still apply, including at most ten inline happenings.
+
+For an existing oversized aggregate encountered after link admission, return
+`calendar_storage_recovery_required` with durable recovery status, not an
+instruction to delete unrelated personal data. Independent scheduled repair
+performs resumable **storage-only** repacking under a calendar storage-generation
+fence. Read the legacy source (which may exceed the proposed margin), copy all
+entries into bounded staging pages in bounded transactions, verify complete
+coverage against the same source generation, and atomically publish the manifest
+and retire the oversized map. The publication shrinks the legacy document; it
+must satisfy deployed platform request/index limits, even though its preimage
+exceeds 256 KiB. Readers see exactly one complete generation throughout. Ordinary
+writers serialize with that fence or wait; they cannot append to a legacy map
+during repacking. A crash resumes pages/publication, never loses unrelated data.
+No schedule, link window, attendance, membership or end proof changes in repacking.
+
+After publication, retry the original Leave/Archive/compensation/close under its
+retained operation and current generation/revision checks. For small hubs its
+hub/copies still end in one transaction; page preparation is never a partly
+committed end or per-copy queue workaround. Other genuine plan overflows retain
+their existing refusal rules. P-LH7 must demonstrate ordinary post-admission
+growth beyond 300 KiB of logical entries without an oversized physical document,
+and recovery from a valid legacy 300 KiB module encountered after admission;
+storage repair
+is not contingent on a customer retry or deleting unrelated calendar content.
 
 ### One apply function
 
@@ -661,8 +710,10 @@ membership removal through an end-mode string (F5-m3, A5-M1).
   shared/exception catch-up, fixed `endAt`, new lifecycle version, copy's final
   status and end proof, index retirement, command result and observer intent
   commit in **one transaction**. It need not increment `linkRevision`. If its
-  full plan cannot fit, refuse unchanged with catch-up required; resync first,
-  then retry. There is no persisted per-link `ending` state for a single unlink:
+  full plan cannot fit, refuse unchanged with catch-up required; resync first
+  for projection lag, or use storage-only P-LH7 recovery for oversized ambient
+  aggregates, then retry (A7-M2). There is no persisted per-link `ending` state
+  for a single unlink:
   it retires atomically. Only a bulk header can derive effective `ending` for
   a still-live entry. There is no pending lease to drain (A3-M5, F3-M13, F6-m1).
 - `EndAllLinks(actor, hubRef, requestID, expectedRevision, origin)` resolves its receipt
@@ -673,8 +724,25 @@ membership removal through an end-mode string (F5-m3, A5-M1).
   and durable proof. With at most 9 live copies **all** end atomically with the
   hub. With 10 or more, actor/gating copies end inline and one committed intent
   queues the remaining per-link ending plans. Full preflight/refusal rules
-  apply; no small-hub queue fallback. Cancellation is a shared-field change;
+  apply, with the explicit suspension/absence exception below; no small-hub
+  queue fallback. Cancellation is a shared-field change;
   pure link/unlink remains revision-neutral (A4-M4).
+- Under Decision: suspended-terminal-exit, authorized `EndAllLinks` cancellation
+  and the sealed `CompleteSingleHub` close are admitted on suspended hubs without
+  a replacement gate (A7-B1). Terminal preflight retains receipt-first replay,
+  module/operation authority, revision/generation/header checks and resource
+  limits; it skips availability/conflict and replacement-gate requirements
+  because it admits no prospective time or audience. For each selected missing
+  endpoint, verify authoritative absence for its exact snapshotted generation
+  and commit its absence/end proof, retirement and reason-aware observer intent
+  in place of a copy write. Existing selected endpoints still end atomically
+  with the hub under the ten-happening rule. Never count a missing copy as a
+  successful write or require a new consent to close it. If an unselected endpoint
+  disappears during large-hub queued closure, the same terminal command's fixed
+  `endAt` and generation authorize absence retirement then; completion still
+  waits for its proof and acknowledgment. Recreated endpoints/new generations
+  never satisfy the old absence proof. Keep suspension plus the terminal barrier;
+  closure does not clear suspension to reopen scheduling or replacement links.
 - The barrier/bulk command establishes the ending version for every snapshotted
   generation even before its per-link task runs. Applies consult it and cannot
   apply a later active state; new link/scope/schedule admissions refuse after
@@ -748,7 +816,10 @@ atomically, or the hub and actor/gating copies for a larger hub with queued
 remaining ends. The history single was already created in the group capture
 transaction; it adds no eleventh happening to this close transaction. No small
 hub uses a per-copy queue fallback. The founder's inline rule and
-full preflight apply. Every `complete-single` end freezes its accepted scheduled
+full preflight apply, with Decision: suspended-terminal-exit's generation-bound
+absence retirement for missing endpoints and no replacement-gate requirement
+(A7-B1). Explicit held capture still requires verified completion; suspension
+never proves attendance. Every `complete-single` end freezes its accepted scheduled
 projection/history, writes its proof and retires its link atomically, with a
 reason-aware observer event. No actual timing, attendance, held single or group
 suppression reaches personal Spaces. A prior ended generation stays untouched;
@@ -1012,7 +1083,8 @@ Ruling 10 (A-M5, F-M11), A2-M7; proposed Decision: missing-gating-retirement.
   imply Leave; the declaring module chooses their distinct effects. Unexpected
   endpoint loss is an explicit reason, checked against current generation/absence,
   not inferred from any end proof (A5-M1, Decision: lifecycle-completion).
-- A missing gating copy/Space refuses stage 1 with `gating_endpoint_missing`.
+- A missing gating copy/Space refuses schedule-change stage 1 with
+  `gating_endpoint_missing`; terminal closure uses the exception above (A7-B1).
   After abort, an idempotent authorized transaction verifies the missing
   generation, suspends the hub and persists endpoint-missing notification intent.
   Apply discovering the same absence also records this state; it cannot simply
@@ -1021,7 +1093,12 @@ Ruling 10 (A-M5, F-M11), A2-M7; proposed Decision: missing-gating-retirement.
   requestID, origin)` verifies declaring-module authority and authoritative absence,
   records fixed `endAt` and retirement completion in place of the impossible
   copy end fence, finalizes that generation and persists `OnLinkEnded`. It
-  leaves a hub suspension requiring a replacement gate. Retries return the same
+  leaves a hub suspension requiring a replacement gate for **continued scheduling**.
+  `origin` may instead bind an authorized Archive/cancellation or sealed single
+  completion, with its fixed `endAt`; retirement satisfies that terminal command's
+  proof/observer obligations without replacement. This covers absence already
+  present at terminal admission and absence discovered during queued closure
+  (A7-B1). Retries return the same
   receipt and cannot retire a replacement generation.
 - A new, consented replacement generation may link after retirement, including
   into a recreated personal Space. Suspension clears only when its gating link
@@ -1041,13 +1118,14 @@ Ruling 10 (A-M5, F-M11), A2-M7; proposed Decision: missing-gating-retirement.
 | Failure | Result |
 |---|---|
 | Authorizer, conflict, resource preflight or inline write refuses | Abort the whole change; no committed intent or partial new shared state. |
-| Gating endpoint missing | Refuse, then durably suspend/notify through the authorized missing-endpoint transition. |
+| Gating endpoint missing | Refuse schedule/link admission, then durably suspend/notify. Authorized terminal cancellation/closure instead uses exact-generation absence retirement without replacement (A7-B1). |
 | Transaction retries or aborts | No external enqueue; only a committed intent can dispatch. |
 | Queue task has no committed intent yet | Retry; a count or elapsed time never proves abortion. |
 | Caller repeats a retained command | Receipt returns the original result; pending completion resumes. Expired commands refuse rather than execute anew. |
 | Old task or active snapshot arrives after ending | Current index/generation/scope reads in the copy transaction prevent new writes. |
 | Fan-out/apply/cleanup/observer stops, even without executing application code | Persisted pending intent remains discoverable; independent scheduled pending-work repair and failure alarms resume its cursor/progress. |
-| Copy/Space missing | Authorized absence retirement proves end; gating hubs remain suspended until replacement. |
+| Copy/Space missing | Authorized absence retirement proves end; scheduling stays suspended until replacement, while terminal closure completes without replacement (A7-B1). |
+| Ambient module/day aggregate exceeds the safety margin | Persist storage-recovery status; independent storage-only repacking preserves unrelated content, then retry closure with its original proof/atomicity rules (A7-M2). |
 | Task retries/retention exhausted | Durable work is still pending; independent scheduled repair discovers pending work, without a last handler invocation. |
 
 ### Changes outside Calendarius
@@ -1060,6 +1138,7 @@ Ruling 10 (A-M5, F-M11), A2-M7; proposed Decision: missing-gating-retirement.
 | P-LH4 | strongo/delaying, local host composition | Local committed-intent dispatch, scheduled pending-work repair, retry and acknowledgment behavior exercises the production recovery contract. |
 | P-LH5 | sneat-ext-contracts (published Calendarius frontend/backend contract), sneat-libs (calendar consumers) | Add link-window/lifecycle/scope/effective-dated-scope-history/epoch/history-source, single-completion/group-source suppression and explicit substitution-projection fields to published DTOs and recurring briefs; update calendar expansion, single/history queries, reminders and conflict consumers before activation. The existing brief constructor only projects base/relationships/tags (`calendarius backend/dbo4calendarius/calendarius_space_dbo.go:55-63`). No local contract package. |
 | P-LH6 | sneat-firebase | Indexes for bounded exception checkpoint pages, collection-group pending/overdue delivery lookup, recurring/single history-source identity and suppression lookup, source tombstones, scope state and interval candidate queries; index exemptions and measured size accounting must satisfy the preflight contract. |
+| P-LH7 | calendarius, sneat-ext-contracts, sneat-libs, sneat-firebase | Bounded recurring-brief/day-entry storage with bounded paged manifests and direct entry lookup; all ordinary/linked writers enforce serialized size and storage-generation fencing, all readers/reminders/conflicts consume one complete published generation. Server-only repair staging/progress, appropriate read rules for published projections, independent pending-repack discovery/repair and all required indexes. Resumably repack oversized legacy aggregates without deleting unrelated data, publish a smaller manifest atomically, then resume terminal operations. Validate platform request/index bytes for the shrinking legacy-publication transaction and post-admission growth recovery before links launch (A7-M2). |
 
 Consuming products list these in their own platform-change lists.
 
@@ -1404,6 +1483,32 @@ When authorized retirement is retried and a recreated Space is linked,
 Then only the missing generation retires, its notification completes, and the
 hub remains suspended until the replacement gate and product binding commit.
 
+### AC: suspended-terminal-exit
+Given a suspended small hub with a missing gating endpoint before cancellation,
+and a large hub whose non-inline endpoint disappears after close admission,
+When the authorized terminal commands run and retry after a crash,
+Then exact-generation absence/end proofs replace only impossible copy writes;
+the small hub and all surviving copies end atomically, large queued ends finish,
+every observer acknowledges and closure completes without a replacement mentor.
+Schedule changes/new links remain blocked; a recreated endpoint/new generation
+cannot be retired by the old command. A sealed-single close follows the same
+absence rule without canceling accepted past timing or copying attendance (A7-B1).
+
+### AC: ambient-growth-terminal-recovery
+Given a successfully admitted link and later ordinary growth beyond 300 KiB
+of unrelated recurring entries,
+When all ordinary writers run under P-LH7,
+Then they split storage before any physical aggregate exceeds 256 KiB and
+Leave/Archive/compensation can update the relevant bounded pages.
+Given instead a valid legacy 300 KiB aggregate encountered after admission,
+When an end requests storage recovery,
+Then independent repair preserves all
+entries in bounded pages, survives a crash before manifest publication and
+serializes a concurrent ordinary write. Readers never see partial/double entries.
+The original end then retries and completes under its normal proof/acknowledgment
+and ten-happening atomicity rules; no unrelated entry is deleted and no small-hub
+copy end is queued as a budget workaround (A7-M2).
+
 ### AC: history-single-and-brief-agree
 Given a held occurrence materialized as a single with attendance and a future
 recurring-start edit,
@@ -1678,7 +1783,9 @@ only the founder rows and quoted inline limit are approved.
   and can exceed platform limits. Lifetime snapshots are paged; a rebuild may
   need bounded preparation before an atomic link activation or small-hub edit.
 - Recommended default: (a); preserve the founder's ten-happening atomicity,
-  never queue small-hub writes as an overflow workaround.
+  never queue small-hub writes as an overflow workaround. Ambient aggregate
+  growth uses Decision: ambient-storage-recovery and P-LH7 rather than ordinary
+  projection resync (A7-M2).
 - Requires product-owner approval.
 
 ### Decision: temporal-history-delivery
@@ -1744,14 +1851,48 @@ only the founder rows and quoted inline limit are approved.
   for expansion/promotion and owned-scope-only compensation (A3-M2, F3-M14).
 - Requires product-owner approval.
 
+### Decision: suspended-terminal-exit
+- Options: (a) allow authorized terminal cancellation or sealed-single close on
+  suspended hubs using exact-generation absence proofs; (b) require a replacement
+  mentor gate even to close the hub.
+- Consequences: (a) needs reason/operation-bound absence retirement at
+  terminal admission and during queued closure, plus all normal end proofs and
+  observer acknowledgments. It preserves suspension/admission barriers, guards
+  replacement generations and never infers held attendance. Schedule changes,
+  new links and scope expansion remain blocked. (b) can strand Archive and
+  nontransferable goal-pair offboarding indefinitely when no replacement exists.
+- Recommended default: (a), terminal-only preflight exception to suspension and
+  availability/conflict checks, preserving authority, revisions, resource limits
+  and the founder's small-hub atomicity rule (A7-B1).
+- Requires product-owner approval.
+
+### Decision: ambient-storage-recovery
+- Options: (a) bounded calendar aggregate pages/entry records for every writer,
+  with independent resumable storage-only repacking of oversized legacy maps;
+  (b) retain one growing module/day map and require ordinary resync before end;
+  (c) raise only the terminal document budget.
+- Consequences: (a) needs P-LH7 published reader/storage contracts, indexing,
+  writer fencing and complete-generation publication. Repair may delay closure
+  but preserves every unrelated entry and changes no schedule or link lifecycle.
+  Legacy preimages may exceed the safety margin; staging pages and the smaller
+  published result must fit, as must actual platform request/index costs.
+  (b) cannot shrink unrelated content; (c) postpones failure to the platform ceiling.
+- Recommended default: (a), 256 KiB maximum new/rewritten aggregate, storage-only
+  preparation before retrying the original atomic end; no unrelated-data deletion
+  or small-hub queue fallback. Gate launch on all-writer/reader enforcement and
+  verified post-admission 300 KiB recovery (A7-M2).
+- Requires product-owner approval.
+
 ### Decision: missing-gating-retirement
 - Options: (a) authorized, generation-fenced absence retirement plus retained
-  suspension until a replacement gate and product binding commit; (b) keep the
+  scheduling suspension until a replacement gate and product binding commit,
+  with terminal closure under Decision: suspended-terminal-exit; (b) keep the
   missing link forever; (c) silently downgrade it to non-gating.
 - Consequences: (a) provides resumable recovery into a recreated Space and
   durable observer completion; (b) blocks replacement; (c) bypasses conflicts.
 - Recommended default: (a), with fresh replacement consent and no stale-generation
-  cleanup of the replacement.
+  cleanup of the replacement. Terminal closure requires no replacement and keeps
+  its admission barrier (A7-B1).
 - Requires product-owner approval.
 
 ### Decision: gating copies in stage 1
