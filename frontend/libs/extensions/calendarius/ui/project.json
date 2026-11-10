@@ -23,12 +23,12 @@
       "defaultConfiguration": "production"
     },
     "test": {
-      "executor": "@nx/vitest:test",
+      "executor": "nx:run-commands",
       "outputs": [
         "{workspaceRoot}/coverage/libs/extensions/calendarius/ui"
       ],
       "options": {
-        "tsConfig": "libs/extensions/calendarius/ui/tsconfig.spec.json"
+        "command": "pnpm exec vitest run --config libs/extensions/calendarius/ui/vite.config.mts"
       }
     },
     "lint": {

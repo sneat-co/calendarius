@@ -59,7 +59,7 @@
         "^production"
       ]
     },
-    "@nx/vitest:test": {
+    "test": {
       "cache": true,
       "inputs": [
         "default",
