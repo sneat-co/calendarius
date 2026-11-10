@@ -40,6 +40,9 @@ other happenings queued".
 Round-1 review records (finding IDs `A-*` and `F-*` cited below) are in
 commitius
 [`spec/assets/committedme-group-spaces/reviews/`](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/README.md).
+Round-4 IDs `A4-*` / `F4-*` refer to the independent reviews of commitius
+`974e26e` / calendarius `3602315`; their source verification/dispositions are
+[archived with those reviews](https://github.com/sneat-co/commitius/blob/cm-group-spaces/spec/assets/committedme-group-spaces/reviews/r4-dispositions.md).
 
 All code citations below refer to `origin/main` in the read-only
 `/home/ai/projects/sneat-co/` clones, not this branch. Unqualified backend paths
@@ -128,22 +131,33 @@ check-ins, Core-side leave forwarding, substitution hubs and slot-split history.
 | Record | Path | Fields this feature adds |
 |---|---|---|
 | Hub | the existing happening record in the hub Space | `linkRevision`; `linkModule` (ownership, independent of link count); bounded exception manifest/checkpoint pointer; suspension/replacement gate state. Durable command receipts are separate server-only records, not a 20-entry map. |
-| Copy index | `/spaces/{hubSpaceID}/ext/calendarius/happeningLinks/{hubHappeningID}`, built with `dbo4spaceus.NewSpaceModuleItemKey` (`sneat-core-modules spaceus/dbo4spaceus/space_module_item.go:12`), the factory the day records use (`backend/dbo4calendarius/calendar_day.go:64-66`) | At most 500 live entries: `{spaceID, happeningID, gating, occurrenceScope?, gatingScope?, excludedOccurrences?, scopeRevision, state, joinedAt, endAt?, endMode?, lifecycleVersion, commandID}`. States are `active` or `ending`. No ever-growing generations map. |
+| Copy-index header | `/spaces/{hubSpaceID}/ext/calendarius/happeningLinks/{hubHappeningID}`, built with `dbo4spaceus.NewSpaceModuleItemKey` (`sneat-core-modules spaceus/dbo4spaceus/space_module_item.go:12`), the factory the day records use (`backend/dbo4calendarius/calendar_day.go:64-66`) | Small fixed-shape admission version and bulk-ending barrier, no per-target map. |
+| Per-link index record | `/spaces/{hubSpaceID}/ext/calendarius/happeningLinks/{hubHappeningID}/links/{linkID}` | One live `active` or `ending` generation: `{spaceID, happeningID, gating, occurrenceScope?, gatingScope?, excludedOccurrences?, scopeRevision, joinedAt, endAt?, endMode?, lifecycleVersion, commandID}`. Retirement deletes only this record after end proof; generation/replay truth stays separate (F4-M3). |
 | Copy | the existing happening record in the target Space | `linkedFrom {spaceID, happeningID, linkID, module, appliedRevision, appliedLifecycleVersion, appliedScopeRevision, joinedAt, endedAt?, occurrenceScope?, excludedOccurrences?}`. Index/delivery scope must match; a restricted link projects only its accepted occurrence set. Held singles are not copies. |
 | Command receipt | `/spaces/{hubSpaceID}/ext/calendarius/linkCommands/{commandID}` | Actor-scoped request identity, payload fingerprint, original human actor or system-operation reference, operation kind, expected/shared revision, lifecycle version, generation, result, completion/expiry state. This is the authoritative audit record for every linked change (A2-m2). |
 | Target generation | `/spaces/{hubSpaceID}/ext/calendarius/linkTargets/{targetKey}` | One per hub/target, last generation and live link ID; `targetKey` hashes the hub and target, so counters do not accumulate inside one document. |
 | Delivery/completion | `/spaces/{hubSpaceID}/ext/calendarius/linkDeliveries/{deliveryID}` | Durable committed intent, fan-out cursor and per-link acknowledgment, apply/end/cleanup/observer progress, overdue time and repair status; identity includes command and lifecycle version. Child progress uses separate bounded records, not one unbounded map. |
-| Held single | `/spaces/{hubSpaceID}/ext/calendarius/happenings/{singleID}` | Actual schedule, attendance/history and immutable source occurrence key. A source relation is not `linkedFrom`: no copy index or live links, and no personal single is created. |
-| Copy epoch checkpoint | `/spaces/{targetSpaceID}/ext/calendarius/linkExceptionStates/{checkpointID}` | Paged local shared-schedule epochs, cutover/link bounds and copy-local exceptions; read through the copy API, with no group attendance or held-single suppression. |
+| Held single | `/spaces/{hubSpaceID}/ext/calendarius/happenings/{singleID}` | `linkModule`, actual schedule, canonical final attendance/history and immutable source occurrence key. A source relation is not `linkedFrom`: no copy index or live links, and no personal single is created. |
+| Copy epoch checkpoint | `/spaces/{targetSpaceID}/ext/calendarius/linkExceptionStates/{checkpointID}` | Paged local shared-schedule epochs, effective-dated historical scope/exclusion versions, cutover/link bounds and copy-local exceptions; read through the copy API, with no group attendance or held-single suppression. |
 | Source tombstone | `/spaces/{hubSpaceID}/ext/calendarius/linkExceptionStates/{sourceTombstoneID}` | Retained immutable source/epoch identity after release or deletion, no member personal endpoints. |
 | Exception checkpoint | `/spaces/{hubSpaceID}/ext/calendarius/linkExceptionStates/{checkpointID}` | Immutable, versioned authoritative exception snapshot in bounded pages, including original and effective dates, clears/tombstones, and held-single references. Day records remain the calendar read projection. |
 
 - There is no new root collection. Every record stays under its own
   `/spaces/{spaceID}/ext/calendarius/`, so `firestore-approved-root-collections`
   and `sneat-is-space-bounded` hold.
-- The copy index is a separate document so that the hub, which members read,
-  never lists other members' personal Space IDs. It is server-only (see
-  Visibility).
+- The logical copy index consists of the small header plus per-link documents;
+  no member-readable hub lists personal Space IDs. All index records and their
+  children are server-only (see Visibility, F4-M3).
+- Under Decision: copy-index-layout, cap the header at 16 KiB and each live
+  link at 64 KiB, including existing fields; occurrence keys are at most 256
+  UTF-8 bytes and each of the three scope sets remains capped at 50. Enforce
+  actual serialized size, not a rough estimate. Read at most 501 live link
+  records to detect violation of the approved 500 cap. Link admission/gating
+  expansion serializes through the header and checks the bounded live set.
+  Normal apply and per-link retirement write only their link record, never a
+  hub-wide entry map or shared header counter. Bulk ending writes its barrier
+  once; no new admission can pass it. Stage 1 reads the header and relevant
+  current per-link records transactionally. No cap or founder atomicity changes.
 - A target Space has at most one link in state `active` or `ending` per hub.
   `ChangeLinkScope` expands/reduces occurrence scope or promotes/demotes gating
   on that same generation, using fresh consent and `expectedScopeRevision`;
@@ -171,6 +185,7 @@ bookius `bookings` at `:200`).
 | Record | Who can read it |
 |---|---|
 | Hub: shared fields, `linkRevision`, `linkModule`, bounded manifest | Members of the hub Space; no target IDs or private audit payloads. |
+| Held single, including final attendance/history and `linkModule` | Members of the source group Space; never copied to a personal Space. |
 | Copy index, command receipts, target generations, delivery/completion and exception checkpoints | Backend only; all these collections and subtrees join the server-only list (P-LH1). |
 | Copy, shared and private fields | Members of the copy's Space. `linkedFrom` names only the authorized hub. Link consent does not itself grant hub-Space membership; an occurrence-only participant receives only that occurrence's projection through the declaring module. |
 | Day exceptions | Members of the Space that holds that day record. |
@@ -228,13 +243,13 @@ Every existing Calendarius mutation refuses linked records, in the same place
 as the source-linked date-task guard (`backend/dal4calendarius/worker.go:51-58`)
 (ruling 1, A-B1, F-B1).
 
-| Route (`backend/api4calendarius/routes.go`) | On every `linkModule`-owned hub | On a copy with a live link |
-|---|---|---|
-| `update_happening_texts` (`:12`), `add_slot` (`:20`), `update_slot` (`:21`), `delete_slot` (`:14`), `adjust_slot` (`:24`), `cancel_adjustment` (`:25`), `cancel_happening` (`:15`), `revoke_happening_cancellation` (`:16`) | Refused with `linked_happening`. The declaring module calls `ChangeLinkedHappening`. | Refused with `edit_through_hub`. |
-| `delete_happening` (`:13`) | Refused through generic routes even with zero links; with live links, `hub_has_copies` also applies (Decided: hub-deletion). | Refused with `linked_copy` (Decided: copy-owner-delete). |
-| `add_participants` (`:17`), `remove_participants` (`:18`) | Refused with `linked_happening`. | Allowed: `related` is copy-local. |
-| `set_prices` (`:27`), `delete_prices` (`:28`), `financial_agreements_save` (`:30`) | Refused with `linked_happening`. | Refused in v1. Money on linked records is out of scope. |
-| `financial_agreements_confirm` (`:32`), `financial_agreements_revoke` (`:33`) | Refuse mutations referencing a product-owned linked hub through their separate module-worker paths. | Refused in v1 for linked records; money behavior belongs to paymentus. |
+| Route (`backend/api4calendarius/routes.go`) | On every `linkModule`-owned hub | On a copy with a live link | On a module-owned held single (F4-M5) |
+|---|---|---|---|
+| `update_happening_texts` (`:12`), `add_slot` (`:20`), `update_slot` (`:21`), `delete_slot` (`:14`), `adjust_slot` (`:24`), `cancel_adjustment` (`:25`), `cancel_happening` (`:15`), `revoke_happening_cancellation` (`:16`) | Refused with `linked_happening`. The declaring module calls `ChangeLinkedHappening`. | Refused with `edit_through_hub`. | Refused; module-authorized held-record correction only. |
+| `delete_happening` (`:13`) | Refused through generic routes even with zero links; with live links, `hub_has_copies` also applies (Decided: hub-deletion). | Refused with `linked_copy` (Decided: copy-owner-delete). | Refused; source history cannot be deleted by a generic route. |
+| `add_participants` (`:17`), `remove_participants` (`:18`) | Refused with `linked_happening`. | Allowed: `related` is copy-local. | Refused; attendance correction is module-authorized. |
+| `set_prices` (`:27`), `delete_prices` (`:28`), `financial_agreements_save` (`:30`) | Refused with `linked_happening`. | Refused in v1. Money on linked records is out of scope. | Refused; money behavior stays in paymentus. |
+| `financial_agreements_confirm` (`:32`), `financial_agreements_revoke` (`:33`) | Refuse mutations referencing a product-owned linked hub through their separate module-worker paths. | Refused in v1 for linked records; money behavior belongs to paymentus. | Refused through the separate module-worker paths too. |
 
 - In-process facades are guarded the same way:
   `EventHappeningsFacade.UpdateEventHappening`
@@ -246,6 +261,10 @@ as the source-linked date-task guard (`backend/dal4calendarius/worker.go:51-58`)
   financial confirmation use their separate workers cited in Problem and must
   also enforce ownership/link metadata admission; no request can forge a hub,
   clear `linkModule`, or mutate a guarded record through an alternate route.
+- Held singles carry the declaring module's `linkModule` from materialization,
+  but have no `linkedFrom` or live copy links. Every generic mutation/facade
+  refuses them, even outside CM-gated Spaces; corrections require that module's
+  explicit held-record authority. Creation cannot forge the marker (F4-M5).
 - `linkModule` is the ownership boundary from creation onward, including zero
   live links, archive and terminal cleanup (A2-B7). The link count never bypasses
   authorization. Only the declaring module may delete an empty hub or explicitly
@@ -355,7 +374,8 @@ writer. Stage 1 and queue delivery use the same function (A2-B2, A2-B5).
   only if these reads prove it current; otherwise retry/reload. An apply must
   find its exact `active` or `ending` generation at both ends. No outside read
   is write authority. This replaces leases entirely (A3-M5, F3-M13).
-- End and apply contend on that index entry. A stale apply either commits before
+- End and apply contend on that **per-link document**, not an entry in a shared
+  document (F4-M3). A stale apply either commits before
   end (whose transaction sees it), or retries and refuses after end; it cannot
   commit after the index entry is retired. A crash before commit writes nothing;
   a crash after commit replays the receipt/proof and acknowledges once. There
@@ -428,7 +448,9 @@ The proposed contract is Decision: durable-delivery (A2-B4, A2-M4). It supersede
 round-1 ruling 12's attempt-count drop: a retry count cannot prove abortion.
 
 1. Stage 1 writes a durable intent with the mutation. A provisioned Eventarc
-   Firestore document-written trigger on the delivery subtree invokes an
+   Firestore `google.cloud.firestore.document.v1.created` trigger filtered to
+   document path `spaces/{spaceID}/ext/calendarius/linkDeliveries/{deliveryID}`
+   only (F4-m4), excluding every progress/acknowledgment child. The trigger invokes an
    authenticated Cloud Run dispatcher; an aborted transaction has no intent.
    This is proposed infrastructure, not an existing fleet facility (F3-M12).
    Tasks carry intent/command identity, minimum revision and lifecycle version,
@@ -451,7 +473,8 @@ round-1 ruling 12's attempt-count drop: a retry count cannot prove abortion.
 #### Queue policy and recovery
 
 Proposed queue settings remain max attempts 20, min/max backoff 1/300 seconds,
-max doublings 8 and max retry duration 24 hours. They are configuration values,
+max doublings 8 and max retry duration 24 hours, with queue-wide maximum concurrent dispatches 20
+(Decision: copy-index-layout, F4-M3). They are configuration values,
 not a promise that attempt 20 is the last invocation: Cloud Tasks evaluates
 the attempt and duration limits together. See
 [Cloud Tasks retry policy](https://docs.cloud.google.com/tasks/docs/configuring-queues#set_retry_parameters).
@@ -505,8 +528,14 @@ fields itself. All reads precede writes; retry returns the original result.
 
 ### Link creation
 
-`LinkCopy(actor, hubRef, targetSpaceID, gating, consent, requestID)` runs in
-one transaction (ruling 7, A-M2):
+The convenience `LinkCopy(actor, hubRef, targetSpaceID, scope, gating, consent,
+requestID)` wraps the transaction-taking `LinkCopy(tx, actor, hubRef,
+targetSpaceID, scope, gating, consent, requestID)` (F4-M2). Scope explicitly
+names a series activation boundary or a bounded occurrence set and gate scope.
+The latter form composes all reads/preflight before writes with the full
+stage-1 adjustment plan; a first outside substitute's copy, adjustment and
+regular-mentor exclusion activate atomically. Both obey the same receipt,
+consent, conflict and inline-copy rules (ruling 7, A-M2):
 
 1. Resolve the receipt by actor, command kind and request ID **first**. It
    binds fingerprint, target, generation, link ID and original result. A matching
@@ -525,14 +554,23 @@ one transaction (ruling 7, A-M2):
 4. Preload the authoritative exception checkpoint, deltas and all target day
    records applicable to the new link window, including a moved occurrence
    whose original date is past. Seed every applicable exception/clear and
-   history-suppression reference before setting `appliedRevision = linkRevision`.
+   Space-local suppression only before setting `appliedRevision = linkRevision`.
+   A personal copy never seeds a held-single/group-suppression reference (F4-M4).
 5. Atomically write the copy, brief (if recurring), seeded day records, index,
    target generation, consumed consent and receipt/result. Resource overflow
    refuses before consumption; repair/compaction may prepare a bounded seed
    then retry. A partially seeded copy is never advertised as current (A2-B5).
 
 Adding a link does not change the shared revision. The request receipt, not
-the next-generation calculation, proves replay.
+the next-generation calculation, proves replay. Mentor-transfer preparation is
+an actual live scoped `LinkCopy` (or `ChangeLinkScope` for an existing copy),
+reserving busy time and counting against both approved caps without granting
+hub-Space membership. Before product cutover, only an owned, new, unadopted
+preparation with no accepted history may use `discard-preparation`: atomically
+delete its copy/brief/seeded day state, retire its per-link index and persist
+end proof/observer intent. Retain generation/command receipts. Never use this
+mode for a participant copy or post-cutover state; compensate its owned scope
+or roll forward instead (F4-M2, Decision: link-scope-transitions).
 
 ### Link ending and the temporal model
 
@@ -540,7 +578,8 @@ Ruling 9 (A-M4), ruling 5 (A-B6, F-M5), and founder Decided:
 series-edit-history/ended-copy-fate. Lifecycle and temporal-reader details below
 are proposed in Decisions: lifecycle-completion and temporal-history-delivery.
 
-- A link's effective window is `[joinedAt, endedAt)`. Compare **effective
+- A link's effective window is `[joinedAt, endedAt)`, further constrained by
+  effective-dated historical scope/exclusion versions (A4-M2). Compare **effective
   occurrence start instants after adjustment**, in the slot's timezone/DST
   rules, with these bounds. Before-join and at/after-end occurrences are hidden;
   ended history inside the window stays visible. A terminal cancellation affects
@@ -555,12 +594,25 @@ are proposed in Decisions: lifecycle-completion and temporal-history-delivery.
   commit in **one transaction**. It need not increment `linkRevision`. If its
   full plan cannot fit, refuse unchanged with catch-up required; resync first,
   then retry. There is no pending lease to drain (A3-M5, F3-M13).
-- Bulk `EndAllLinks` may queue per-link ending plans, with committed lifecycle
-  versions and an admission barrier. Each apply/end transaction reads the current
-  index entry and copy, completes the end proof and retires that entry atomically.
-  A copy already current on shared fields still receives its end. Bulk completion
-  remains `pending` until all proofs and observer acknowledgments are durable;
-  CM cannot remove membership or finalize archive earlier.
+- `EndAllLinks(actor, hubRef, requestID, expectedRevision)` resolves its receipt
+  first, then preloads the stage-1 plan and all selected end plans. In one
+  transaction it cancels the prospective hub at `linkRevision + 1`, fixes
+  `endAt`, records the header's admission barrier and bulk lifecycle command,
+  and updates/ends every selected copy with its independent lifecycle version
+  and durable proof. With at most 9 live copies **all** end atomically with the
+  hub. With 10 or more, actor/gating copies end inline and one committed intent
+  queues the remaining per-link ending plans. Full preflight/refusal rules
+  apply; no small-hub queue fallback. Cancellation is a shared-field change;
+  pure link/unlink remains revision-neutral (A4-M4).
+- The barrier/bulk command establishes the ending version for every snapshotted
+  generation even before its per-link task runs. Applies consult it and cannot
+  apply a later active state; new link/scope/schedule admissions refuse after
+  the terminal barrier. Racing earlier shared changes serialize on expected
+  revision/hub/header and are either included in preflight or refused unchanged.
+  Each queued end atomically commits cancellation, temporal catch-up, end proof
+  and per-link retirement. A current shared revision never skips lifecycle work.
+  Bulk completion stays `pending` until all proofs and observer acknowledgments
+  exist; CM cannot remove membership/finalize archive earlier.
 - `leave` keeps the copy's status and suppresses future occurrences; `terminal`
   sets `canceled` with valid cancellation data
   (`backend/dbo4calendarius/happening_base.go:99-104`). Neither changes a held
@@ -580,19 +632,21 @@ are proposed in Decisions: lifecycle-completion and temporal-history-delivery.
 
 Founder clarification: "The historical \"single\" happenings created by result of a call to be stored in group space only for now."
 A held single exists **only in the source group Space**. It carries its actual
-schedule, attendance/history and immutable source occurrence key (series ID,
+schedule, canonical final attendance/history, `linkModule` and immutable source
+occurrence key (series ID,
 epoch, slot ID, original local date). This is a source relation, not a copy link:
 it has no personal copies, `linkedFrom`, copy index or live/gating cap usage
 (A3-M1, F3-M9). Singles remain readable to group members after archive; a member
 who leaves retains only their ended recurring copy in their own calendar.
 
 The declaring module explicitly admits a held occurrence; CM's proposed trigger
-is mentor/staff Complete session, with actual timing and attendance recorded in
-the group `cmSessions` workflow (CM Decision: held-session-capture). Calendarius
+is mentor/staff Complete session. Final actual timing/attendance belongs to the
+held single; the group `cmSessions` workflow stores completion state and its reference (CM Decision: held-session-capture). Calendarius
 `MaterializeHeldOccurrence(tx, actor, hubRef, occurrenceKey, snapshot, requestID)`
 authorizes that capture and, in one group-Space transaction, writes one single,
 the **group** day suppression, immutable source snapshot, receipt and declaring-module workflow
-reference. It accepts late capture against a retained epoch/source tombstone;
+reference, atomically with the CM workflow completion in the caller's transaction
+(F4-m5). It accepts late capture against a retained epoch/source tombstone;
 wall-clock passage or an async check-in alone never infers held status. Replay
 returns the original single, even after series edit, Leave or archive. There is
 no target-Space write, inherited personal consent or delivery-after-end exception.
@@ -641,7 +695,8 @@ published Calendarius contract, DBO, brief constructor and every brief rebuild
 with link window, lifecycle state and source occurrence/suppression identity.
 Backend expansion, frontend calendar feeds, reminders and conflict checks must
 all apply the same sequence: expand, apply day adjustments, enforce slot/start,
-link and occurrence-scope bounds, then apply **Space-local** suppression. Only
+link and occurrence-scope bounds from the version effective at that occurrence's
+start, then apply **Space-local** suppression (A4-M2). Only
 the hub/group Space replaces a held occurrence with its single. Personal
 copies receive neither held singles nor group suppression, and keep recurring
 history inside the membership window. Group single queries must still return
@@ -704,7 +759,8 @@ happening's own `adjustments` field is not where occurrence exceptions live
 - Index/copy fields explicitly hold occurrence/gating scope and regular-mentor
   exclusions, fenced by scope revision. Each restricted set is bounded at 50
   occurrence keys; at capacity refuse rather than silently start another link.
-  Completion removes only finished temporary scope. End the generation only
+  Completion removes only finished **live** temporary scope, retaining historical
+  entitlement as specified below (A4-M2). End the generation only
   when no series or remaining occurrence scope exists (Decision:
   link-scope-transitions). A gating link counts once toward the 8-gate limit
   even if its gate is occurrence-only, and every live restricted link counts
@@ -717,6 +773,22 @@ happening's own `adjustments` field is not where occurrence exceptions live
   conflict check before clearing the exclusion. Later joins seed the shared
   adjustment, but only the mentor's own link receives its private exclusion.
   Leave/archive end live prospective scopes only; held singles stay group-only.
+- Live delivery/gating scope and retained historical visibility are separate
+  (A4-M2). Each scope/exclusion change closes an immutable effective-dated
+  historical version and opens the new one in the copy Space's paged
+  `linkExceptionStates`. Expansion/promotion has an explicit effective boundary
+  at acceptance or a later consented instant, never before acceptance; it
+  cannot expose earlier unaccepted occurrences since the original `joinedAt`.
+  Finishing substitute occurrence A removes its live gate but preserves A's
+  accepted historical projection while B remains live. Ending the last scope
+  proves local historical catch-up first, so A/B remain inside their original
+  entitlement/window. Past regular-mentor exclusions remain historical too.
+  Pages contain at most 50 versions and must fit the document/transaction
+  budgets; prepare/compact or refuse unchanged on overflow. Readers evaluate
+  the historical scope version for each effective occurrence start, then its
+  live/final window, rather than filtering all history by today's scope set.
+  These are personal recurring/exception snapshots, never held singles,
+  attendance or group suppression; P-LH5/P-LH6 publish/index the scope history.
 - Every copy, including a newly linked one, seeds/replays **all** applicable
   exceptions before advancing its revision. Out-of-order tasks apply complete
   state, not just the last changed date (A2-B5).
@@ -737,8 +809,15 @@ availability, falls outside its **allowed intervals** (A-B4, F-M8).
 - **Busy intervals** come from every happening in the Space with `status =
   active`, except:
   - `kind=availability` happenings, which are never busy;
-  - this hub's own copy, and any other copy of the same hub;
+  - the exact source occurrence being replaced, identified by epoch/slot/date;
+    the proposed resulting interval replaces that candidate only (A4-M3);
   - occurrences cancelled in that Space's day records.
+- Compare all distinct resulting proposed occurrences against one another and
+  against unchanged occurrences of this same hub, inside the same checked
+  horizon. Refuse any overlap, including two proposed slots in one series or
+  a one-off move onto another day/slot occurrence. Map copy identities to source
+  keys so an occurrence is not compared against its own old projection. No
+  whole-copy or whole-hub exclusion is permitted (A4-M3, Decision: conflict horizon).
 - Rescheduled occurrences count at their new time, from that Space's day
   records.
 - **Allowed intervals** come only from the Space's active
@@ -779,7 +858,7 @@ availability, falls outside its **allowed intervals** (A-B4, F-M8).
   The event-hub exclusion remains approved; event busy items still expand.
 - **Timezone and DST.** Each slot is expanded in its own IANA zone
   (`SlotLocation`, `recurring_expand.go:24-37`), falling back to the gating
-  Space's zone only for legacy busy items that have none.   Preserve each busy event's explicit `utcOffset` and `endUTCOffset` when
+  Space's zone only for legacy busy items that have none. Preserve each busy event's explicit `utcOffset` and `endUTCOffset` when
   resolving start and explicit end; the event contract uses these to select
   either fold instant and rejects invalid zone/offset/gap combinations
   (sneat-ext-contracts `calendarius/calendariusmodels/happening.go:171-178,266-276`).
@@ -793,7 +872,9 @@ availability, falls outside its **allowed intervals** (A-B4, F-M8).
   new occurrence, and runs for the conflict horizon (Decision: conflict
   horizon). Occurrences beyond it are not checked. That is a stated
   consequence: a booking made later beyond the horizon is not refused by an
-  earlier link change.
+  earlier link change. Ordinary non-gating writes do not invoke this guard;
+  a later ordinary booking may overlap a gating copy even inside the horizon
+  (F4-m7). This feature checks linked commands, not all calendar admission.
 - **Serialization point.** Stage 1 always writes each gating Space's
   Calendarius module document `/spaces/{gating}/ext/calendarius`. Two hubs
   moving into the same slot of one gating Space therefore contend on that
@@ -849,10 +930,10 @@ Ruling 10 (A-M5, F-M11), A2-M7; proposed Decision: missing-gating-retirement.
 | # | Repository | Change |
 |---|---|---|
 | P-LH1 | sneat-co/sneat-firebase | Add Calendarius `happeningLinks`, `linkCommands`, `linkTargets`, `linkDeliveries` and `linkExceptionStates`, including child records, to server-only exclusions (`firebase/firestore.rules:167-203`); verify overlapping grants cannot expose target IDs or audit state. |
-| P-LH2 | sneat-co/sneat-go-host, sneat-co/sneat-go | Provision Eventarc Firestore document-written trigger(s) on delivery records to an authenticated Cloud Run dispatcher, plus an independent five-minute Cloud Scheduler repair invocation, indexed overdue queries (100/page), continuations and 15-minute-overdue/heartbeat/failure monitoring. Covers lost triggers and no-handler execution without final-attempt callbacks. These are new dependencies, not claimed fleet precedent (F3-M12). |
+| P-LH2 | sneat-co/sneat-go-host, sneat-co/sneat-go | Provision Eventarc Firestore creation-only trigger on intent document pattern `spaces/{spaceID}/ext/calendarius/linkDeliveries/{deliveryID}` (no leading slash), excluding updates/progress/ack children (F4-m4), to an authenticated Cloud Run dispatcher, plus an independent five-minute Cloud Scheduler repair invocation, indexed overdue queries (100/page), continuations and 15-minute-overdue/heartbeat/failure monitoring. Covers lost triggers and no-handler execution without final-attempt callbacks. These are new dependencies, not claimed fleet precedent (F3-M12). |
 | P-LH3 | sneat-co/sneat-go | Provision the `linked-happenings` queue with the Queue policy, next to the queues in `docs/CLOUD-RUN-PROVISIONING.md:37-58`, before the feature is enabled in each project. |
 | P-LH4 | strongo/delaying, local host composition | Local committed-intent dispatch, scheduled pending-work repair, retry and acknowledgment behavior exercises the production recovery contract. |
-| P-LH5 | sneat-ext-contracts (published Calendarius frontend/backend contract), sneat-libs (calendar consumers) | Add link-window/lifecycle/scope/epoch/history-source and explicit substitution-projection fields to published DTOs and recurring briefs; update calendar expansion, single/history queries, reminders and conflict consumers before activation. The existing brief constructor only projects base/relationships/tags (`calendarius backend/dbo4calendarius/calendarius_space_dbo.go:55-63`). No local contract package. |
+| P-LH5 | sneat-ext-contracts (published Calendarius frontend/backend contract), sneat-libs (calendar consumers) | Add link-window/lifecycle/scope/effective-dated-scope-history/epoch/history-source and explicit substitution-projection fields to published DTOs and recurring briefs; update calendar expansion, single/history queries, reminders and conflict consumers before activation. The existing brief constructor only projects base/relationships/tags (`calendarius backend/dbo4calendarius/calendarius_space_dbo.go:55-63`). No local contract package. |
 | P-LH6 | sneat-firebase | Indexes for bounded exception checkpoint pages, collection-group pending/overdue delivery lookup, history-source occurrence/epoch lookup, source tombstones, scope state and interval candidate queries; index exemptions and measured size accounting must satisfy the preflight contract. |
 
 Consuming products list these in their own platform-change lists.
@@ -894,7 +975,8 @@ A current shared revision never skips an end fence.
 
 ### REQ: linked-records-guarded
 Every existing Calendarius write route and in-process facade listed in Existing
-write routes protects every `linkModule`-owned hub regardless of live-link count, and refuses a shared-field or
+write routes protects every `linkModule`-owned hub regardless of live-link count,
+refuses all generic mutations on module-owned held singles (F4-M5), and refuses a shared-field or
 delete change on a copy with a live link. Link fields are never accepted from a
 request DTO.
 
@@ -979,7 +1061,8 @@ only replays a change that was already authorized.
 link, and creates the copy and the link in one transaction. Ending a link
 applies the latest state, sets `endedAt` and the final status in one copy
 transaction, proves its lifecycle end durably, then delivers an acknowledged,
-idempotent observer event. Linking/unlinking do not change `linkRevision`;
+idempotent observer event. Pure linking/unlinking do not change `linkRevision`;
+terminal hub cancellation increments it once and obeys the inline limit (A4-M4);
 ending has its own monotonically increasing lifecycle version.
 
 ### REQ: link-temporal-window
@@ -1221,6 +1304,54 @@ Then each uses a consented `ChangeLinkScope` on its existing generation; only
 owned temporary scope is removed on withdrawal, and the regular mentor's
 substituted date is hidden and non-busy (A3-M2, F3-M14).
 
+### AC: completed-scope-history
+Given a substitute accepted A and B without series access,
+When A completes, then B completes and the last live scope ends,
+Then both accepted past projections remain in the personal calendar without
+held singles, attendance or group suppression. Promotion to permanent mentor
+from time T exposes the series only from T, not earlier unaccepted dates (A4-M2).
+
+### AC: same-hub-overlap-refused
+Given Tuesday and Wednesday occurrences of one hub and no unrelated busy item,
+When Wednesday is moved onto Tuesday, or a proposed series has overlapping slots,
+Then conflict preflight refuses unchanged; it excludes only the occurrence's own
+replaced projection (A4-M3).
+
+### AC: terminal-cancel-inline-and-race
+Given a hub with 9 copies and a concurrent shared edit,
+When EndAllLinks executes with the expected revision,
+Then one revision/barrier plan wins and the other retries/refuses stale;
+cancellation increments revision once and all 9 copy end proofs commit with
+the hub. No per-copy queue fallback is allowed; observer acknowledgment may
+finish asynchronously (A4-M4).
+
+### AC: first-substitute-link-atomic
+Given an outside substitute with no link and an owned preparation later refused,
+When the first occurrence adjustment is accepted or preparation is compensated,
+Then first-link scope/gate, adjustment and mentor exclusion commit atomically;
+owned-new-copy discard leaves no calendar projection, while adopted participant
+scope compensation preserves that participant's copy/history (F4-M2).
+
+### AC: per-link-index-isolation
+Given a 500-link hub with several bounded occurrence-scoped links,
+When independent applies/ends run concurrently,
+Then each uses its own current link document and retires without writing a
+hub-wide entry map/counter; overflow size plans refuse before mutation. Shared
+admission/barrier and founder inline/cap checks still hold (F4-M3).
+
+### AC: held-record-generic-writes-refused
+Given a module-owned held single in a Space outside CM policy,
+When any generic text, schedule, participant, delete or financial mutation path
+targets it,
+Then it refuses through its linkModule ownership guard; only explicit module
+held-record correction authority can modify attendance/history (F4-M5).
+
+### AC: intent-trigger-does-not-loop
+Given a committed delivery intent and its progress/acknowledgment updates,
+When Firestore events are dispatched,
+Then only creation of the intent document invokes primary dispatch; independent
+repair still discovers unfinished work after any lost event (F4-m4).
+
 ### AC: schedule-edit-resolves-future-exceptions
 Given an unresolved moved or substituted occurrence whose effective date is
 future but original date precedes the proposed new start,
@@ -1234,8 +1365,24 @@ Each item is a pending decision with options, consequences and a recommended
 default. Every new design detail above belongs to these proposed defaults;
 only the founder rows and quoted inline limit are approved.
 
+### Decision: copy-index-layout
+- Options: (a) small admission/barrier header plus one server-only document per
+  live link; (b) keep all 500 entries and their scopes in one document.
+- Consequences: (a) adds bounded live-set reads but isolates unrelated apply/end
+  writes; admission/gating expansion still serializes through the header.
+  Retirement never rewrites a hub-wide map/counter. (b) couples every end/apply
+  to one document and can exceed byte limits as scoped entries grow.
+- Recommended default: (a), 16 KiB header, 64 KiB per-link records, 256-byte
+  occurrence keys, existing 50-key scope-set limits, 501-row overflow probe and
+  queue-wide max concurrent dispatches 20. All plans still obey complete
+  serialized transaction preflight and the founder's 500-live-link/8-gate caps;
+  queue concurrency is a resource bound, never a substitute for transaction
+  fencing (F4-M3).
+- Requires product-owner approval.
+
 ### Decision: durable-delivery
-- Options: (a) mutation-atomic intent, Eventarc Firestore trigger to Cloud Run
+- Options: (a) mutation-atomic intent, creation-only Eventarc Firestore trigger
+  on the exact intent document path (no updates/progress children) to Cloud Run
   dispatch, plus independent Cloud Scheduler pending-work repair; (b) after-commit
   enqueue with repair only on later hub action/resync; (c) enqueue inside the
   transaction and infer abortion from attempts.
@@ -1254,11 +1401,14 @@ only the founder rows and quoted inline limit are approved.
   durable completion receipts and acknowledged observers, with module ownership
   protected even at zero links; (b) infer end from shared revision/index absence.
 - Consequences: (a) makes Leave and archive await proof, prevents stale writes
-  and needs lifecycle records plus hub-index contention on each apply; (b) can
+  and needs lifecycle records plus per-link document contention on each apply; (b) can
   leave propagation live after leave
   and expose unlinked/archived product hubs to generic mutations.
 - Recommended default: (a), no apply leases; single unlink is one synchronous
-  transaction, bulk ending remains resumable (A3-M5, F3-M13). Only the module
+  transaction. Bulk terminal cancellation follows the approved ten-happening
+  inline rule, increments shared revision once and advances lifecycle versions
+  separately; only large hubs queue remaining ends (A4-M4). Bulk completion is
+  resumable through proofs/acknowledgments (A3-M5, F3-M13). Only the module
   may release ownership/delete an
   empty hub after all pending work is complete, retaining history tombstones.
 - Requires product-owner approval.
@@ -1349,9 +1499,18 @@ only the founder rows and quoted inline limit are approved.
   fencing; (b) end and re-create a link for every substitution/promotion.
 - Consequences: (a) preserves an existing participant's copy and handles multiple
   substitute dates, but adds index/copy scope fields and explicit public
-  occurrence-participant projection. Restrict each occurrence set to 50 keys;
+  occurrence-participant projection. First links take explicit scope and compose
+  in the adjustment transaction. Mentor preparation is an actual live consented
+  projection, not a reservation; pre-cutover owned-new-copy compensation uses
+  `discard-preparation`, deleting its projection with proof/retained receipt
+  but never an adopted participant copy (F4-M2). Restrict each live occurrence set to 50 keys;
   refuse overflow. Regular-mentor exclusion removes that date from calendar,
-  reminders and busy state. (b) loses unrelated participation/history windows
+  reminders and busy state. Preserve completed accepted occurrences and past
+  exclusions in bounded, effective-dated local scope history (50 versions/page
+  within byte/preflight limits). Promotion/expansion starts at explicit
+  acceptance or a later consented boundary and never widens earlier visibility
+  (A4-M2). This needs P-LH5/P-LH6 readers/indexes and history catch-up before
+  last-scope end. (b) loses unrelated participation/history windows
   or conflicts with one-live-link-per-target. Both obey the approved caps.
 - Recommended default: (a), atomic adjustment/gating activation, fresh consent
   for expansion/promotion and owned-scope-only compensation (A3-M2, F3-M14).
@@ -1380,11 +1539,20 @@ only the founder rows and quoted inline limit are approved.
 - Requires product-owner approval.
 
 ### Decision: conflict horizon
-- Options: expand occurrences for 8, 12 or 26 weeks from the horizon anchor
-  when checking conflicts.
-- Consequences: a longer horizon catches more conflicts and reads more day
-  records in stage 1. Conflicts beyond it are not prevented.
-- Recommended default: 12 weeks.
+- Options: (a) 12-week checks with a 200-row single/booked candidate limit per
+  gating Space and fail-closed overflow; (b) 8-week checks with the same bound;
+  (c) 26-week/unbounded candidate reads. For distinct same-hub occurrences,
+  refuse overlap or explicitly permit it as a separate product policy.
+- Consequences: longer horizons read more days; a busy calendar over the
+  candidate cap may refuse a valid change. Query row 201 detects overflow and
+  refuses `conflict_check_too_large` before mutation (F4-m8). Beyond-horizon
+  conflicts are unchecked. Ordinary calendar writers do not run this linked
+  guard, so a later ordinary booking can overlap a gating copy even inside the
+  horizon (F4-m7). Refusing distinct same-hub overlaps catches one-off moves
+  onto unchanged sessions and overlapping proposed slots (A4-M3); permitting
+  them would allow the mentor to be double-booked by one hub.
+- Recommended default: (a), with same-hub overlap refusal, exact-occurrence-only
+  replacement exclusion and the full whole-transaction preflight limits.
 - Requires product-owner approval.
 
 ### Decision: link fields versus Linkage `related`
