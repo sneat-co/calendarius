@@ -75,8 +75,9 @@ export class HappeningTitleModalComponent
     title: this.title,
   });
 
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
-  protected onEnter(_event?: Event): void {}
+  protected onEnter(_event?: Event): void {
+    void _event;
+  }
 
   private happeningService = inject(HappeningService);
 

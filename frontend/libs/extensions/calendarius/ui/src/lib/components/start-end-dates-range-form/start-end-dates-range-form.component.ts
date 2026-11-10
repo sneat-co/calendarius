@@ -5,7 +5,6 @@ import {
   OnChanges,
   signal,
   SimpleChanges,
-  input
 } from '@angular/core';
 import {
   IonCheckbox,

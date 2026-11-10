@@ -685,7 +685,3 @@ function localDateISO(date: Date): string {
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
 }
-
-function localMonthISO(date: Date): string {
-  return localDateISO(date).slice(0, 7);
-}

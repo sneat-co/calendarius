@@ -454,6 +454,7 @@ export class HappeningSlotFormComponent
   }
 
   private addMonthlySlot(_timing?: ITiming): IHappeningSlot | undefined {
+    void _timing;
     if (this.monthlyMode() === 'monthly-day') {
       return this.addDaySlot();
     }
@@ -512,6 +513,7 @@ export class HappeningSlotFormComponent
   }
 
   protected addSlot(_timing?: ITiming): void {
+    void _timing;
     if (this.$happeningID()) {
       this.saveChanges();
     } else {
