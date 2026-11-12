@@ -1,0 +1,33 @@
+**Verdict: REVISE.** The repair direction is feasible, but the disk safeguard and validation/cache evidence need correction before implementation approval. Scope remains existing validation prerequisites only; every source change still requires independent code review.
+
+Confirmed exact HEAD and a clean tracked worktree. Only the plan and index differ from `715a1d9`; frontend, landings and backend are byte-identical to failed integration `b4292bd`. Read the private brief and named receipts. No validation tasks, installs, mutations, delegation or other review were performed.
+
+**Blockers**
+
+- **B1 — Missing mandatory disk stop.** [Plan:47](/home/ai/projects/.worktrees/cm-calendarius-quality/github.com/sneat-co/calendarius/spec/plans/validation-prerequisites/README.md:47) requires fresh dependencies, then task-local runtime/package caches and builds, without a capacity gate. The [original instruction:2905](/home/ai/prompts/committedme-peer-groups-orchestrator-2026-11-09.md:2905) requires stopping artifact creation below 5 GB. With approximately 6 GB currently free, these writes can breach that limit. **Minimal fix:** check capacity before acquisition/install and between artifact-producing phases; budget peak additional storage and stop/report below 5 GB. Do not implicitly authorize cleanup.
+
+**Majors**
+
+- **M1 — Cache preservation is underspecified and unverified.** [Plan:31](/home/ai/projects/.worktrees/cm-calendarius-quality/github.com/sneat-co/calendarius/spec/plans/validation-prerequisites/README.md:31), [76](/home/ai/projects/.worktrees/cm-calendarius-quality/github.com/sneat-co/calendarius/spec/plans/validation-prerequisites/README.md:76). Transplanting the old `inputs` arrays into target defaults can replace richer inferred inputs. Installed Nx explicitly implements array replacement without a spread token. Vitest inference adds dependency tsconfigs, external dependencies, `CI`, setup inputs and dependent outputs. Furthermore, the shared `vite.config.base.ts` needs demonstrated hash coverage; the plugin’s inference cache hashes project files plus specified lock/tsconfig inputs. All proposed suite runs disable task caching, so they cannot establish artifact restoration. **Minimal fix:** specify the effective input mapping for `lint`, `test` and `vite:test`, preserve inferred inputs using the supported merge interface, verify shared-config coverage and fresh graph resolution, and add one bounded cache-restoration check for both distinct coverage directories.
+
+- **M2 — Failure handling contradicts the prescribed shell.** [Plan:53](/home/ai/projects/.worktrees/cm-calendarius-quality/github.com/sneat-co/calendarius/spec/plans/validation-prerequisites/README.md:53), [76](/home/ai/projects/.worktrees/cm-calendarius-quality/github.com/sneat-co/calendarius/spec/plans/validation-prerequisites/README.md:76), [83](/home/ai/projects/.worktrees/cm-calendarius-quality/github.com/sneat-co/calendarius/spec/plans/validation-prerequisites/README.md:83). `set -e` can terminate the runtime subshell on the deliberately reproduced baseline failure or first failed gate, contradicting “Run each gate even if another fails.” The command block also supplies cwd comments rather than directory transitions. **Minimal fix:** define an explicit per-gate runner with cwd, governed invocation, captured status and aggregate failure; handle expected baseline failure separately. Keep runtime acquisition/install failures as dependency stops.
+
+**Minors**
+
+- **m1 — Redirect verification is weaker than the stated contract.** [Plan:104](/home/ai/projects/.worktrees/cm-calendarius-quality/github.com/sneat-co/calendarius/spec/plans/validation-prerequisites/README.md:104) checks only nonemptiness. **Minimal fix:** compare `public/_redirects` with `dist/_redirects` to substantiate “unchanged root redirect.”
+
+**Actual installed-interface checks — separate from historical receipt evidence**
+
+- Both installed Nx 24.0.5 executor registries contain **`"executors": {}`**. The installed migration documentation says **“The migration registers `@nx/vitest` in `nx.json`”**. Inference is the supported repair.
+- Current [Vitest declarations:17](/home/ai/projects/.worktrees/cm-peer-groups/github.com/sneat-co/calendarius/frontend/node_modules/@nx/vitest/dist/src/plugins/plugin.d.ts:17) contain **`testMode?: 'watch' | 'run';`**. Its [implementation:333](/home/ai/projects/.worktrees/cm-peer-groups/github.com/sneat-co/calendarius/frontend/node_modules/@nx/vitest/dist/src/plugins/plugin.js:333) contains **`const command = testMode === 'run' ? 'vitest run' : 'vitest';`**, with project cwd. Separate option-hashed registrations support both target names.
+- ESLint inference supports `targetName`, emits `eslint .` with project cwd, and preserves output-file metadata. Removing obsolete executor overrides is compatible with metadata-only targets. Analog resolves `./tsconfig.spec.json` against the configured project root.
+- `ViteUserConfig` remains exported. Coverage `enabled`, V8 provider, reporters and thresholds are supported. `all` is obsolete; current V8 code includes untested files through explicit `coverage.include`. Preserve that glob and exclusions, all 7 runtime/62 UI specs, setup/isolation, thresholds **18/19/0/9**, aggregate **25%**, and Go **100%**.
+- pnpm 10.31.0 supports the proposed task-local Node acquisition; frontend version switching selects declared pnpm 12.18.0. Inspected WB source inherits PATH and task environment. The approach can bind the retry, provided the dispatcher recreates that environment using absolute task paths. Release availability is evidenced; runtime acquisition remains untested.
+- Production Angular packaging and landing assembly contracts are correctly identified. SpecScore’s absence here is honestly disclosed; final lint remains required after integration. The draft index is consistent.
+
+**Nonblocking cost/simplicity tips**
+
+1. Consolidate repeated full-suite invocations; retain one full uncached gate, a bounded alias check and the required final WB receipt.
+2. Record the supported runtime environment once as a reusable handoff recipe, avoiding another runtime download at integration.
+
+Reviewed-Head: calendarius 6b59ddcd074902dd8542bc30a2266fad757e26c8

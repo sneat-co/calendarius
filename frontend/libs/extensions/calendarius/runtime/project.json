@@ -21,22 +21,6 @@
         "development": {}
       },
       "defaultConfiguration": "production"
-    },
-    "test": {
-      "executor": "nx:run-commands",
-      "outputs": [
-        "{workspaceRoot}/coverage/libs/extensions/calendarius/runtime"
-      ],
-      "options": {
-        "command": "pnpm exec vitest run --config libs/extensions/calendarius/runtime/vite.config.mts"
-      }
-    },
-    "lint": {
-      "executor": "nx:run-commands",
-      "options": {
-        "command": "pnpm exec eslint .",
-        "cwd": "libs/extensions/calendarius/runtime"
-      }
     }
   },
   "tags": [

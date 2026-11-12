@@ -28,44 +28,6 @@
         "^production"
       ]
     },
-    "lint": {
-      "cache": true,
-      "inputs": [
-        "default",
-        "^default",
-        "{workspaceRoot}/.eslintrc.json",
-        "{workspaceRoot}/.eslintignore",
-        "{workspaceRoot}/eslint.config.mjs",
-        "{workspaceRoot}/tools/eslint-rules/**/*"
-      ]
-    },
-    "@nx/esbuild:esbuild": {
-      "cache": true,
-      "dependsOn": [
-        "^build"
-      ],
-      "inputs": [
-        "production",
-        "^production"
-      ]
-    },
-    "@nx/js:tsc": {
-      "cache": true,
-      "dependsOn": [
-        "^build"
-      ],
-      "inputs": [
-        "production",
-        "^production"
-      ]
-    },
-    "test": {
-      "cache": true,
-      "inputs": [
-        "default",
-        "^production"
-      ]
-    },
     "@nx/angular:package": {
       "cache": true,
       "dependsOn": [
@@ -76,18 +38,16 @@
         "^production"
       ]
     },
-    "@nx/angular:unit-test": {
-      "cache": true,
+    "test": {
       "inputs": [
-        "default",
-        "^production"
+        "...",
+        "{workspaceRoot}/vite.config.base.ts"
       ]
     },
-    "@angular/build:unit-test": {
-      "cache": true,
+    "vite:test": {
       "inputs": [
-        "default",
-        "^production"
+        "...",
+        "{workspaceRoot}/vite.config.base.ts"
       ]
     }
   },
@@ -144,7 +104,15 @@
     {
       "plugin": "@nx/vitest",
       "options": {
-        "testTargetName": "vite:test"
+        "testTargetName": "test",
+        "testMode": "run"
+      }
+    },
+    {
+      "plugin": "@nx/vitest",
+      "options": {
+        "testTargetName": "vite:test",
+        "testMode": "run"
       }
     }
   ],
