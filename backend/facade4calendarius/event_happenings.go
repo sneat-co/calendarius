@@ -12,6 +12,7 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
@@ -53,6 +54,9 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
 		userCtx, space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+			if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
+				return err
+			}
 			_ = params.GetRecords(txCtx, tx)
 			receipt, err := loadEventMutationReceipt(txCtx, tx, scope)
 			if err != nil {
@@ -224,6 +228,9 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
 		v.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+			if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
+				return err
+			}
 			_ = params.GetRecords(txCtx, tx)
 			receipt, err := loadEventMutationReceipt(txCtx, tx, scope)
 			if err != nil {

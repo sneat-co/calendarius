@@ -7,6 +7,8 @@ import (
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
@@ -43,7 +45,7 @@ func (e *recurringWriteAuthorizationError) Error() string {
 func (e *recurringWriteAuthorizationError) Unwrap() error { return e.cause }
 
 // NewRecurringScheduleFacadeWithWriteAuthorization creates a guarded owning
-// facade. Legacy NewRecurringScheduleFacade retains its existing behavior.
+// facade. The default facade retains legacy behavior in ungated homes.
 func NewRecurringScheduleFacadeWithWriteAuthorization(db dal.DB, authorize RecurringWriteAuthorizer) (*RecurringScheduleFacade, error) {
 	if db == nil || authorize == nil {
 		return nil, ErrRecurringWriteUnauthorized
@@ -54,8 +56,8 @@ func NewRecurringScheduleFacadeWithWriteAuthorization(db dal.DB, authorize Recur
 }
 func (f *RecurringFacade) authorizeRecurringWrite(ctx context.Context, tx dal.ReadwriteTransaction, r RecurringWriteRequest) error {
 	if f.writeAuthorize == nil {
-		return nil
-	} // existing legacy constructor contract
+		return dal4calendarius.AuthorizeOrdinaryCalendarWrite(ctx, tx, coretypes.SpaceID(r.SpaceID))
+	}
 	if tx == nil || r.ActorUID == "" {
 		return &recurringWriteAuthorizationError{ErrRecurringWriteUnauthorized}
 	}

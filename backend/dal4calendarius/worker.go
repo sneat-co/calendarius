@@ -1,6 +1,7 @@
 package dal4calendarius
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
@@ -24,10 +25,25 @@ type HappeningWorkerParams struct {
 
 type HappeningWorker = func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *HappeningWorkerParams) (err error)
 
-func RunHappeningSpaceWorker(
+func RunHappeningSpaceWorker(ctx facade.ContextWithUser, request dto4calendarius.HappeningRequest, worker HappeningWorker) error {
+	return runHappeningSpaceWorker(ctx, request, worker, nil)
+}
+
+// RunHappeningSpaceWorkerWithWriteAuthorization is the owning service path.
+// The callback executes in the actual transaction before replay or effects on
+// every attempt. Ordinary public callers use RunHappeningSpaceWorker instead.
+func RunHappeningSpaceWorkerWithWriteAuthorization(ctx facade.ContextWithUser, request dto4calendarius.HappeningRequest, authorize func(context.Context, dal.ReadwriteTransaction) error, worker HappeningWorker) error {
+	if authorize == nil {
+		return facade.ErrUnauthorized
+	}
+	return runHappeningSpaceWorker(ctx, request, worker, authorize)
+}
+
+func runHappeningSpaceWorker(
 	ctx facade.ContextWithUser,
 	request dto4calendarius.HappeningRequest,
 	happeningWorker HappeningWorker,
+	authorize func(context.Context, dal.ReadwriteTransaction) error,
 ) (err error) {
 	if err = request.Validate(); err != nil {
 		return validation.NewBadRequestError(err)
@@ -37,6 +53,13 @@ func RunHappeningSpaceWorker(
 		tx dal.ReadwriteTransaction,
 		moduleSpaceParams *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo],
 	) (err error) {
+		if authorize != nil {
+			if err = authorize(ctx, tx); err != nil {
+				return err
+			}
+		} else if err = CheckUngatedSpaceWrite(moduleSpaceParams.Space.Data); err != nil {
+			return err
+		}
 		params := &HappeningWorkerParams{
 			CalendariusSpaceWorkerParams: moduleSpaceParams,
 			Happening:                    dbo4calendarius.NewHappeningEntry(request.SpaceID, request.HappeningID),

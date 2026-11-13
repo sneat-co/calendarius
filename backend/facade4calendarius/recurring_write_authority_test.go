@@ -30,6 +30,7 @@ func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
 	for _, action := range []string{RecurringWriteCreate, RecurringWriteCancelOccurrence, RecurringWriteRescheduleOccurrence, RecurringWriteSetParticipants, RecurringWriteCancel, RecurringWriteSetExtension} {
 		t.Run(action, func(t *testing.T) {
 			_, db := newRecurringScheduleTestFacade(t)
+			setCalendarTestGate(t, db, "example.product")
 			ctx := facade.NewContextWithUserID(context.Background(), rsUser)
 			denied := false
 			calls := 0

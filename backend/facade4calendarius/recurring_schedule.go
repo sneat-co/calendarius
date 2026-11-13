@@ -160,11 +160,11 @@ func (f *RecurringScheduleFacade) recurringHappeningWorker(
 		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(spaceID)},
 		HappeningID:  happeningID,
 	}
-	err := dal4calendarius.RunHappeningSpaceWorker(f.userContext(ctx, userID), request,
+	err := dal4calendarius.RunHappeningSpaceWorkerWithWriteAuthorization(f.userContext(ctx, userID), request,
+		func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			return f.authorizeRecurringWrite(txCtx, tx, RecurringWriteRequest{SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: requestID, Action: action})
+		},
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-			if err := f.authorizeRecurringWrite(txCtx, tx, RecurringWriteRequest{SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: requestID, Action: action}); err != nil {
-				return err
-			}
 			happening := params.Happening.Data
 			if !params.Happening.Record.Exists() || happening.Type != dbo4calendarius.HappeningTypeRecurring {
 				return contract4calendarius.ErrRecurringHappeningNotFound

@@ -9,6 +9,7 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
@@ -102,6 +103,9 @@ func CreateHappening(
 		const4calendarius.ExtensionID,
 		new(dbo4calendarius.CalendariusSpaceDbo),
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus2.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) (err error) {
+			if err = dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
+				return err
+			}
 			response, err = createHappeningTx(ctx, tx, happeningDto, params)
 			return
 		},
