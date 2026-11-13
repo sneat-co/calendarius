@@ -15,6 +15,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
@@ -70,6 +71,9 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 	spaceID := coretypes.SpaceID(request.Source.OwnerSpaceID)
 	userCtx := facade.NewContextWithUser(ctx, facade.NewUserContext(actorUserID))
 	err = dal4spaceus.RunModuleSpaceWorkerTx(userCtx, tx, spaceID, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+		if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
+			return err
+		}
 		fingerprint, happeningID := sourceLinkedDateTaskFingerprint(request)
 		happening := new(dbo4calendarius.HappeningDbo)
 		happeningRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(spaceID, happeningID), happening)

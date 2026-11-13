@@ -2,6 +2,7 @@ package facade4calendarius
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -721,4 +722,104 @@ func TestPlanSourceLinkedDateTask_TxErrors(t *testing.T) {
 	})
 }
 
+func TestSourceLinkedDateTaskRefusesGatedHomeBeforeCreateReplayOrUpdate(t *testing.T) {
+	for _, action := range []string{"create", "replay", "update"} {
+		t.Run(action, func(t *testing.T) {
+			ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+			seedSpaceForPrices(t, ctx, db)
+			provider := NewSourceLinkedDateTaskProvider()
+			original := linkedDateTaskRequest("gated-original", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive)
+			apply := func(request calendariusmodels.MutateSourceLinkedDateTaskRequest) error {
+				return db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+					plan, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, request)
+					if err != nil {
+						if plan != nil {
+							t.Fatal("refusal returned an applicable plan")
+						}
+						return err
+					}
+					return plan.Apply(ctx, tx)
+				})
+			}
+			request := original
+			if action != "create" {
+				if err := apply(original); err != nil {
+					t.Fatal("ordinary ungated creation failed", err)
+				}
+			}
+			if action == "update" {
+				request.OperationID = "gated-update"
+				request.ExpectedRevision = 1
+				request.DueDate = "2026-10-05"
+			}
+			_, happeningID := sourceLinkedDateTaskFingerprint(request)
+			rows := []dalrecord.Record{
+				dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(pricesTestSpaceID, happeningID), new(dbo4calendarius.HappeningDbo)),
+				dalrecord.NewRecordWithData(dbo4calendarius.NewSourceLinkedDateTaskRevisionKey(pricesTestSpaceID, happeningID, 1), new(dbo4calendarius.SourceLinkedDateTaskRevisionDbo)),
+				dalrecord.NewRecordWithData(dbo4calendarius.NewSourceLinkedDateTaskRevisionKey(pricesTestSpaceID, happeningID, 2), new(dbo4calendarius.SourceLinkedDateTaskRevisionDbo)),
+				dalrecord.NewRecordWithData(dbo4calendarius.NewSourceLinkedDateTaskReceiptKey(pricesTestSpaceID, sourceLinkedDateTaskReceiptID(original.Source, pricesTestUserID, original.OperationID)), new(dbo4calendarius.SourceLinkedDateTaskReceiptDbo)),
+				dalrecord.NewRecordWithData(dbo4calendarius.NewSourceLinkedDateTaskReceiptKey(pricesTestSpaceID, sourceLinkedDateTaskReceiptID(request.Source, pricesTestUserID, request.OperationID)), new(dbo4calendarius.SourceLinkedDateTaskReceiptDbo)),
+			}
+			snapshot := func() string {
+				t.Helper()
+				values := make([]any, len(rows))
+				for i, row := range rows {
+					if err := db.Get(ctx, row); err != nil {
+						if !dalrecord.IsNotFound(err) {
+							t.Fatal(err)
+						}
+					} else {
+						values[i] = row.Data()
+					}
+				}
+				raw, err := json.Marshal(values)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(raw)
+			}
+			setCalendarNamedTestGate(t, db, pricesTestSpaceID, "example.product")
+			before := snapshot()
+			if err := apply(request); !errors.Is(err, facade.ErrUnauthorized) {
+				t.Fatal("gated source-linked write or replay admitted", action, err)
+			}
+			if after := snapshot(); after != before {
+				t.Fatal("refusal changed happening/revision/receipt", before, after)
+			}
+			// Removing the gate permits the same ordinary request; no owner exemption
+			// or alternative authority route is introduced for this source provider.
+			setCalendarNamedTestGate(t, db, pricesTestSpaceID, "")
+			if err := apply(request); err != nil {
+				t.Fatal("ordinary ungated request refused", err)
+			}
+		})
+	}
+}
 
+func TestSourceLinkedDateTaskRechecksGateOnCallerTransactionRetry(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	provider := NewSourceLinkedDateTaskProvider()
+	request := linkedDateTaskRequest("gated-retry", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive)
+	wrapped := &recurringAuthRetryDB{DB: db, afterFirst: func() { setCalendarNamedTestGate(t, db, pricesTestSpaceID, "example.product") }}
+	err := wrapped.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		plan, err := provider.PlanSourceLinkedDateTask(ctx, tx, pricesTestUserID, request)
+		if err != nil {
+			return err
+		}
+		return plan.Apply(ctx, tx)
+	})
+	if !errors.Is(err, facade.ErrUnauthorized) || wrapped.attempts != 2 {
+		t.Fatal("retry did not use current caller-TX gate", wrapped.attempts, err)
+	}
+	_, id := sourceLinkedDateTaskFingerprint(request)
+	for _, key := range []*dalrecord.Key{
+		dbo4calendarius.NewHappeningKey(pricesTestSpaceID, id),
+		dbo4calendarius.NewSourceLinkedDateTaskRevisionKey(pricesTestSpaceID, id, 1),
+		dbo4calendarius.NewSourceLinkedDateTaskReceiptKey(pricesTestSpaceID, sourceLinkedDateTaskReceiptID(request.Source, pricesTestUserID, request.OperationID)),
+	} {
+		if err := db.Get(ctx, dalrecord.NewRecordWithData(key, new(map[string]any))); !dalrecord.IsNotFound(err) {
+			t.Fatal("aborted/refused attempt persisted a record", key, err)
+		}
+	}
+}
