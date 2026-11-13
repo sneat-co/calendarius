@@ -161,3 +161,42 @@ func TestOrdinaryCalendarSharedPublicWorkerRechecksGateOnRetry(t *testing.T) {
 	require.Equal(t, 2, retry.attempts)
 	require.Equal(t, before, ordinaryCalendarSnapshot(t, db, made.HappeningID))
 }
+
+func TestOrdinaryCalendarCounterpartyCannotConfirmGatedAgreementOwner(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(t.Context())
+	input := seedBilateralOffer(t, ctx, db)
+	before := getFinancialAgreement(t, ctx, db, bilateralOwnerSpaceID, input.AgreementID)
+	setCalendarNamedTestGate(t, db, bilateralOwnerSpaceID, "example.product")
+	// The caller legitimately owns the UNGATED counterpart, so the owner
+	// policy must refuse independently of the caller-space membership check.
+	request := confirmRequest(input, bilateralPartySpaceID, "gated-owner-party-confirm", 1)
+	_, err := newTestFinancialAgreementService(db).Confirm(ctx, bilateralPartyUserID, request)
+	require.ErrorIs(t, err, facade.ErrUnauthorized)
+	require.Equal(t, before, getFinancialAgreement(t, ctx, db, bilateralOwnerSpaceID, input.AgreementID))
+	for _, target := range []coretypes.SpaceID{bilateralOwnerSpaceID, bilateralPartySpaceID} {
+		_, exists := getFinancialAgreementGrant(ctx, db, target, string(bilateralOwnerSpaceID), input.AgreementID)
+		require.False(t, exists, "denied owner policy must not mint either reporting grant")
+	}
+	operation := dbo4calendarius.NewFinancialAgreementOperationRecord(bilateralOwnerSpaceID, input.AgreementID, request.OperationID, new(dbo4calendarius.FinancialAgreementOperationDbo))
+	exists, err := db.Exists(ctx, operation.Key())
+	require.NoError(t, err)
+	require.False(t, exists, "the refusal must not create a replay receipt")
+	grantReads := 0
+	err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		// Exercise the grant loader's independent owner boundary directly.
+		// It must refuse BEFORE even querying the foreign grant records.
+		guarded := confirmEdgeMockTx{ReadwriteTransaction: tx, failGetMulti: func([]record.Record) error { grantReads++; return nil }}
+		_, err := loadFinancialAgreementGrantRecords(ctx, guarded, input.OwnerSpaceID, input.AgreementID, before.FinancialAgreementSnapshotDbo)
+		return err
+	})
+	require.ErrorIs(t, err, facade.ErrUnauthorized)
+	require.Zero(t, grantReads)
+	setCalendarNamedTestGate(t, db, bilateralOwnerSpaceID, "")
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		grants, err := loadFinancialAgreementGrantRecords(ctx, tx, input.OwnerSpaceID, input.AgreementID, before.FinancialAgreementSnapshotDbo)
+		require.NoError(t, err)
+		require.Len(t, grants.targets, 2)
+		require.Len(t, grants.records, 2)
+		return nil
+	}))
+}

@@ -502,9 +502,6 @@ func loadFinancialAgreementGrantRecords(ctx context.Context, tx dal.ReadwriteTra
 		multiGet[i] = record
 		result.records[target.spaceID] = record
 	}
-	if len(multiGet) == 0 {
-		return result, nil
-	}
 	if err := tx.GetMulti(ctx, multiGet); err != nil && !dalrecord.IsNotFound(err) {
 		return result, err
 	}
