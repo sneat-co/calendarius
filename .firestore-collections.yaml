@@ -1,9 +1,10 @@
-# generated — do not edit; source sneat-datatug@fbd13dcce9431de73867514d81a2f79d50275530
-# Regenerate in sneat-co/sneat-datatug: python3 tools/collections/collections.py snapshot --target calendarius --out <this file>
+# generated — do not edit; source sneat-datatug@ece9f2ed1335da16698ee5d0a5e629f08a060838
+# Regenerate in sneat-co/sneat-datatug: python3 tools/collections/fscheck.py snapshot --target calendarius --out <this file>
 # A new collection: add its definition in sneat-datatug, get the owner's approval of the layout, then regenerate.
+# sneat-datatug ./check.sh fails when this file differs from a regeneration (snapshot-drift).
 # Read first: https://github.com/sneat-co/sneat-specs/blob/main/standards/data-storage-design.md
 format: firestore-collections/v1
-source: sneat-co/sneat-datatug@fbd13dcce9431de73867514d81a2f79d50275530
+source: sneat-co/sneat-datatug@ece9f2ed1335da16698ee5d0a5e629f08a060838
 collections:
 - path: spaces/{space}
   owner: spaceus

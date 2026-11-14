@@ -1,0 +1,6 @@
+# The generated Firestore collections snapshot may change only with the owner's review.
+# `@sneat-co/storage-owners` is a PLACEHOLDER team: create it with the owner as its only
+# member, or replace it with the owner's own account. sneat-co/sneat-datatug ./check.sh
+# also fails when this file differs from a regeneration (snapshot-drift).
+/.firestore-collections.yaml @sneat-co/storage-owners
+/.github/CODEOWNERS @sneat-co/storage-owners

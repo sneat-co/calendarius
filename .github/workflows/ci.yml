@@ -64,12 +64,15 @@ jobs:
   # Every Firestore path the backend builds (writes and queries) must be defined
   # in sneat-co/sneat-datatug. .firestore-collections.yaml is the snapshot
   # generated from there: do not edit it; add the definition in sneat-datatug,
-  # get the owner's approval of the layout, then regenerate it.
+  # get the owner's approval of the layout, then regenerate it. The token below
+  # is used only to download modules; it is read-write today because the
+  # fleet has one CI token: replace it with a read-only one when one exists.
+  # A forked or Dependabot pull request gets no secret and fails here.
   firestore-collections:
     needs: architecture
-    uses: sneat-co/cicd/.github/workflows/firestore-collections.yml@c466f6263ba7cf09c8c5c4b8646ed5431f41a2eb
+    uses: sneat-co/cicd/.github/workflows/firestore-collections.yml@0b37a63fc385f687e714e27f400b52da44e95871
     with:
-      cicd-ref: c466f6263ba7cf09c8c5c4b8646ed5431f41a2eb
+      cicd-ref: 0b37a63fc385f687e714e27f400b52da44e95871
     secrets:
       GO_PRIVATE_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
 

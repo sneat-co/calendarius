@@ -26,4 +26,8 @@ https://github.com/sneat-co/sneat-libs/blob/main/docs/extension-standards/README
 Read the data storage principles before adding or changing any stored record, collection
 or document path: https://github.com/sneat-co/sneat-specs/blob/main/standards/data-storage-design.md
 CI (`firestore-collections`) fails on a Firestore path that is not in the generated
-`.firestore-collections.yaml`; new paths are defined in sneat-co/sneat-datatug first.
+`.firestore-collections.yaml`; new paths are defined in sneat-co/sneat-datatug first. When it
+fails, its message is the instruction to follow: add the definition there, get the owner's
+approval of the layout, regenerate the snapshot. Never edit the snapshot by hand or work around
+the check (it fails closed on keys it cannot follow, such as a constructor called through a func
+value or a helper that builds from a field).
