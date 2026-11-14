@@ -1,0 +1,67 @@
+# generated — do not edit; source sneat-datatug@fbd13dcce9431de73867514d81a2f79d50275530
+# Regenerate in sneat-co/sneat-datatug: python3 tools/collections/collections.py snapshot --target calendarius --out <this file>
+# A new collection: add its definition in sneat-datatug, get the owner's approval of the layout, then regenerate.
+# Read first: https://github.com/sneat-co/sneat-specs/blob/main/standards/data-storage-design.md
+format: firestore-collections/v1
+source: sneat-co/sneat-datatug@fbd13dcce9431de73867514d81a2f79d50275530
+collections:
+- path: spaces/{space}
+  owner: spaceus
+  review: existing — not reviewed
+- path: spaces/{space}/_capabilityReservations/{commandKey}
+  owner: spaceus
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/days/{date}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/eventHappeningAudits/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/eventHappeningReceipts/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/financialAgreementEnrollments/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/financialAgreementGrants/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/financialAgreements/{agreement}/operations/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/financialAgreements/{agreement}/revisions/{revision}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/financialAgreements/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/financialEnrollmentOperations/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/happenings/{happening}/linkedDateTaskRevisions/{revision}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/happenings/{happening}/priceRevisions/{revision}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/happenings/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/hierarchyAttachmentReceipts/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/linkedDateTaskOperations/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/responsibilityCompletions/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/calendarius/responsibilityReceipts/{id}
+  owner: calendarius
+  review: existing — not reviewed
+- path: spaces/{space}/ext/contactus/contacts/{contact}
+  owner: contactus
+  review: not defined in sneat-datatug yet
+- path: spaces/{space}/ext/{extension}
+  owner: spaceus
+  review: existing — not reviewed

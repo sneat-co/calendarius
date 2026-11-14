@@ -20,3 +20,10 @@ Key rules:
 
 Backend wiring, frontend apps, and UX:
 https://github.com/sneat-co/sneat-libs/blob/main/docs/extension-standards/README.md
+
+## Storing data
+
+Read the data storage principles before adding or changing any stored record, collection
+or document path: https://github.com/sneat-co/sneat-specs/blob/main/standards/data-storage-design.md
+CI (`firestore-collections`) fails on a Firestore path that is not in the generated
+`.firestore-collections.yaml`; new paths are defined in sneat-co/sneat-datatug first.
