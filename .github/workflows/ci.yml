@@ -70,9 +70,9 @@ jobs:
   # A forked or Dependabot pull request gets no secret and fails here.
   firestore-collections:
     needs: architecture
-    uses: sneat-co/cicd/.github/workflows/firestore-collections.yml@0b37a63fc385f687e714e27f400b52da44e95871
+    uses: sneat-co/cicd/.github/workflows/firestore-collections.yml@660ac0d659efa140bf92ef7d6c776b0cf10c427e
     with:
-      cicd-ref: 0b37a63fc385f687e714e27f400b52da44e95871
+      cicd-ref: 660ac0d659efa140bf92ef7d6c776b0cf10c427e
     secrets:
       GO_PRIVATE_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
 
