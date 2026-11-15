@@ -29,11 +29,11 @@ func deleteHappeningTx(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, 
 			return
 		}
 	}
-	// Deleting the entry drops every show role on it and on its slots: each
-	// needs the right to remove it (show_role_grants.go).
+	// Deleting the entry drops every show role on it: each needs the right to
+	// remove it (show_role_grants.go).
 	entry := happeningOrBrief(params)
 	if err = authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), entry,
-		happeningShowRoleChanges(entry.Related, entry.Slots, nil, nil)); err != nil {
+		showRoleChangesBetween(entry.Related, nil)); err != nil {
 		return fmt.Errorf("%w; delete_happening removes every role on the entry", err)
 	}
 	if !params.Happening.Record.Exists() || params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {

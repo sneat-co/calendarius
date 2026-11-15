@@ -40,21 +40,12 @@ func updateHappeningSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransactio
 
 	slot := &request.Slot.HappeningSlot
 
-	existingSlot := params.Happening.Data.GetSlot(request.Slot.ID)
-	if existingSlot == nil && putMode == UpdateSlot {
-		return validation.NewErrBadRequestFieldValue("slot.id", "slot not found by SlotID="+request.Slot.ID)
-	}
-	// The slot is written whole, so show roles it gains or loses are changes
-	// to those roles (show_role_grants.go). A request without related (a time
-	// edit) keeps the slot's show roles and so changes none.
-	if slot.Related == nil {
-		slot.Related = keepShowRoles(slotRelated(existingSlot))
-	}
-	if err = authorizeShowRoleGrants(ctx, tx, params.Space, params.UserID(), params.Happening.Data,
-		showRoleChangesBetween(slotPlace(request.Slot.ID), slotRelated(existingSlot), slot.Related)); err != nil {
+	if err = refuseSlotShowRoles("slot "+request.Slot.ID, slot.Related); err != nil {
 		return err
 	}
-	settleShowRoles(slotRelated(existingSlot), slot.Related, params.UserID(), params.Started)
+	if existingSlot := params.Happening.Data.GetSlot(request.Slot.ID); existingSlot == nil && putMode == UpdateSlot {
+		return validation.NewErrBadRequestFieldValue("slot.id", "slot not found by SlotID="+request.Slot.ID)
+	}
 
 	if params.Happening.Data.Slots == nil {
 		params.Happening.Data.Slots = make(map[string]*dbo4calendarius.HappeningSlot, 1)

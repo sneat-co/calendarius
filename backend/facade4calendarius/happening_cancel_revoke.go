@@ -43,13 +43,8 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 				}
 			}
 
-			var dayAdjustment *dbo4calendarius.SlotAdjustment
-			if request.Date != "" {
-				_, dayAdjustment = calendarDay.Data.GetAdjustment(params.Happening.ID, request.SlotID)
-			}
-			if err = authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), happeningOrBrief(params),
-				showEndingChanges(happeningOrBrief(params), request.SlotID, request.Date, dayAdjustment)); err != nil {
-				return fmt.Errorf("%w%s", err, showEndingSuffix)
+			if err = authorizeShowEnding(ctx, tx, params.Space, params.UserID(), happeningOrBrief(params)); err != nil {
+				return err
 			}
 
 			params.HappeningUpdates = params.Happening.Data.RemoveCancellation()

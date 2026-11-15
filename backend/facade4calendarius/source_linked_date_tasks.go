@@ -124,9 +124,9 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 		// Archiving or reactivating the entry ends or restarts the show, like
 		// a cancellation.
 		if happeningRecord.Exists() {
-			changes := happeningShowRoleChanges(happening.Related, happening.Slots, next.Related, next.Slots)
+			changes := showRoleChangesBetween(happening.Related, next.Related)
 			if next.Status != happening.Status {
-				changes = append(changes, showEndingChanges(happening, "", "", nil)...)
+				changes = append(changes, showEndingChanges(happening)...)
 			}
 			if err := authorizeShowRoleChanges(txCtx, tx, params.Space, actorUserID, happening, changes); err != nil {
 				return err

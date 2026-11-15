@@ -32,9 +32,8 @@ func CancelHappening(ctx facade.ContextWithUser, request dto4calendarius.CancelH
 				if request.Date != "" {
 					return fmt.Errorf("%w: only recurring happenings support canceling a single occurrence by date; a single happening should be canceled without a date", facade.ErrBadRequest)
 				}
-				if err = authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), params.Happening.Data,
-					showEndingChanges(params.Happening.Data, "", "", nil)); err != nil {
-					return fmt.Errorf("%w%s", err, showEndingSuffix)
+				if err = authorizeShowEnding(ctx, tx, params.Space, params.UserID(), params.Happening.Data); err != nil {
+					return err
 				}
 				return cancelSingleHappening(ctx, params, request)
 			case dbo4calendarius.HappeningTypeRecurring:
@@ -97,13 +96,8 @@ func cancelRecurringHappeningInstance(
 		}
 	}
 
-	var dayAdjustment *dbo4calendarius.SlotAdjustment
-	if request.Date != "" {
-		_, dayAdjustment = calendarDay.Data.GetAdjustment(params.Happening.ID, request.SlotID)
-	}
-	if err = authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), happeningOrBrief(params),
-		showEndingChanges(happeningOrBrief(params), request.SlotID, request.Date, dayAdjustment)); err != nil {
-		return fmt.Errorf("%w%s", err, showEndingSuffix)
+	if err = authorizeShowEnding(ctx, tx, params.Space, params.UserID(), happeningOrBrief(params)); err != nil {
+		return err
 	}
 
 	uid := params.UserID()

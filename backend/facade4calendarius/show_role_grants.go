@@ -24,9 +24,14 @@ import (
 	"github.com/strongo/strongoapp/with"
 )
 
-// Who may add or remove a live-show role on a calendar entry (owner decision
-// of 2026-11-15, option B, "owner, admins, and the show's host for
-// moderators"):
+// Live-show roles (host, moderator, caller, speaker) live on the WHOLE entry
+// only (owner, 2026-11-15: "A. Whole entry only"). A slot or a day adjustment
+// may not carry one: every route that writes their related map refuses it
+// (refuseSlotShowRoles). A slot or adjustment that somehow already holds one
+// gives no authority and is not protected.
+//
+// Who may add or remove a show role on the entry (owner decision of
+// 2026-11-15, option B, "owner, admins, and the show's host for moderators"):
 //
 //	host              the Space's owner or admins
 //	moderator         the Space's owner or admins, or the entry's host
@@ -37,6 +42,21 @@ import (
 // Every other role (participant, teacher, organizer, assistant) keeps the rule
 // it had: any member of the Space. Requests that change no show role do not
 // reach the checks here and read nothing more than before.
+//
+// A host or moderator key on the entry counts as it stands, whoever wrote it
+// and whatever its created says, while its holder passes the identity rule
+// below (owner, 2026-11-15: "No grantedAs - do not overcomplicate. Role
+// always can be removed manually"). Accepted consequence: a key written
+// outside these guards (the generic linkage endpoint, backstage issue 702;
+// data from before September 2026) is honoured until an owner or admin
+// removes it. A grant of host or moderator must name a contact bound to a
+// member; removal never needs that.
+//
+// Ending a show: when the entry carries a host, cancelling, revoking a
+// cancellation, rescheduling or adjusting one date of it needs the right to
+// remove that host (coordinator ruling, 2026-11-15; AskStage refunds a
+// cancelled show). Deleting the entry, or its last slot, removes every role
+// on it, so it needs the right to remove each.
 //
 // # Who the acting user is (identity)
 //
@@ -53,58 +73,16 @@ import (
 //     `excluded` nor `ex-member`.
 //
 // Owner or admin means `owner` or `admin` on BOTH the brief and the document.
-// A stale brief, a stale document or a duplicate binding can therefore only
-// take authority away. The user record (users/{user}.spaces) is not read: its
-// path is not in this repository's Firestore path snapshot.
-//
-// # What an entry role is worth
-//
-// Only the happening's own related map counts, as it was BEFORE the request;
-// a slot's or a day adjustment's roles give no authority (owner, 2026-11-15:
-// whole entry only). A stored host or moderator key on the entry counts as it
-// stands, whoever wrote it and whatever its created says; the holder must
-// pass the identity rule above, so it counts only while its holder is a
-// member. Owner, 2026-11-15: "No grantedAs - do not overcomplicate. Role
-// always can be removed manually". Accepted consequence: a key written
-// outside these guards (the generic linkage endpoint, backstage issue 702;
-// data from before September 2026) is honoured until an owner or admin
-// removes it, which they can on every route.
-//
-// # Who may hold host or moderator
-//
-// Only a member of the Space (owner decision 2026-11-15): a grant of host or
-// moderator names a contact bound to a user who passes the identity rule
-// above as that same contact. Removal never needs that, so a departed holder
-// can always be cleaned up. A holder who leaves the Space loses the
-// authority at once, because the acting user must pass the identity rule.
-//
-// # created on a show-role key
-//
-// It is a record of who granted the role and when; it gives no authority.
-// Every route that writes a whole related map (create_happening, add_slot,
-// update_slot, adjust_slot) settles its show-role keys before writing: a key
-// the place already had keeps its stored created; a new key gets the acting
-// user and now. A request can therefore neither forge nor erase created.
-//
-// # Ending a show
-//
-// Cancelling a show, one date of it, or revoking either, ends or restarts the
-// show for its readers (AskStage refunds a cancelled show), so it needs the
-// same right as removing every show role it carries (coordinator ruling,
-// 2026-11-15). Deleting or replacing a day's adjustment needs the right to
-// remove every show-role key stored on it, except an exact copy of the slot's
-// own key (same contact, role and created), which drops no grant.
+// The user record (users/{user}.spaces) is not read: its path is not in this
+// repository's Firestore path snapshot.
 
-// showRoleChange is one show role added to, or removed from, one contact, in
-// one place (the entry, a slot or a day's adjustment).
+// showRoleChange is one show role added to, or removed from, one contact on
+// the entry.
 type showRoleChange struct {
 	contactID string
 	role      dbo4calendarius.HappeningParticipantRole
 	removed   bool
-	place     string
 }
-
-const showRolePlaceEntry = "the entry"
 
 // showRoleIdentity is a user resolved by the identity rule above.
 type showRoleIdentity struct {
@@ -298,46 +276,45 @@ func authorizeShowRoles(
 		return err
 	}
 	for _, change := range changes {
-		if authority.mayChange(actor, change.role) {
-			if grants && !change.removed && (change.role == dbo4calendarius.HappeningParticipantRoleHost ||
-				change.role == dbo4calendarius.HappeningParticipantRoleModerator) {
-				member, err := authority.isMemberContact(change.contactID)
-				if err != nil {
-					return err
-				}
-				if !member {
-					return fmt.Errorf("%w: the %q role can only be given to a member of the Space, and contact %q (on %s) is not bound to one",
-						facade.ErrBadRequest, change.role, change.contactID, change.place)
-				}
+		if !authority.mayChange(actor, change.role) {
+			verb := "add"
+			if change.removed {
+				verb = "remove"
 			}
-			continue
+			return fmt.Errorf("%w: only %s may %s the %q role (contact %q, on the entry)",
+				facade.ErrUnauthorized, whoMayChange(change.role), verb, change.role, change.contactID)
 		}
-		verb := "add"
-		if change.removed {
-			verb = "remove"
+		if grants && !change.removed && (change.role == dbo4calendarius.HappeningParticipantRoleHost ||
+			change.role == dbo4calendarius.HappeningParticipantRoleModerator) {
+			member, err := authority.isMemberContact(change.contactID)
+			if err != nil {
+				return err
+			}
+			if !member {
+				return fmt.Errorf("%w: the %q role can only be given to a member of the Space, and contact %q is not bound to one",
+					facade.ErrBadRequest, change.role, change.contactID)
+			}
 		}
-		return fmt.Errorf("%w: only %s may %s the %q role (contact %q, on %s)",
-			facade.ErrUnauthorized, whoMayChange(change.role), verb, change.role, change.contactID, change.place)
 	}
 	return nil
 }
 
-// showRoleChangesBetween lists the show roles added and removed in one place
-// when its related map is replaced by another.
-func showRoleChangesBetween(place string, before, after dbo4linkage.RelatedModules) (changes []showRoleChange) {
+// showRoleChangesBetween lists the show roles added and removed when the
+// entry's related map is replaced by another (nil: the entry is deleted).
+func showRoleChangesBetween(before, after dbo4linkage.RelatedModules) (changes []showRoleChange) {
 	beforeRoles := dbo4calendarius.ShowRolesInRelated(before)
 	afterRoles := dbo4calendarius.ShowRolesInRelated(after)
 	for contactID, roles := range afterRoles {
 		for _, role := range roles {
 			if !slices.Contains(beforeRoles[contactID], role) {
-				changes = append(changes, showRoleChange{contactID: contactID, role: role, place: place})
+				changes = append(changes, showRoleChange{contactID: contactID, role: role})
 			}
 		}
 	}
 	for contactID, roles := range beforeRoles {
 		for _, role := range roles {
 			if !slices.Contains(afterRoles[contactID], role) {
-				changes = append(changes, showRoleChange{contactID: contactID, role: role, removed: true, place: place})
+				changes = append(changes, showRoleChange{contactID: contactID, role: role, removed: true})
 			}
 		}
 	}
@@ -347,69 +324,27 @@ func showRoleChangesBetween(place string, before, after dbo4linkage.RelatedModul
 	return changes
 }
 
-func slotPlace(slotID string) string { return "slot " + slotID }
-
-// happeningShowRoleChanges lists the show-role changes when an entry and its
-// slots go from before to after. A nil after means the entry is deleted.
-func happeningShowRoleChanges(
-	beforeEntry dbo4linkage.RelatedModules, beforeSlots map[string]*dbo4calendarius.HappeningSlot,
-	afterEntry dbo4linkage.RelatedModules, afterSlots map[string]*dbo4calendarius.HappeningSlot,
-) []showRoleChange {
-	changes := showRoleChangesBetween(showRolePlaceEntry, beforeEntry, afterEntry)
-	slotIDs := slices.Sorted(maps.Keys(beforeSlots))
-	for id := range afterSlots {
-		if beforeSlots[id] == nil {
-			slotIDs = append(slotIDs, id)
+// showEndingChanges is what ending or restarting the show needs the right
+// to: removing each host the entry carries. Without a host, nothing.
+func showEndingChanges(entry *dbo4calendarius.HappeningDbo) (changes []showRoleChange) {
+	held := dbo4calendarius.ShowRolesInRelated(entry.Related)
+	for _, contactID := range slices.Sorted(maps.Keys(held)) {
+		if slices.Contains(held[contactID], dbo4calendarius.HappeningParticipantRoleHost) {
+			changes = append(changes, showRoleChange{contactID: contactID, role: dbo4calendarius.HappeningParticipantRoleHost, removed: true})
 		}
-	}
-	slices.Sort(slotIDs)
-	for _, slotID := range slotIDs {
-		changes = append(changes, showRoleChangesBetween(slotPlace(slotID),
-			slotRelated(beforeSlots[slotID]), slotRelated(afterSlots[slotID]))...)
 	}
 	return changes
 }
 
-// slotRelated is the related map of a slot that may be absent.
-func slotRelated(slot *dbo4calendarius.HappeningSlot) dbo4linkage.RelatedModules {
-	if slot == nil {
-		return nil
-	}
-	return slot.Related
-}
+const showEndingSuffix = "; cancelling, rescheduling or revoking the cancellation of a show (or one date of it) ends or restarts it, which needs the right to remove its host"
 
-// occurrenceRelated is the related map that applies to one occurrence: the
-// day's adjustment when there is one, else the slot it repeats.
-func occurrenceRelated(slot *dbo4calendarius.HappeningSlot, adjustment *dbo4calendarius.SlotAdjustment) dbo4linkage.RelatedModules {
-	if adjustment != nil && adjustment.Adjustment != nil {
-		return adjustment.Adjustment.Related
+// authorizeShowEnding is the check for every route that ends, restarts or
+// moves the show or one date of it.
+func authorizeShowEnding(ctx context.Context, tx dal.ReadSession, space dbo4spaceus.SpaceEntry, userID string, entry *dbo4calendarius.HappeningDbo) error {
+	if err := authorizeShowRoleChanges(ctx, tx, space, userID, entry, showEndingChanges(entry)); err != nil {
+		return fmt.Errorf("%w%s", err, showEndingSuffix)
 	}
-	return slotRelated(slot)
-}
-
-func adjustmentPlace(slotID, date string) string { return "slot " + slotID + " on " + date }
-
-// keepShowRoles is what a slot or adjustment written WITHOUT related keeps:
-// the show-role keys it had (so leaving related out changes no show role).
-// Other roles keep today's behaviour: written whole, an omitted related drops
-// them, as it always did.
-func keepShowRoles(before dbo4linkage.RelatedModules) dbo4linkage.RelatedModules {
-	held := dbo4calendarius.ShowRolesInRelated(before)
-	if len(held) == 0 {
-		return nil
-	}
-	items := make(dbo4linkage.RelatedItems, len(held))
-	for contactID, roles := range held {
-		previous := before[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][contactID]
-		item := &dbo4linkage.RelatedItem{RolesOfItem: make(dbo4linkage.RelationshipRoles, len(roles))}
-		for _, role := range roles {
-			item.RolesOfItem[role] = previous.RolesOfItem[role]
-		}
-		items[contactID] = item
-	}
-	return dbo4linkage.RelatedModules{
-		dbo4calendarius.ParticipantRolesModuleID: {dbo4calendarius.ParticipantRolesCollectionID: items},
-	}
+	return nil
 }
 
 // roleKey is one stored role key, or nil.
@@ -421,58 +356,19 @@ func roleKey(related dbo4linkage.RelatedModules, contactID, role string) *dbo4li
 	return item.RolesOfItem[role]
 }
 
-// settleShowRoles sets created on every show-role key of a caller-supplied
-// related map that is about to be written over before: a key before already
-// had keeps its stored created, a new key gets the acting user and now. So a
-// stored created is always the server's: a request can neither forge it nor
-// erase it, and one that changes only created changes nothing.
-func settleShowRoles(before, after dbo4linkage.RelatedModules, userID string, now time.Time) {
-	for contactID, roles := range dbo4calendarius.ShowRolesInRelated(after) {
-		item := after[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][contactID]
+// stampShowRoles sets created on every show-role key of a caller-supplied
+// entry related map to the acting user and now: created records who granted
+// a role and when, and is never the caller's.
+func stampShowRoles(related dbo4linkage.RelatedModules, userID string, now time.Time) {
+	for contactID, roles := range dbo4calendarius.ShowRolesInRelated(related) {
+		item := related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][contactID]
 		for _, role := range roles {
-			if kept := roleKey(before, contactID, role); kept != nil {
-				stored := *kept
-				item.RolesOfItem[role] = &stored
-				continue
-			}
 			item.RolesOfItem[role] = &dbo4linkage.RelationshipRole{CreatedField: with.CreatedField{
 				Created: with.Created{By: userID, At: now.UTC().Format(time.RFC3339)},
 			}}
 		}
 	}
 }
-
-// droppedAdjustmentKeys lists, as removals, the show-role keys stored on a
-// day's adjustment that is deleted or replaced, where after (what the
-// occurrence has then) keeps the role only through a different key. A key
-// after lacks altogether is already a removal by showRoleChangesBetween; a key
-// that is an exact copy of after's (same created) drops no grant.
-func droppedAdjustmentKeys(place string, dropped, after dbo4linkage.RelatedModules) (changes []showRoleChange) {
-	held := dbo4calendarius.ShowRolesInRelated(dropped)
-	for _, contactID := range slices.Sorted(maps.Keys(held)) {
-		for _, role := range held[contactID] {
-			kept := roleKey(after, contactID, role)
-			if kept == nil || kept.Created == roleKey(dropped, contactID, role).Created {
-				continue
-			}
-			changes = append(changes, showRoleChange{contactID: contactID, role: role, removed: true, place: place})
-		}
-	}
-	return changes
-}
-
-// showEndingChanges is what cancelling (or revoking a cancellation) needs the
-// right to: removing every show role the show carries. Without a date that is
-// the whole entry and its slots; with one, the entry and that occurrence.
-func showEndingChanges(entry *dbo4calendarius.HappeningDbo, slotID, date string, adjustment *dbo4calendarius.SlotAdjustment) []showRoleChange {
-	if date == "" {
-		return happeningShowRoleChanges(entry.Related, entry.Slots, nil, nil)
-	}
-	return append(showRoleChangesBetween(showRolePlaceEntry, entry.Related, nil),
-		showRoleChangesBetween(adjustmentPlace(slotID, date), occurrenceRelated(entry.GetSlot(slotID), adjustment), nil)...)
-}
-
-const showEndingSuffix = "; cancelling a show or one date of it, or revoking that, ends or restarts the show, which needs the right to remove its show roles"
 
 // forgetRole drops one role key of one contact, so that adding it again
 // stamps a new created (a re-grant).
@@ -482,8 +378,8 @@ func forgetRole(related dbo4linkage.RelatedModules, contactID, role string) {
 	}
 }
 
-// refuseShowRolesInRelated is for writers that are not a person's grant at
-// all (scheduled responsibilities): they may not carry a show role.
+// refuseShowRolesInRelated is for writers that may not carry a show role at
+// all: scheduled responsibilities, slots and day adjustments.
 func refuseShowRolesInRelated(related dbo4linkage.RelatedModules) error {
 	held := dbo4calendarius.ShowRolesInRelated(related)
 	contactIDs := slices.Sorted(maps.Keys(held))
@@ -493,6 +389,16 @@ func refuseShowRolesInRelated(related dbo4linkage.RelatedModules) error {
 	return fmt.Errorf("related.%s.%s.%s.rolesOfItem: the show role %q cannot be set here",
 		dbo4calendarius.ParticipantRolesModuleID, dbo4calendarius.ParticipantRolesCollectionID,
 		contactIDs[0], held[contactIDs[0]][0])
+}
+
+// refuseSlotShowRoles is the one check for every route that writes a slot's
+// or a day adjustment's related map: show roles go on the whole entry only.
+func refuseSlotShowRoles(place string, related dbo4linkage.RelatedModules) error {
+	if err := refuseShowRolesInRelated(related); err != nil {
+		return fmt.Errorf("%w: %s: show roles (host, moderator, caller, speaker) go on the whole entry only: %v",
+			facade.ErrBadRequest, place, err)
+	}
+	return nil
 }
 
 // refuseShowRoleRefs is the same refusal for the source-linked date-task

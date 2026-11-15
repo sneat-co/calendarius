@@ -47,7 +47,7 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 	var showRoleChanges []showRoleChange
 	for _, contact := range request.Contacts {
 		if role := contact.RoleOrDefault(); dbo4calendarius.IsHappeningShowRole(role) {
-			showRoleChanges = append(showRoleChanges, showRoleChange{contactID: contact.ID, role: role, place: showRolePlaceEntry})
+			showRoleChanges = append(showRoleChanges, showRoleChange{contactID: contact.ID, role: role})
 		}
 	}
 	if err = authorizeShowRoleGrants(ctx, tx, params.Space, params.UserID(),

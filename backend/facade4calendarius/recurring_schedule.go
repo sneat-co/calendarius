@@ -223,27 +223,12 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			if slices.Contains(adjustment.RequestIDs, requestID) {
 				return nil // already applied to this occurrence: a late retry is a no-op
 			}
-			// Cancelling copies the slot into the day; rescheduling replaces the
-			// day's adjustment with a moved copy of the slot. Either way the
-			// occurrence's show roles may change (show_role_grants.go).
-			// A replaced adjustment deletes the show-role keys stored on it, and
-			// cancelling or reinstating the occurrence ends or restarts the show
-			// for that date: both need the right to remove those roles.
-			before := occurrenceRelated(slot, adjustment)
-			previous, wasCancelled := adjustment.Adjustment, adjustment.Cancellation != nil
-			beforeEnding := showEndingChanges(params.Happening.Data, slotID, localDate, &dbo4calendarius.SlotAdjustment{Adjustment: previous})
-			if err = change(slot, loc, original, adjustment, params.UserID()); err != nil {
+			// Cancelling or rescheduling one date of a show with a host needs the
+			// right to remove the host (show_role_grants.go).
+			if err = authorizeShowEnding(txCtx, tx, params.Space, params.UserID(), params.Happening.Data); err != nil {
 				return err
 			}
-			place := adjustmentPlace(slotID, localDate)
-			changes := showRoleChangesBetween(place, before, occurrenceRelated(slot, adjustment))
-			if previous != nil && adjustment.Adjustment != previous {
-				changes = append(changes, droppedAdjustmentKeys(place, previous.Related, occurrenceRelated(slot, adjustment))...)
-			}
-			if wasCancelled != (adjustment.Cancellation != nil) {
-				changes = append(changes, beforeEnding...)
-			}
-			if err = authorizeShowRoleChanges(txCtx, tx, params.Space, params.UserID(), params.Happening.Data, changes); err != nil {
+			if err = change(slot, loc, original, adjustment, params.UserID()); err != nil {
 				return err
 			}
 			adjustment.RequestIDs = calendariusmodels.AppendRequestID(adjustment.RequestIDs, requestID)
