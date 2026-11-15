@@ -14,6 +14,7 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
@@ -45,6 +46,11 @@ type contactusSpaceProjection struct {
 func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx context.Context, userID, spaceID string, request calendariusmodels.CreateScheduledResponsibilityRequest) (result calendariusmodels.ScheduledResponsibilityMutation, err error) {
 	if err = request.Validate(); err != nil {
 		return result, fmt.Errorf("%w: %v", contract4calendarius.ErrResponsibilityInvalid, err)
+	}
+	if request.HappeningFields != nil {
+		if err = dal4calendarius.RefuseManagedExtKeys(request.HappeningFields.Ext); err != nil {
+			return result, fmt.Errorf("%w: %w", contract4calendarius.ErrResponsibilityInvalid, err)
+		}
 	}
 	fingerprint := responsibilityFingerprint("create", request)
 	space := coretypes.SpaceID(spaceID)

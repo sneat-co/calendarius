@@ -9,6 +9,7 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
@@ -51,6 +52,10 @@ func CreateHappening(
 	// nil-checks request.Happening internally.
 	fillOnceSlotEnds(request)
 	if err = request.Validate(); err != nil {
+		return
+	}
+	// A managing extension's ext key is written by its show entry port only.
+	if err = dal4calendarius.RefuseManagedExtKeys(request.Happening.Ext); err != nil {
 		return
 	}
 	// B'-GAP-1: request.Happening.WithRelated is copied VERBATIM into the new

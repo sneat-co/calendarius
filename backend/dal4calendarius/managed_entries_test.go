@@ -150,3 +150,15 @@ func TestRunHappeningSpaceWorkerTx(t *testing.T) {
 	assert.Equal(t, "Renamed", entry.Data.Title)
 	assert.Equal(t, int64(2), entry.Data.Version)
 }
+
+func TestRefuseManagedExtKeys(t *testing.T) {
+	assert.NoError(t, RefuseManagedExtKeys(map[string]int{"askstage": 1}), "nothing registered")
+	defer RegisterManagingExtension(testManagingExt)()
+	assert.NoError(t, RefuseManagedExtKeys[string, int](nil))
+	assert.NoError(t, RefuseManagedExtKeys(map[string]int{"eventus": 1}))
+	err := RefuseManagedExtKeys(map[coretypes.ExtID]any{"eventus": 1, "askstage": 2})
+	var managed *ManagedEntryError
+	require.ErrorAs(t, err, &managed)
+	assert.Equal(t, testManagingExt, managed.Extension)
+	assert.ErrorIs(t, err, facade.ErrBadRequest)
+}

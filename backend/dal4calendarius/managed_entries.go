@@ -78,3 +78,20 @@ func GuardManagedEntry(happening *dbo4calendarius.HappeningDbo) error {
 	}
 	return nil
 }
+
+// RefuseManagedExtKeys refuses caller-supplied ext data that names a
+// registered managing extension: only that extension's show entry port writes
+// its key. Keys of unregistered extensions pass as before.
+func RefuseManagedExtKeys[K ~string, V any](ext map[K]V) error {
+	if len(ext) == 0 {
+		return nil
+	}
+	managingExtensionsMu.RLock()
+	defer managingExtensionsMu.RUnlock()
+	for key := range ext {
+		if managing, isManaging := managingExtensions[coretypes.ExtID(key)]; isManaging {
+			return &ManagedEntryError{Extension: managing}
+		}
+	}
+	return nil
+}
