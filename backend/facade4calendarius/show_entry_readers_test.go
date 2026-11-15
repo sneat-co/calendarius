@@ -8,6 +8,7 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
@@ -638,38 +639,29 @@ func TestShowEntryCannotBeSoftDeletedThroughTheCalendar(t *testing.T) {
 	assert.Equal(t, []string{"host"}, roles)
 }
 
-// A plain member can write Linkage data the record rules refuse (an empty
-// role key) through the generic linkage route, which stores it without the
-// happening's own validation (a linkage defect, reported separately). The
-// readers do not check Linkage data, so neither breaks on it.
-func TestShowEntryReadersSurviveMemberWrittenLinkage(t *testing.T) {
+// Linkage data on the entry that fails the record's own rules (an empty role
+// key) reaches the readers only as stored data: written before the linkage
+// guard existed, or by a path that skips it. Neither reader checks Linkage
+// data, so neither breaks on it.
+func TestShowEntryReadersSurviveInvalidStoredLinkage(t *testing.T) {
 	for _, tt := range []struct {
-		name    string
-		command dbo4linkage.RolesCommand
+		name string
+		item map[string]any
 	}{
-		{"an empty role of the item", dbo4linkage.RolesCommand{RolesOfItem: []string{""}}},
-		{"an empty role to the item", dbo4linkage.RolesCommand{RolesToItem: []string{""}}},
+		{"an empty role of the item", map[string]any{"rolesOfItem": map[string]any{"": map[string]any{}}}},
+		{"an empty role to the item", map[string]any{"rolesToItem": map[string]any{"": map[string]any{}}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, db, port := newReaderShow(t)
 			grantShowRoles(t, ctx, roleOf(readerHost, dbo4calendarius.HappeningParticipantRoleHost))
-			// The linked contact as contactus stores one: with relatedIDs.
+			// Stored straight on the entry record, past every route.
 			require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-				data := map[string]any{"title": "linked", "status": "active", "relatedIDs": []string{dbo4linkage.NoRelatedID}}
-				return tx.Set(ctx, dalrecord.NewRecordWithData(dal4contactus.NewContactKey(pricesTestSpaceID, "clinked"), &data))
+				return tx.Update(ctx, dbo4calendarius.NewHappeningKey(testShowRef.SpaceID, testShowRef.ShowID), []update.Update{
+					update.ByFieldPath([]string{"related", string(const4contactus.ExtensionID), const4contactus.ContactsCollection, "clinked"}, tt.item),
+				})
 			}))
-			command := tt.command
-			_, err := facade4linkage.UpdateItemRelationships(facade.NewContextWithUserID(ctx, readerUser(readerMember)), dto4linkage.UpdateItemRequest{
-				SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testShowRef.SpaceID},
-				ItemRef:      dbo4linkage.ItemRef{ExtID: "calendarius", Collection: "happenings", ItemID: testShowRef.ShowID},
-				UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: []dbo4linkage.RelationshipItemRolesCommand{{
-					ItemRef: dbo4linkage.ItemRef{ExtID: const4contactus.ExtensionID, Collection: const4contactus.ContactsCollection, ItemID: "clinked"},
-					Add:     &command,
-				}}},
-			})
-			require.NoError(t, err, "the linkage route accepts it")
 			stored := readShowEntry(t, ctx, db)
-			require.Error(t, stored.Validate(), "the stored entry now fails its own record rules")
+			require.ErrorContains(t, stored.Validate(), "relationship key is empty string", "the stored entry fails its own record rules")
 
 			counting := &countingGetter{ReadSession: db}
 			brief, err := port.ShowEntryBrief(ctx, counting, testShowRef)
@@ -682,5 +674,34 @@ func TestShowEntryReadersSurviveMemberWrittenLinkage(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, []string{"host"}, roles)
 		})
+	}
+}
+
+// With the calendar's linkage policy bound, a plain member's change on the
+// show entry through the generic linkage route is refused and stores
+// nothing, the empty role key included.
+func TestShowEntryRefusesMemberLinkageWrites(t *testing.T) {
+	for _, command := range []dbo4linkage.RolesCommand{
+		{RolesOfItem: []string{""}},
+		{RolesOfItem: []string{dbo4calendarius.HappeningParticipantRoleHost}},
+	} {
+		ctx, db, _ := newReaderShow(t)
+		// The member's contact as contactus stores one: with relatedIDs.
+		require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.Update(ctx, dal4contactus.NewContactKey(pricesTestSpaceID, readerMember),
+				[]update.Update{update.ByFieldName("relatedIDs", []string{dbo4linkage.NoRelatedID})})
+		}))
+		before := readShowEntry(t, ctx, db)
+		member := facade.NewContextWithUserID(linkagePolicies(t).Bind(ctx), readerUser(readerMember))
+		_, err := facade4linkage.UpdateItemRelationships(member, dto4linkage.UpdateItemRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testShowRef.SpaceID},
+			ItemRef:      entryRef(testShowRef.ShowID),
+			UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: []dbo4linkage.RelationshipItemRolesCommand{{
+				ItemRef: contactRef(readerMember),
+				Add:     &command,
+			}}},
+		})
+		assert.True(t, isManagedEntryError(err), "%q: want the managed-entry refusal, got %v", command.RolesOfItem, err)
+		assert.Equal(t, before, readShowEntry(t, ctx, db), "nothing stored")
 	}
 }

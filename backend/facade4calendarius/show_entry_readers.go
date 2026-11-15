@@ -68,8 +68,9 @@ func (v *ShowEntries) ShowEntryRoles(ctx context.Context, getter dal.ReadSession
 // kind, title, status, cancellation) and its slot, by the event rules, which
 // check the date, time and UTC offset against the time zone. The entry's
 // Linkage data (related, relatedIDs, the hierarchy) is neither read nor
-// checked: Space members can write it through the generic linkage routes,
-// and it must not take the show's brief down. An entry with no complete
+// checked: the generic linkage routes now refuse changes to a show entry,
+// but data stored before that guard, or by any path that skips it, must not
+// take the show's brief down. An entry with no complete
 // start has a zero Start. It returns nil, nil when there is no show entry
 // (see above).
 func (v *ShowEntries) ShowEntryBrief(ctx context.Context, getter dal.ReadSession, ref ShowEntryRef) (*calendariusmodels.HappeningBrief, error) {
