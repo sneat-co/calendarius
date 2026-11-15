@@ -32,13 +32,18 @@ var (
 
 const testShowTitle = "AMA: home studios"
 
+// unregisteredShowExtID is never registered in this package's tests: an
+// entry marked with it stands for a marker no host guards.
+const unregisteredShowExtID coretypes.ExtID = "otherext"
+
 // newShowDB is a strict (Firestore-like) in-memory database with the Space
-// seeded and AskStage registered as a managing extension.
+// seeded and AskStage registered as a managing extension. Registration lasts
+// for the process, as in production, so it stays for the package's tests.
 func newShowDB(t *testing.T) (context.Context, dal.DB) {
 	t.Helper()
 	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
 	seedSpaceForPrices(t, ctx, db)
-	t.Cleanup(dal4calendarius.RegisterManagingExtension(testShowExt))
+	dal4calendarius.RegisterManagingExtension(testShowExt)
 	return ctx, db
 }
 
@@ -46,16 +51,24 @@ func inTx(ctx context.Context, db dal.DB, f func(ctx context.Context, tx dal.Rea
 	return db.RunReadwriteTransaction(ctx, f)
 }
 
-// createShowEntry creates the entry through the port. A test whose extension
-// is not registered (guard off) registers it for the create only: such an
-// entry stands for one made before an extension was unregistered.
+// createShowEntry creates the entry through the port.
 func createShowEntry(t *testing.T, ctx context.Context, db dal.DB, port *ShowEntries) {
 	t.Helper()
-	if !dal4calendarius.IsRegisteredManagingExtension(port.ext.ID) {
-		defer dal4calendarius.RegisterManagingExtension(port.ext)()
-	}
 	require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return port.CreateShowEntry(ctx, tx, pricesTestUserID, testShowRef, testShowTitle, testShowSched)
+	}))
+}
+
+// createUnregisteredShowEntry stores the port's show entry with its marker
+// under unregisteredShowExtID: a show entry whose extension no host guards
+// (the port cannot create one, so the marker is moved after the create).
+func createUnregisteredShowEntry(t *testing.T, ctx context.Context, db dal.DB) {
+	t.Helper()
+	createShowEntry(t, ctx, db, NewShowEntries(testShowExt))
+	entry := readShowEntry(t, ctx, db)
+	entry.Ext = map[coretypes.ExtID]any{unregisteredShowExtID: map[string]any{"kind": dal4calendarius.ManagedShowKind}}
+	require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(testShowRef.SpaceID, testShowRef.ShowID), entry))
 	}))
 }
 
@@ -107,8 +120,8 @@ func TestCreateShowEntryStoresTheApprovedRecord(t *testing.T) {
 }
 
 func TestCreateShowEntryRequiresItsExtensionRegistered(t *testing.T) {
-	ctx, db := newShowDB(t) // registers testShowExt, not otherext
-	other := NewShowEntries(dal4calendarius.ManagingExtension{ID: "otherext", Title: "Other"})
+	ctx, db := newShowDB(t) // registers testShowExt, never unregisteredShowExtID
+	other := NewShowEntries(dal4calendarius.ManagingExtension{ID: unregisteredShowExtID, Title: "Other"})
 	err := inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return other.CreateShowEntry(ctx, tx, pricesTestUserID, testShowRef, testShowTitle, testShowSched)
 	})
@@ -350,7 +363,7 @@ func TestShowEntryOperationsOnAbsentAndUnmarkedEntries(t *testing.T) {
 		})
 		t.Run(name+"/unmarked", func(t *testing.T) {
 			ctx, db := newShowDB(t)
-			createShowEntry(t, ctx, db, NewShowEntries(dal4calendarius.ManagingExtension{ID: "otherext", Title: "Other"}))
+			createUnregisteredShowEntry(t, ctx, db)
 			assert.ErrorIs(t, inTx(ctx, db, op), ErrNotAShowEntry)
 			entry := readShowEntry(t, ctx, db)
 			require.NotNil(t, entry)
@@ -591,18 +604,19 @@ func TestManagedShowEntryGuardOnCalendarRoutes(t *testing.T) {
 		})
 		t.Run(route.name+"/unregistered-marker", func(t *testing.T) {
 			ctx, db := newShowDB(t)
-			createShowEntry(t, ctx, db, NewShowEntries(dal4calendarius.ManagingExtension{ID: "otherext", Title: "Other"}))
+			createUnregisteredShowEntry(t, ctx, db)
 			assertReachesRoute(t, route, route.call(ctx, db))
 		})
 	}
 }
 
-// With nothing registered the guard is inactive, so nothing changes for
-// anyone until a host wires a managing extension.
-func TestManagedShowEntryGuardInactiveWhenNothingRegistered(t *testing.T) {
-	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
-	seedSpaceForPrices(t, ctx, db)
-	createShowEntry(t, ctx, db, NewShowEntries(testShowExt))
+// The guard is inactive for a marker whose extension is not registered, so
+// nothing changes for anyone until a host wires a managing extension: the
+// unregistered-marker cases above show it per route, and dal4calendarius's
+// TestRegisterManagingExtension with nothing registered at all.
+func TestManagedShowEntryGuardInactiveForAnUnregisteredExtension(t *testing.T) {
+	ctx, db := newShowDB(t)
+	createUnregisteredShowEntry(t, ctx, db)
 	title := "Renamed"
 	require.NoError(t, UpdateHappeningTexts(facade.NewContextWithUserID(ctx, pricesTestUserID),
 		dto4calendarius.UpdateHappeningRequest{HappeningRequest: showHappeningRequest(), Title: &title}))

@@ -31,7 +31,7 @@ func TestRegisterManagingExtension(t *testing.T) {
 	assert.NoError(t, GuardManagedEntry(entry), "nothing registered: the guard is inactive")
 
 	assert.False(t, IsRegisteredManagingExtension("askstage"))
-	unregister := RegisterManagingExtension(testManagingExt)
+	registerManagingExtensionForTest(t, testManagingExt)
 	assert.True(t, IsRegisteredManagingExtension("askstage"))
 	assert.False(t, IsRegisteredManagingExtension("eventus"))
 	err := GuardManagedEntry(entry)
@@ -41,9 +41,11 @@ func TestRegisterManagingExtension(t *testing.T) {
 	assert.Equal(t, "This show is managed in AskStage", err.Error())
 	assert.ErrorIs(t, err, facade.ErrBadRequest)
 
-	unregister()
-	assert.False(t, IsRegisteredManagingExtension("askstage"))
-	assert.NoError(t, GuardManagedEntry(entry), "unregistered again")
+	assert.NotPanics(t, func() { RegisterManagingExtension(testManagingExt) }, "the same extension again is a no-op")
+	assert.True(t, IsRegisteredManagingExtension("askstage"))
+	assert.Panics(t, func() { RegisterManagingExtension(ManagingExtension{ID: "askstage", Title: "Other"}) },
+		"the same ID with another title")
+	assert.Equal(t, "This show is managed in AskStage", GuardManagedEntry(entry).Error(), "the first registration stands")
 }
 
 func TestHasShowMarker(t *testing.T) {
@@ -68,7 +70,7 @@ func TestHasShowMarker(t *testing.T) {
 }
 
 func TestGuardManagedEntry_OtherRegisteredExtensionDoesNotGuard(t *testing.T) {
-	defer RegisterManagingExtension(ManagingExtension{ID: "other", Title: "Other"})()
+	registerManagingExtensionForTest(t, ManagingExtension{ID: "other", Title: "Other"})
 	entry := &dbo4calendarius.HappeningDbo{}
 	entry.Ext = map[coretypes.ExtID]any{"askstage": showMarker()}
 	assert.NoError(t, GuardManagedEntry(entry))
@@ -107,7 +109,7 @@ func TestRunHappeningSpaceWorker_ManagedEntryGuard(t *testing.T) {
 		return entry.Data.Title
 	}
 
-	defer RegisterManagingExtension(testManagingExt)()
+	registerManagingExtensionForTest(t, testManagingExt)
 	called := false
 	err := RunHappeningSpaceWorker(ctx, req, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *HappeningWorkerParams) error {
 		called = true
@@ -133,7 +135,7 @@ func TestRunHappeningSpaceWorkerTx(t *testing.T) {
 	)
 	db := sneatcoretesting.NewMemoryDB()
 	seedMarkedEvent(t, db, spaceID, userID, happeningID)
-	defer RegisterManagingExtension(testManagingExt)()
+	registerManagingExtensionForTest(t, testManagingExt)
 	ctx := facade.NewContextWithUserID(context.Background(), userID)
 	req := dto4calendarius.HappeningRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: spaceID}, HappeningID: happeningID}
 
@@ -157,7 +159,7 @@ func TestRunHappeningSpaceWorkerTx(t *testing.T) {
 
 func TestRefuseManagedExtKeys(t *testing.T) {
 	assert.NoError(t, RefuseManagedExtKeys(map[string]int{"askstage": 1}), "nothing registered")
-	defer RegisterManagingExtension(testManagingExt)()
+	registerManagingExtensionForTest(t, testManagingExt)
 	assert.NoError(t, RefuseManagedExtKeys[string, int](nil))
 	assert.NoError(t, RefuseManagedExtKeys(map[string]int{"eventus": 1}))
 	err := RefuseManagedExtKeys(map[coretypes.ExtID]any{"eventus": 1, "askstage": 2})

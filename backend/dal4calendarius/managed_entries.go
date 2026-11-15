@@ -27,19 +27,23 @@ var (
 
 // RegisterManagingExtension is called by the host when it wires an extension
 // that manages show entries. Until one is registered the guard is inactive.
-// It returns a function that removes the registration again.
-func RegisterManagingExtension(ext ManagingExtension) (unregister func()) {
+//
+// Registration lasts for the process: there is no unregister. Registering the
+// same extension again is a no-op; the same ID with another title panics.
+// Rolling back the host wiring to a build without registration leaves show
+// entries unguarded for that time; the pre-wiring production check (entries
+// with the marker, and any prices/agreements on them) must be repeated before
+// re-enabling.
+func RegisterManagingExtension(ext ManagingExtension) {
 	if ext.ID == "" || ext.Title == "" {
 		panic("managing extension requires an ID and a title")
 	}
 	managingExtensionsMu.Lock()
 	defer managingExtensionsMu.Unlock()
-	managingExtensions[ext.ID] = ext
-	return func() {
-		managingExtensionsMu.Lock()
-		defer managingExtensionsMu.Unlock()
-		delete(managingExtensions, ext.ID)
+	if registered, ok := managingExtensions[ext.ID]; ok && registered != ext {
+		panic("managing extension " + string(ext.ID) + " is already registered with another title")
 	}
+	managingExtensions[ext.ID] = ext
 }
 
 // IsRegisteredManagingExtension reports whether extID is registered now.

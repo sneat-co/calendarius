@@ -27,7 +27,7 @@ import (
 
 func registerShowExt(t *testing.T) {
 	t.Helper()
-	t.Cleanup(dal4calendarius.RegisterManagingExtension(testShowExt))
+	dal4calendarius.RegisterManagingExtension(testShowExt) // for the process, as in production
 }
 
 func assertManagedKeyRefused(t *testing.T, err error) {
@@ -153,7 +153,7 @@ func TestCreateEventHappeningRefusesAManagedShowAsParent(t *testing.T) {
 
 func TestCreateEventHappeningAcceptsAParentWithAnUnregisteredMarker(t *testing.T) {
 	ctx, db := newShowDB(t)
-	createShowEntry(t, ctx, db, NewShowEntries(dal4calendarius.ManagingExtension{ID: "otherext", Title: "Other"}))
+	createUnregisteredShowEntry(t, ctx, db)
 	_, err := NewEventHappeningsFacade(db).CreateEventHappening(ctx, pricesTestUserID, string(pricesTestSpaceID), calendariusmodels.CreateEventHappeningRequest{
 		RequestID: "req-child", Spec: calendariusmodels.EventHappeningSpec{Title: "Child"},
 		ParentHappeningID: pricesTestHappeningID, ExpectedParentVersion: 1,
@@ -198,7 +198,7 @@ func TestSetExtensionDataRefusesAnotherKeyOnAManagedShow(t *testing.T) {
 
 func TestSetExtensionDataAddsAKeyBesideAnUnregisteredMarker(t *testing.T) {
 	ctx, db := newShowDB(t)
-	createShowEntry(t, ctx, db, NewShowEntries(dal4calendarius.ManagingExtension{ID: "otherext", Title: "Other"}))
+	createUnregisteredShowEntry(t, ctx, db)
 	require.NoError(t, NewRecurringFacade(db).SetExtensionData(ctx, string(pricesTestSpaceID), pricesTestHappeningID, "eventus", json.RawMessage(`{"v":1}`)))
 	assert.Equal(t, map[string]any{"v": float64(1)}, readShowEntry(t, ctx, db).Ext["eventus"])
 }
@@ -211,7 +211,7 @@ func TestDeleteShowEntryNeedsTheRightToRemoveItsRoles(t *testing.T) {
 	for _, actor := range []string{actorOwner, actorAdmin, actorMember, actorHost, actorModerator} {
 		t.Run(actor, func(t *testing.T) {
 			ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
-			t.Cleanup(dal4calendarius.RegisterManagingExtension(testShowExt))
+			registerShowExt(t)
 			turnIntoShowEntry(t, ctx, db)
 			err := inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 				return port.DeleteShowEntry(ctx, tx, grantsUser(actor), testShowRef)
