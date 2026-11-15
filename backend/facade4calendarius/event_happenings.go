@@ -12,6 +12,7 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
@@ -95,6 +96,11 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 				parent, loadErr := loadEventHappeningDbo(txCtx, tx, space, parentID)
 				if loadErr != nil {
 					return loadErr
+				}
+				// Attaching a child changes the parent's relationships and
+				// version: a managed show is changed in its product only.
+				if err = dal4calendarius.GuardManagedEntry(parent); err != nil {
+					return err
 				}
 				if parent.Kind != dbo4calendarius.HappeningKindEvent ||
 					(parent.Type != dbo4calendarius.HappeningTypeSingle && parent.Type != dbo4calendarius.HappeningTypeRecurring) {
@@ -238,6 +244,10 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 			dbo, loadErr := loadEventHappeningDbo(txCtx, tx, space, happeningID)
 			if loadErr != nil {
 				return loadErr
+			}
+			// A show entry another extension manages is changed there only.
+			if err = dal4calendarius.GuardManagedEntry(dbo); err != nil {
+				return err
 			}
 			if dbo.Kind != dbo4calendarius.HappeningKindEvent ||
 				(dbo.Type != dbo4calendarius.HappeningTypeSingle && dbo.Type != dbo4calendarius.HappeningTypeRecurring) {

@@ -108,6 +108,9 @@ func (f *RecurringScheduleFacade) CreateRecurringHappening(
 	if err = request.Validate(); err != nil {
 		return result, err
 	}
+	if err = dal4calendarius.RefuseManagedExtKeys(request.Extensions); err != nil {
+		return result, err
+	}
 	happeningID := recurringScheduleHappeningID(spaceID, request.RequestID)
 	result = calendariusmodels.RecurringHappeningMutation{HappeningID: happeningID, Disposition: calendariusmodels.RecurringHappeningCreated}
 	for i := range request.Slots {

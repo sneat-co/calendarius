@@ -11,6 +11,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -168,6 +169,9 @@ func (f *RecurringFacade) GetRecurring(ctx context.Context, spaceID, happeningID
 
 // SetExtensionData updates one extension-owned blob without changing calendar fields.
 func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeningID, extensionID string, data json.RawMessage) error {
+	if err := dal4calendarius.RefuseManagedExtKeys(map[string]json.RawMessage{extensionID: data}); err != nil {
+		return err
+	}
 	var decoded any
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return fmt.Errorf("invalid extension JSON: %w", err)
@@ -176,6 +180,10 @@ func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeni
 		dbo := new(dbo4calendarius.HappeningDbo)
 		record := dalrecord.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
 		if err := tx.Get(ctx, record); err != nil {
+			return err
+		}
+		// A managed show's ext is the managing extension's: no other key joins it.
+		if err := dal4calendarius.GuardManagedEntry(dbo); err != nil {
 			return err
 		}
 		if dbo.Ext == nil {

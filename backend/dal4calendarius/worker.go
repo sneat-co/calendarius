@@ -1,11 +1,14 @@
 package dal4calendarius
 
 import (
+	"context"
 	"fmt"
+	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
+	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
@@ -24,15 +27,49 @@ type HappeningWorkerParams struct {
 
 type HappeningWorker = func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *HappeningWorkerParams) (err error)
 
+// HappeningWorkerOption adjusts RunHappeningSpaceWorker for one route.
+type HappeningWorkerOption uint8
+
+// AllowManagedEntry lets a route run on an entry managed by a registered
+// extension (see GuardManagedEntry). Only the participant routes and the show
+// entry port pass it.
+const AllowManagedEntry HappeningWorkerOption = 1
+
 func RunHappeningSpaceWorker(
 	ctx facade.ContextWithUser,
 	request dto4calendarius.HappeningRequest,
 	happeningWorker HappeningWorker,
+	options ...HappeningWorkerOption,
 ) (err error) {
 	if err = request.Validate(); err != nil {
 		return validation.NewBadRequestError(err)
 	}
-	moduleSpaceWorker := func(
+	return RunCalendariusSpaceWorker(ctx, request.SpaceRequest, happeningSpaceWorker(request, happeningWorker, options))
+}
+
+// RunHappeningSpaceWorkerTx is RunHappeningSpaceWorker inside a transaction
+// the caller already opened: the same membership check, guards and event
+// version bump, with the caller's own reads before and writes after it.
+func RunHappeningSpaceWorkerTx(
+	ctx facade.ContextWithUser,
+	tx dal.ReadwriteTransaction,
+	request dto4calendarius.HappeningRequest,
+	happeningWorker HappeningWorker,
+	options ...HappeningWorkerOption,
+) (err error) {
+	if err = request.Validate(); err != nil {
+		return validation.NewBadRequestError(err)
+	}
+	return dal4spaceus.RunModuleSpaceWorkerTx(ctx, tx, request.SpaceID, const4calendarius.ExtensionID,
+		new(dbo4calendarius.CalendariusSpaceDbo), happeningSpaceWorker(request, happeningWorker, options))
+}
+
+func happeningSpaceWorker(
+	request dto4calendarius.HappeningRequest,
+	happeningWorker HappeningWorker,
+	options []HappeningWorkerOption,
+) func(facade.ContextWithUser, dal.ReadwriteTransaction, *CalendariusSpaceWorkerParams) error {
+	return func(
 		ctx facade.ContextWithUser,
 		tx dal.ReadwriteTransaction,
 		moduleSpaceParams *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo],
@@ -56,26 +93,19 @@ func RunHappeningSpaceWorker(
 		if params.Happening.Data.SourceLinkedDateTask != nil {
 			return validation.NewBadRequestError(fmt.Errorf("source-linked date task must be changed through its source owner"))
 		}
+		// The same rule for an entry another extension manages as a show:
+		// only the routes that pass AllowManagedEntry may touch it.
+		if !slices.Contains(options, AllowManagedEntry) {
+			if err = GuardManagedEntry(params.Happening.Data); err != nil {
+				return err
+			}
+		}
 
 		if err = happeningWorker(ctx, tx, params); err != nil {
 			return err
 		}
-		eventMutation := params.Happening.Data.Kind == dbo4calendarius.HappeningKindEvent &&
-			(len(params.HappeningUpdates) > 0 || params.Happening.Record.HasChanged())
-		if eventMutation {
-			if params.Happening.Data.Version >= calendariusmodels.EventHappeningMaxSafeInteger {
-				return fmt.Errorf("event Happening version cannot be incremented beyond %d", calendariusmodels.EventHappeningMaxSafeInteger)
-			}
-			params.Happening.Data.Version++
-			params.HappeningUpdates = append(params.HappeningUpdates, update.ByFieldName("version", params.Happening.Data.Version))
-			if err = params.Happening.Data.Validate(); err != nil {
-				return fmt.Errorf("event Happening is invalid after mutation: %w", err)
-			}
-		}
-		if len(params.HappeningUpdates) > 0 {
-			if err = tx.Update(ctx, params.Happening.Key, params.HappeningUpdates); err != nil {
-				return fmt.Errorf("failed to update happening record: %w", err)
-			}
+		if err = SaveHappeningUpdates(ctx, tx, params); err != nil {
+			return err
 		}
 		// The brief is refreshed FROM the happening record, so it may only be
 		// written when that record actually exists. On a brief-only path the
@@ -117,5 +147,27 @@ func RunHappeningSpaceWorker(
 		}
 		return nil
 	}
-	return RunCalendariusSpaceWorker(ctx, request.SpaceRequest, moduleSpaceWorker)
+}
+
+// SaveHappeningUpdates writes params.HappeningUpdates to the happening record,
+// bumping an event's version first.
+func SaveHappeningUpdates(ctx context.Context, tx dal.ReadwriteTransaction, params *HappeningWorkerParams) (err error) {
+	eventMutation := params.Happening.Data.Kind == dbo4calendarius.HappeningKindEvent &&
+		(len(params.HappeningUpdates) > 0 || params.Happening.Record.HasChanged())
+	if eventMutation {
+		if params.Happening.Data.Version >= calendariusmodels.EventHappeningMaxSafeInteger {
+			return fmt.Errorf("event Happening version cannot be incremented beyond %d", calendariusmodels.EventHappeningMaxSafeInteger)
+		}
+		params.Happening.Data.Version++
+		params.HappeningUpdates = append(params.HappeningUpdates, update.ByFieldName("version", params.Happening.Data.Version))
+		if err = params.Happening.Data.Validate(); err != nil {
+			return fmt.Errorf("event Happening is invalid after mutation: %w", err)
+		}
+	}
+	if len(params.HappeningUpdates) > 0 {
+		if err = tx.Update(ctx, params.Happening.Key, params.HappeningUpdates); err != nil {
+			return fmt.Errorf("failed to update happening record: %w", err)
+		}
+	}
+	return nil
 }

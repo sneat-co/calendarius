@@ -42,6 +42,8 @@ func httpSaveFinancialAgreement(w http.ResponseWriter, r *http.Request) {
 func financialAgreementSaveHTTPError(err error) (status int, code, message string) {
 	status, code, message = http.StatusInternalServerError, "internal", "Calendarius could not save this financial agreement"
 	switch {
+	case managedEntryMessage(err) != "":
+		status, code, message = http.StatusBadRequest, managedEntryCode, managedEntryMessage(err)
 	case errors.Is(err, facade4calendarius.ErrFinancialAgreementConflict):
 		status, code, message = http.StatusConflict, "conflict", err.Error()
 	case errors.Is(err, facade4calendarius.ErrFinancialAgreementNotFound), errors.Is(err, facade4calendarius.ErrFinancialAgreementInvalidRequest), errors.Is(err, entityreferences.ErrReferenceNotFound):
