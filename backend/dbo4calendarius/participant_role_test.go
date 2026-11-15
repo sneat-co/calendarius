@@ -21,6 +21,9 @@ func TestEveryHappeningParticipantRoleConstIsWellKnown(t *testing.T) {
 		HappeningParticipantRoleTeacher,
 		HappeningParticipantRoleOrganizer,
 		HappeningParticipantRoleAssistant,
+		HappeningParticipantRoleHost,
+		HappeningParticipantRoleModerator,
+		HappeningParticipantRoleCaller,
 	}
 	for _, role := range declared {
 		if !slices.Contains(HappeningParticipantWellKnownRoles, role) {
@@ -38,12 +41,15 @@ func TestEveryHappeningParticipantRoleConstIsWellKnown(t *testing.T) {
 // persisted as `rolesOfItem` map KEYS in every space's happening documents, so
 // renaming one is a data migration, not a refactor.
 func TestHappeningParticipantRoleValues(t *testing.T) {
-	want := []string{"participant", "teacher", "organizer", "assistant"}
+	want := []string{"participant", "teacher", "organizer", "assistant", "host", "moderator", "caller"}
 	got := []string{
 		HappeningParticipantRoleParticipant,
 		HappeningParticipantRoleTeacher,
 		HappeningParticipantRoleOrganizer,
 		HappeningParticipantRoleAssistant,
+		HappeningParticipantRoleHost,
+		HappeningParticipantRoleModerator,
+		HappeningParticipantRoleCaller,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("participant role values changed: got %v, want %v (this is stored data)", got, want)
@@ -58,7 +64,8 @@ func TestIsKnownHappeningParticipantRole(t *testing.T) {
 	}
 	// The empty string must NOT be known: "no role supplied" is resolved to the
 	// default by the request layer, never treated as a valid stored role key.
-	for _, role := range []string{"", "Teacher", "TEACHER", " teacher", "student", "owner", "event-attendee"} {
+	for _, role := range []string{"", "Teacher", "TEACHER", " teacher", "student", "owner", "event-attendee",
+		"Host", "HOST", " host", "event-host", "Moderator", "Caller", "callers", "spectator", "speaker", "onAir"} {
 		if IsKnownHappeningParticipantRole(role) {
 			t.Errorf("IsKnownHappeningParticipantRole(%q) = true, want false", role)
 		}
@@ -121,4 +128,29 @@ func TestValidateHappeningParticipantRolesInRelated(t *testing.T) {
 		}
 		assert.Error(t, ValidateHappeningParticipantRolesInRelated(rel))
 	})
+}
+
+// TestShowRolesAreAdditive pins that the live-show roles were ADDED after the
+// four roles every stored happening may already hold: same values, same order,
+// same default. A reorder or a rename here would change what existing readers
+// and the UI picker see.
+func TestShowRolesAreAdditive(t *testing.T) {
+	assert.Equal(t,
+		[]HappeningParticipantRole{"participant", "teacher", "organizer", "assistant"},
+		HappeningParticipantWellKnownRoles[:4])
+	assert.Equal(t,
+		[]HappeningParticipantRole{"host", "moderator", "caller"},
+		HappeningParticipantWellKnownRoles[4:])
+	for _, role := range []HappeningParticipantRole{
+		HappeningParticipantRoleHost, HappeningParticipantRoleModerator, HappeningParticipantRoleCaller,
+	} {
+		rel := dbo4linkage.RelatedModules{
+			ParticipantRolesModuleID: {
+				ParticipantRolesCollectionID: {
+					"c1": &dbo4linkage.RelatedItem{RolesOfItem: dbo4linkage.RelationshipRoles{role: nil}},
+				},
+			},
+		}
+		assert.NoError(t, ValidateHappeningParticipantRolesInRelated(rel), role)
+	}
 }
