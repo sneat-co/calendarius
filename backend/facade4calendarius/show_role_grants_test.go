@@ -94,7 +94,6 @@ func expectedMayChange(actor, role string, onNewEntry bool) bool {
 func byRule(actor, role string) bool      { return expectedMayChange(actor, role, false) }
 func byRuleOnNew(actor, role string) bool { return expectedMayChange(actor, role, true) }
 func adminsOnly(actor, _ string) bool     { return actor == actorOwner || actor == actorAdmin }
-func anyMemberAtAll(actor, _ string) bool { return actor != actorOutsider }
 
 // endingShow: the world's entry holds host, moderator and heldRole, so ending
 // it needs the right to remove a host: owner or admins. Without show roles
