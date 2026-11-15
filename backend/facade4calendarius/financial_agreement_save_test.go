@@ -351,6 +351,10 @@ func (m *mockSaveDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWork
 }
 
 func TestFinancialAgreementService_InitializationAndConfiguration(t *testing.T) {
+	origContacts, origAssets := defaultFinancialAgreementContactReferences, defaultFinancialAgreementAssetReferences
+	t.Cleanup(func() {
+		ConfigureFinancialAgreementReferenceValidators(origContacts, origAssets)
+	})
 	ConfigureFinancialAgreementReferenceValidators(allowEntityReferences{}, allowEntityReferences{})
 
 	defer func() {
