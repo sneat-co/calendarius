@@ -10,6 +10,7 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -164,18 +165,64 @@ func TestShowEntryRolesFollowTheIdentityRule(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, roles)
 	})
-	t.Run("a guest contact's role is no user's", func(t *testing.T) {
+	// Each case reads the entry, the Space and the contactus Space record;
+	// the rule refuses the user there, so no contact document is read.
+	identityCase := func(t *testing.T, setUp func(t *testing.T, ctx context.Context, db dal.DB), userID string) {
+		t.Helper()
 		ctx, db, port := newReaderShow(t)
-		seedContacts(t, ctx, db, "cguest")
-		rewriteContacts(t, ctx, db, func(briefs map[string]*briefs4contactus.ContactBrief) {
-			guest := &briefs4contactus.ContactBrief{Type: briefs4contactus.ContactTypePerson, Title: "guest"}
-			guest.UserID, guest.Roles = "uguest", []string{const4contactus.SpaceMemberRoleSpectator}
-			briefs["cguest"] = guest
-		}, nil)
-		grantShowRoles(t, ctx, roleOf("cguest", dbo4calendarius.HappeningParticipantRoleCaller))
-		roles, err := port.ShowEntryRoles(ctx, db, testShowRef, "uguest")
+		setUp(t, ctx, db)
+		counting := &countingGetter{ReadSession: db}
+		roles, err := port.ShowEntryRoles(ctx, counting, testShowRef, userID)
 		require.NoError(t, err)
-		assert.Nil(t, roles, "the identity rule binds only an active member")
+		assert.Nil(t, roles)
+		assert.Equal(t, 3, counting.gets, "entry, Space, contactus Space record")
+	}
+	t.Run("a Space user whose only contact is an active guest holds none", func(t *testing.T) {
+		identityCase(t, func(t *testing.T, ctx context.Context, db dal.DB) {
+			joinSpace(t, ctx, db, "uguest")
+			addBoundContact(t, ctx, db, "cguest", "uguest", const4contactus.SpaceMemberRoleSpectator)
+			grantShowRoles(t, ctx, roleOf("cguest", dbo4calendarius.HappeningParticipantRoleCaller))
+		}, "uguest")
+	})
+	t.Run("a non-member contact sharing a member's user gives that member nothing", func(t *testing.T) {
+		ctx, db, port := newReaderShow(t)
+		addBoundContact(t, ctx, db, "cshadow", readerUser(readerMember), const4contactus.SpaceMemberRoleSpectator)
+		grantShowRoles(t, ctx, roleOf("cshadow", dbo4calendarius.HappeningParticipantRoleCaller))
+		roles, err := port.ShowEntryRoles(ctx, db, testShowRef, readerUser(readerMember))
+		require.NoError(t, err)
+		assert.Nil(t, roles, "the member's own contact holds no show role")
+	})
+	t.Run("two active member contacts of one user give none", func(t *testing.T) {
+		identityCase(t, func(t *testing.T, ctx context.Context, db dal.DB) {
+			grantShowRoles(t, ctx, roleOf(readerHost, dbo4calendarius.HappeningParticipantRoleHost))
+			addBoundContact(t, ctx, db, "ctwin", readerUser(readerHost), const4contactus.SpaceMemberRoleMember)
+		}, readerUser(readerHost))
+	})
+}
+
+// joinSpace adds userID to the Space's users.
+func joinSpace(t *testing.T, ctx context.Context, db dal.DB, userID string) {
+	t.Helper()
+	require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
+		if err := tx.Get(ctx, space.Record); err != nil {
+			return err
+		}
+		space.Data.UserIDs = append(space.Data.UserIDs, userID)
+		return tx.Set(ctx, space.Record)
+	}))
+}
+
+// addBoundContact adds an active contact bound to userID, its brief and its
+// document agreeing, with roles.
+func addBoundContact(t *testing.T, ctx context.Context, db dal.DB, contactID, userID string, roles ...string) {
+	t.Helper()
+	rewriteContacts(t, ctx, db, func(briefs map[string]*briefs4contactus.ContactBrief) {
+		brief := &briefs4contactus.ContactBrief{Type: briefs4contactus.ContactTypePerson, Title: contactID}
+		brief.UserID, brief.Roles = userID, roles
+		briefs[contactID] = brief
+	}, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return seedContactDoc(ctx, tx, contactID, userID, "active", roles...)
 	})
 }
 
@@ -387,7 +434,12 @@ func TestShowEntryReadersRefusals(t *testing.T) {
 
 	_, err := port.ShowEntryRoles(ctx, db, testShowRef, "")
 	assert.ErrorIs(t, err, facade.ErrBadRequest)
-	for _, ref := range []ShowEntryRef{{SpaceID: testShowRef.SpaceID}, {ShowID: testShowRef.ShowID}} {
+	for _, ref := range []ShowEntryRef{
+		{SpaceID: testShowRef.SpaceID},
+		{ShowID: testShowRef.ShowID},
+		{SpaceID: testShowRef.SpaceID, ShowID: "show@1"},
+		{SpaceID: testShowRef.SpaceID, ShowID: " " + testShowRef.ShowID},
+	} {
 		_, err = port.ShowEntryRoles(ctx, db, ref, readerUser(readerHost))
 		assert.ErrorIs(t, err, facade.ErrBadRequest)
 		_, err = port.ShowEntryBrief(ctx, db, ref)
@@ -431,13 +483,97 @@ func TestShowEntryReadersReadErrors(t *testing.T) {
 }
 
 func TestShowEntryBriefOfAnInvalidEntry(t *testing.T) {
-	// The database refuses to store such an entry, so the read is altered.
+	// The database refuses to store an invalid entry, so the read is altered.
 	ctx, db, port := newReaderShow(t)
 	getter := &alteringGetter{ReadSession: db, alter: func(entry *dbo4calendarius.HappeningDbo) {
-		entry.Kind = dbo4calendarius.HappeningKindActivity
+		entry.Slots[dbo4calendarius.EventHappeningSingleSlotID].UTCOffset = "+05:00"
 	}}
 	brief, err := port.ShowEntryBrief(ctx, getter, testShowRef)
-	assert.ErrorIs(t, err, contract4calendarius.ErrEventHappeningNotFound)
+	assert.ErrorIs(t, err, contract4calendarius.ErrEventHappeningCorrupt)
+	assert.Nil(t, brief)
+}
+
+// A marked record that is not a single event is not a show entry: the port
+// never writes one, but the calendar's create could before the host
+// registers the extension.
+func TestShowEntryReadersOnlyASingleEvent(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		alter func(entry *dbo4calendarius.HappeningDbo)
+	}{
+		{"an activity", func(entry *dbo4calendarius.HappeningDbo) {
+			entry.Kind = dbo4calendarius.HappeningKindActivity
+			slot := entry.Slots[dbo4calendarius.EventHappeningSingleSlotID]
+			slot.End, slot.DurationInMinutes, slot.UTCOffset = dbo4calendarius.DateTime{Date: slot.Start.Date, Time: "19:00"}, 0, ""
+		}},
+		{"a recurring event", func(entry *dbo4calendarius.HappeningDbo) {
+			entry.Type = dbo4calendarius.HappeningTypeRecurring
+			entry.Slots = map[string]*dbo4calendarius.HappeningSlot{dbo4calendarius.EventHappeningYearlySlotID: {
+				HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{Repeats: dbo4calendarius.RepeatPeriodYearly},
+			}}
+			entry.Dates, entry.DateMin, entry.DateMax = nil, "", ""
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, db, port := newReaderShow(t)
+			grantShowRoles(t, ctx, roleOf(readerHost, dbo4calendarius.HappeningParticipantRoleHost))
+			rewriteShowEntry(t, ctx, db, tt.alter)
+			stored := readShowEntry(t, ctx, db)
+			require.True(t, dal4calendarius.HasShowMarker(stored, testShowExt.ID), "stored with the marker")
+			require.Equal(t, []string{"host"}, dbo4calendarius.ShowRolesInRelated(stored.Related)[readerHost])
+
+			roles, err := port.ShowEntryRoles(ctx, db, testShowRef, readerUser(readerHost))
+			require.NoError(t, err)
+			assert.Nil(t, roles)
+			brief, err := port.ShowEntryBrief(ctx, db, testShowRef)
+			require.NoError(t, err)
+			assert.Nil(t, brief)
+		})
+	}
+}
+
+// The brief is one read of the entry: the Linkage hierarchy on it, even
+// written wrong through the unguarded linkage routes (backstage issue 702),
+// neither breaks the brief nor costs reads.
+func TestShowEntryBriefIgnoresTheHierarchy(t *testing.T) {
+	structural := dbo4linkage.RelationshipRoles{dbo4linkage.RelationshipRoleParent: &dbo4linkage.RelationshipRole{}}
+	for _, tt := range []struct {
+		name    string
+		related dbo4linkage.RelatedModules
+	}{
+		{"none", nil},
+		{"a parent role on a contact", dbo4linkage.RelatedModules{"contactus": {"contacts": {"cparent": {RolesOfItem: structural}}}}},
+		{"a parent that does not list the entry", dbo4linkage.RelatedModules{"calendarius": {"happenings": {"hparent": {
+			RolesOfItem: structural,
+			RolesToItem: dbo4linkage.RelationshipRoles{dbo4linkage.RelationshipRoleChild: &dbo4linkage.RelationshipRole{}},
+		}}}}},
+		{"a child that is missing", dbo4linkage.RelatedModules{"calendarius": {"happenings": {"hchild": {
+			RolesOfItem: dbo4linkage.RelationshipRoles{dbo4linkage.RelationshipRoleChild: &dbo4linkage.RelationshipRole{}},
+			RolesToItem: structural,
+		}}}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, db, port := newReaderShow(t)
+			if tt.related != nil {
+				rewriteShowEntry(t, ctx, db, func(entry *dbo4calendarius.HappeningDbo) { entry.Related = tt.related })
+			}
+			counting := &countingGetter{ReadSession: db}
+			brief, err := port.ShowEntryBrief(ctx, counting, testShowRef)
+			require.NoError(t, err)
+			require.NotNil(t, brief)
+			assert.Equal(t, time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC), brief.Start)
+			assert.Equal(t, 1, counting.gets, "only the entry is read")
+		})
+	}
+}
+
+func TestShowEntryReadersWithoutAReadSession(t *testing.T) {
+	port := NewShowEntries(testShowExt)
+	roles, err := port.ShowEntryRoles(context.Background(), nil, testShowRef, pricesTestUserID)
+	assert.Error(t, err)
+	assert.Nil(t, roles)
+	brief, err := port.ShowEntryBrief(context.Background(), nil, testShowRef)
+	assert.Error(t, err)
 	assert.Nil(t, brief)
 }
 
@@ -479,4 +615,22 @@ func (g *failingGetter) Get(ctx context.Context, r dalrecord.Record) error {
 		return g.err
 	}
 	return g.ReadSession.Get(ctx, r)
+}
+
+// A marked entry cannot be soft-deleted through the calendar while its
+// extension is registered: delete_slot on its last slot is refused by the
+// managed-entry guard, so the readers still answer it.
+func TestShowEntryCannotBeSoftDeletedThroughTheCalendar(t *testing.T) {
+	ctx, db, port := newReaderShow(t)
+	grantShowRoles(t, ctx, roleOf(readerHost, dbo4calendarius.HappeningParticipantRoleHost))
+	err := DeleteSlot(facade.NewContextWithUserID(ctx, pricesTestUserID), dto4calendarius.DeleteHappeningSlotRequest{
+		HappeningSlotRefRequest: dto4calendarius.HappeningSlotRefRequest{HappeningRequest: showHappeningRequest(), SlotID: dbo4calendarius.EventHappeningSingleSlotID}})
+	require.True(t, isManagedEntryError(err), "want the managed-entry refusal, got %v", err)
+	assert.Equal(t, dbo4calendarius.HappeningStatusActive, readShowEntry(t, ctx, db).Status)
+	brief, err := port.ShowEntryBrief(ctx, db, testShowRef)
+	require.NoError(t, err)
+	assert.NotNil(t, brief)
+	roles, err := port.ShowEntryRoles(ctx, db, testShowRef, readerUser(readerHost))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"host"}, roles)
 }

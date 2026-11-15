@@ -2,6 +2,7 @@ package facade4calendarius
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
@@ -10,6 +11,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
@@ -19,9 +21,12 @@ import (
 // session: the database itself (AskStage reads outside its transactions) or
 // a transaction.
 //
-// Only an entry that carries this extension's show marker counts. A missing
-// entry, a deleted one, or one without the marker (no marker, or another
-// extension's) is answered as no entry: no roles, and a nil brief. A
+// Only a single event that carries this extension's show marker counts. A
+// missing entry, a deleted one, one of another kind or type, or one without
+// the marker (no marker, or another extension's) is answered as no entry: no
+// roles, and a nil brief. A marked entry cannot become deleted through the
+// calendar's routes while its extension is registered (the managed-entry
+// guard refuses delete_slot), so the port's writers need no deleted case. A
 // cancelled entry is still the show's entry: its roles count as they stand
 // (a cancel removes none) and its brief says Canceled.
 
@@ -58,37 +63,45 @@ func (v *ShowEntries) ShowEntryRoles(ctx context.Context, getter dal.ReadSession
 }
 
 // ShowEntryBrief returns the show entry's brief: its ID, title, start (UTC),
-// length in minutes and whether it is cancelled. The entry is read through
-// the Event projection (event_happening_projection.go), which validates it,
-// so its start is the instant its stored date, time and UTC offset name,
-// already checked against its time zone. An entry with no complete start has
-// a zero Start. It returns nil, nil when there is no show entry (see above).
+// length in minutes and whether it is cancelled. It is one read of the entry:
+// the entry is validated as stored (the event rules check its date, time and
+// UTC offset against its time zone), and its Linkage hierarchy is neither
+// read nor checked. An entry with no complete start has a zero Start. It
+// returns nil, nil when there is no show entry (see above).
 func (v *ShowEntries) ShowEntryBrief(ctx context.Context, getter dal.ReadSession, ref ShowEntryRef) (*calendariusmodels.HappeningBrief, error) {
 	entry, err := v.readMarkedShowEntry(ctx, getter, ref)
 	if err != nil || entry == nil {
 		return nil, err
 	}
-	event, err := eventHappeningProjection(ctx, getter, ref.SpaceID, ref.ShowID, entry, nil)
-	if err != nil {
-		return nil, err
+	if err = entry.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: show entry %q: %v", contract4calendarius.ErrEventHappeningCorrupt, ref.ShowID, err)
 	}
+	// Validate has projected the event plan already, so this cannot fail.
+	spec, _, _ := entry.EventHappeningSpecAndRecurrence()
 	// An unscheduled event has no start instant: the zero time, which the
 	// port's reader takes as "no date".
-	start, _ := eventStartInstant(event)
+	start, _ := eventStartInstant(spec)
 	return &calendariusmodels.HappeningBrief{
 		ID:              ref.ShowID,
-		Title:           event.Title,
+		Title:           spec.Title,
 		Start:           start.UTC(),
-		Location:        event.Location,
-		DurationMinutes: event.DurationMinutes,
-		Canceled:        event.Status == calendariusmodels.EventHappeningStatusCanceled,
+		Location:        spec.Location,
+		DurationMinutes: spec.DurationMinutes,
+		Canceled:        entry.Status == dbo4calendarius.HappeningStatusCanceled,
 	}, nil
 }
 
 // readMarkedShowEntry reads the entry, or returns nil when there is no show
-// entry of this extension.
+// entry of this extension: only a single event, the one shape the port
+// writes, carrying the marker and not deleted, is one.
 func (v *ShowEntries) readMarkedShowEntry(ctx context.Context, getter dal.ReadSession, ref ShowEntryRef) (*dbo4calendarius.HappeningDbo, error) {
+	if getter == nil {
+		return nil, errors.New("read session is required")
+	}
 	if err := showEntryRequest(ref).Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %w", facade.ErrBadRequest, err)
+	}
+	if err := calendariusmodels.ValidateEventHappeningID(ref.ShowID); err != nil {
 		return nil, fmt.Errorf("%w: %w", facade.ErrBadRequest, err)
 	}
 	entry := dbo4calendarius.NewHappeningEntry(ref.SpaceID, ref.ShowID)
@@ -98,8 +111,10 @@ func (v *ShowEntries) readMarkedShowEntry(ctx context.Context, getter dal.ReadSe
 		}
 		return nil, fmt.Errorf("failed to read show entry: %w", err)
 	}
-	if entry.Data.Status == dbo4calendarius.HappeningStatusDeleted || !dal4calendarius.HasShowMarker(entry.Data, v.ext.ID) {
+	data := entry.Data
+	if data.Kind != dbo4calendarius.HappeningKindEvent || data.Type != dbo4calendarius.HappeningTypeSingle ||
+		data.Status == dbo4calendarius.HappeningStatusDeleted || !dal4calendarius.HasShowMarker(data, v.ext.ID) {
 		return nil, nil
 	}
-	return entry.Data, nil
+	return data, nil
 }
