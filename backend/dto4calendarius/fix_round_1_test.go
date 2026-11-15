@@ -316,7 +316,10 @@ func TestEveryCallerSuppliedRelatedRouteAcceptsShowRoles(t *testing.T) {
 }
 
 // TestShowRoleLookalikesAreRefused: the vocabulary stays closed around the new
-// roles too: case, padding and near-misses are a 400 on every route.
+// roles too: case, padding and near-misses are a 400 on an add_participants ref
+// and on create_happening's happening-level related map. The other routes share
+// ValidateHappeningParticipantRolesInRelated, whose look-alike cases are in
+// dbo4calendarius.TestIsKnownHappeningParticipantRole.
 func TestShowRoleLookalikesAreRefused(t *testing.T) {
 	for _, role := range []string{"Host", " host", "event-host", "MODERATOR", "callers", "spectator", "speaker"} {
 		t.Run(role, func(t *testing.T) {
