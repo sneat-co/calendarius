@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -119,7 +120,7 @@ func authorizeHappeningRelationshipMutation(
 	ctx context.Context, tx dal.ReadTransaction, actorUserID string,
 	entity contract4linkage.RelationshipEntityMutation,
 ) error {
-	if entity.Ref.SpaceID == "" || actorUserID == "" {
+	if entity.Ref.SpaceID == "" { // no actor is no member: refused below
 		return errEntryUnavailable
 	}
 	space := dbo4spaceus.NewSpaceEntry(entity.Ref.SpaceID)
@@ -196,11 +197,11 @@ func refuseRoleKey(entry *dbo4calendarius.HappeningDbo, link [3]string, directio
 }
 
 // looksLikeShowRole reports whether role, which is not exactly a show role,
-// becomes one once compatibility forms (NFKC), invisible and space characters
-// and letter case are set aside.
+// becomes one once compatibility forms (NFKC), invisible (format) characters
+// and letter case are set aside. Surrounding spaces are refused before this.
 func looksLikeShowRole(role string) bool {
 	folded := strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Cf, r) || unicode.IsSpace(r) {
+		if unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
@@ -211,23 +212,20 @@ func looksLikeShowRole(role string) bool {
 }
 
 // relatedLinks lists every (module, collection, item) of either map, sorted.
-func relatedLinks(maps ...dbo4linkage.RelatedModules) (links [][3]string) {
-	for _, related := range maps {
+func relatedLinks(relatedMaps ...dbo4linkage.RelatedModules) [][3]string {
+	links := make(map[[3]string]bool)
+	for _, related := range relatedMaps {
 		for moduleID, collections := range related {
 			for collection, items := range collections {
 				for itemID := range items {
-					link := [3]string{moduleID, collection, itemID}
-					if !slices.Contains(links, link) {
-						links = append(links, link)
-					}
+					links[[3]string{moduleID, collection, itemID}] = true
 				}
 			}
 		}
 	}
-	slices.SortFunc(links, func(a, b [3]string) int {
+	return slices.SortedFunc(maps.Keys(links), func(a, b [3]string) int {
 		return cmp.Or(strings.Compare(a[0], b[0]), strings.Compare(a[1], b[1]), strings.Compare(a[2], b[2]))
 	})
-	return links
 }
 
 func relatedItem(related dbo4linkage.RelatedModules, link [3]string) *dbo4linkage.RelatedItem {
@@ -246,14 +244,12 @@ func directionRoles(item *dbo4linkage.RelatedItem, direction string) dbo4linkage
 }
 
 // roleKeys lists the keys of both role maps, sorted.
-func roleKeys(maps ...dbo4linkage.RelationshipRoles) (keys []string) {
-	for _, roles := range maps {
+func roleKeys(roleMaps ...dbo4linkage.RelationshipRoles) []string {
+	keys := make(map[string]bool)
+	for _, roles := range roleMaps {
 		for role := range roles {
-			if !slices.Contains(keys, role) {
-				keys = append(keys, role)
-			}
+			keys[role] = true
 		}
 	}
-	slices.Sort(keys)
-	return keys
+	return slices.Sorted(maps.Keys(keys))
 }

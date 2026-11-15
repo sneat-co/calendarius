@@ -8,6 +8,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/linkage/contract4linkage"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/stretchr/testify/assert"
@@ -78,15 +79,17 @@ func TestReviewShowRoleInEitherDirection(t *testing.T) {
 	for _, route := range linkageRoutes {
 		t.Run(route.name+"/rolesToItem on the entry", func(t *testing.T) {
 			ctx, db := linkageWorld(t, dbo4calendarius.HappeningParticipantRoleCaller, grantsOptions{})
-			err := route.run(linkageAs(t, ctx, actorMember), entryRef(pricesTestHappeningID), toEntry(own, rolesTo(host), nil))
-			assert.Error(t, err)
+			for _, actor := range []string{actorMember, actorOwner} {
+				err := route.run(linkageAs(t, ctx, actor), entryRef(pricesTestHappeningID), toEntry(own, rolesTo(host), nil))
+				assert.True(t, validation.IsBadRequestError(err), "%s: err = %v", actor, err)
+			}
 			assert.Nil(t, linkOnEntry(t, ctx, db, own), "stored")
 		})
 		t.Run(route.name+"/rolesOfItem on the contact", func(t *testing.T) {
 			ctx, db := linkageWorld(t, dbo4calendarius.HappeningParticipantRoleCaller, grantsOptions{})
 			err := route.run(linkageAs(t, ctx, actorMember), contactRef(own),
 				dbo4linkage.RelationshipItemRolesCommand{ItemRef: entryRef(pricesTestHappeningID), Add: rolesOf(host)})
-			assert.Error(t, err)
+			assert.True(t, validation.IsBadRequestError(err), "err = %v", err)
 			assert.Nil(t, linkOnEntry(t, ctx, db, own), "stored")
 		})
 		for _, key := range []string{"Host", "HOST", "host\u200b", "\uff48\uff4f\uff53\uff54", "Moderator", "SPEAKER", "ca\u00adller"} {
@@ -172,4 +175,61 @@ func TestReviewRemoveThenAddIsARegrant(t *testing.T) {
 			assert.Equal(t, before, linkOnEntry(t, ctx, db, "chost").RolesOfItem[host], "provenance rewritten")
 		})
 	}
+}
+
+// TestReviewKeyRulesOnTheProposedMap: the rules that the routes reach only
+// together (core adds the opposite of parent and child), one at a time.
+func TestReviewKeyRulesOnTheProposedMap(t *testing.T) {
+	ctx, db := linkageWorld(t, dbo4calendarius.HappeningParticipantRoleCaller, grantsOptions{})
+	before := readHappening(t, ctx, db).Related
+	with := func(module, collection, item string, of, to []string) dbo4linkage.RelatedModules {
+		proposed := grantsRelated(map[string][]string{
+			"chost": {dbo4calendarius.HappeningParticipantRoleHost}, "cmoderator": {dbo4calendarius.HappeningParticipantRoleModerator},
+			grantsHeld: {dbo4calendarius.HappeningParticipantRoleCaller},
+		})
+		link := &dbo4linkage.RelatedItem{RolesOfItem: dbo4linkage.RelationshipRoles{}, RolesToItem: dbo4linkage.RelationshipRoles{}}
+		for _, role := range of {
+			link.RolesOfItem[role] = grantedRole(grantsUser(actorOwner))
+		}
+		for _, role := range to {
+			link.RolesToItem[role] = grantedRole(grantsUser(actorOwner))
+		}
+		if proposed[module] == nil {
+			proposed[module] = dbo4linkage.RelatedCollections{}
+		}
+		if proposed[module][collection] == nil {
+			proposed[module][collection] = dbo4linkage.RelatedItems{}
+		}
+		proposed[module][collection][item] = link
+		return proposed
+	}
+	authorize := func(proposed dbo4linkage.RelatedModules) error {
+		return authorizeBatch(ctx, db, contract4linkage.RelationshipMutationBatch{ActorUserID: grantsUser(actorOwner),
+			Entities: []contract4linkage.RelationshipEntityMutation{entryMutation(pricesTestSpaceID, pricesTestHappeningID, before, proposed)}})
+	}
+	host := []string{dbo4calendarius.HappeningParticipantRoleHost}
+	for name, proposed := range map[string]dbo4linkage.RelatedModules{
+		"host on another module's link":  with("assetus", "assets", "a1", host, nil),
+		"host on another contactus list": with("contactus", "groups", "g1", host, nil),
+		"host toward a contact":          with("contactus", "contacts", grantsTarget, nil, host),
+	} {
+		err := authorize(proposed)
+		assert.True(t, validation.IsBadRequestError(err), "%s: err = %v", name, err)
+	}
+	// Keys are judged in sorted order, so a refusal names the same key each time.
+	for range 20 {
+		err := authorize(with("contactus", "contacts", grantsTarget, []string{"Host", "HOST", "hOST"}, nil))
+		require.ErrorContains(t, err, `"HOST" looks like a show role`)
+	}
+	rewriteEntry(t, ctx, db, update.ByFieldName("kind", dbo4calendarius.HappeningKindEvent))
+	for _, role := range []string{dbo4linkage.RelationshipRoleParent, dbo4linkage.RelationshipRoleChild} {
+		for name, proposed := range map[string]dbo4linkage.RelatedModules{
+			"of": with("calendarius", "happenings", "h2", []string{role}, nil),
+			"to": with("calendarius", "happenings", "h2", nil, []string{role}),
+		} {
+			err := authorize(proposed)
+			assert.True(t, validation.IsBadRequestError(err), "event %s %s: err = %v", role, name, err)
+		}
+	}
+	require.NoError(t, authorize(with("calendarius", "happenings", "h2", []string{"follows"}, nil)), "a non-structural link on an Event")
 }
