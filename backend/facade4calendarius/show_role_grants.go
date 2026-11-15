@@ -29,9 +29,9 @@ import (
 // moderators"):
 //
 //	host              the Space's owner or admins
-//	moderator         the Space's owner or admins, or a valid host of the entry
-//	caller, speaker   the Space's owner or admins, or a valid host or moderator
-//	                  of the entry (the coordinator's proposal; the owner did
+//	moderator         the Space's owner or admins, or the entry's host
+//	caller, speaker   the Space's owner or admins, or the entry's host or
+//	                  moderator (the coordinator's proposal; the owner did
 //	                  not object)
 //
 // Every other role (participant, teacher, organizer, assistant) keeps the rule
@@ -57,27 +57,18 @@ import (
 // take authority away. The user record (users/{user}.spaces) is not read: its
 // path is not in this repository's Firestore path snapshot.
 //
-// # What an entry role is worth (provenance)
+// # What an entry role is worth
 //
-// Only the happening's own related map counts, as it was BEFORE the request.
-// A slot's or a day adjustment's roles give no authority. A stored key gives
-// authority only through who created it (created.by, which every server-side
-// writer stamps with the acting user):
-//
-//	host       valid when created.by is NOW the Space's owner or an admin
-//	moderator  valid when created.by is NOW owner or admin, or NOW holds a
-//	           valid host on the same entry (one level, no recursion)
-//
-// A key without created.by gives nothing. An entry made by
-// /v0/responsibilities/create gives nothing either: that route copied the
-// caller's whole related map, created.by included, before this change.
-//
-// INTERIM: the owner ruled on 2026-11-15 that a properly granted role
-// survives its appointer losing owner/admin status ("Role survive"). The rule
-// above does not do that yet (it fails closed instead), and it cannot tell a
-// key forged before v0.9.0 from a real grant. Which record proves a grant is
-// awaiting the owner (PR #149); until then no reader may treat these roles as
-// authority.
+// Only the happening's own related map counts, as it was BEFORE the request;
+// a slot's or a day adjustment's roles give no authority (owner, 2026-11-15:
+// whole entry only). A stored host or moderator key on the entry counts as it
+// stands, whoever wrote it and whatever its created says; the holder must
+// pass the identity rule above, so it counts only while its holder is a
+// member. Owner, 2026-11-15: "No grantedAs - do not overcomplicate. Role
+// always can be removed manually". Accepted consequence: a key written
+// outside these guards (the generic linkage endpoint, backstage issue 702;
+// data from before September 2026) is honoured until an owner or admin
+// removes it, which they can on every route.
 //
 // # Who may hold host or moderator
 //
@@ -87,8 +78,9 @@ import (
 // can always be cleaned up. A holder who leaves the Space loses the
 // authority at once, because the acting user must pass the identity rule.
 //
-// # Where provenance comes from (created)
+// # created on a show-role key
 //
+// It is a record of who granted the role and when; it gives no authority.
 // Every route that writes a whole related map (create_happening, add_slot,
 // update_slot, adjust_slot) settles its show-role keys before writing: a key
 // the place already had keeps its stored created; a new key gets the acting
@@ -128,7 +120,6 @@ type showRoleAuthority struct {
 	spaceID      coretypes.SpaceID
 	spaceUserIDs []string
 	entry        dbo4linkage.RelatedModules
-	trustEntry   bool
 
 	contactsLoaded bool
 	contacts       map[string]*briefs4contactus.ContactBrief
@@ -226,60 +217,27 @@ func (a *showRoleAuthority) isMemberContact(contactID string) (bool, error) {
 	return holder != nil && holder.contactID == contactID, err
 }
 
-// grantedBy is who created a role key a contact holds on the entry, or "".
-func (a *showRoleAuthority) grantedBy(contactID string, role dbo4calendarius.HappeningParticipantRole) string {
-	item := a.entry[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][contactID]
-	if !a.trustEntry || item == nil || item.RolesOfItem[role] == nil {
-		return ""
-	}
-	return item.RolesOfItem[role].Created.By
-}
-
-// isValidHost: the contact holds host, created by a CURRENT owner or admin.
-func (a *showRoleAuthority) isValidHost(contactID string) (bool, error) {
-	by := a.grantedBy(contactID, dbo4calendarius.HappeningParticipantRoleHost)
-	if by == "" {
-		return false, nil
-	}
-	granter, err := a.identity(by)
-	return granter != nil && granter.spaceAdmin, err
-}
-
-// isValidModerator: the contact holds moderator, created by a CURRENT owner or
-// admin, or by a user who is now a valid host of the entry.
-func (a *showRoleAuthority) isValidModerator(contactID string) (bool, error) {
-	by := a.grantedBy(contactID, dbo4calendarius.HappeningParticipantRoleModerator)
-	if by == "" {
-		return false, nil
-	}
-	granter, err := a.identity(by)
-	if err != nil || granter == nil {
-		return false, err
-	}
-	if granter.spaceAdmin {
-		return true, nil
-	}
-	return a.isValidHost(granter.contactID)
+// holds: the contact holds the role on the entry (as it was before the request).
+func (a *showRoleAuthority) holds(contactID string, role dbo4calendarius.HappeningParticipantRole) bool {
+	return roleKey(a.entry, contactID, role) != nil
 }
 
 // mayChange is the rule table at the top of this file.
-func (a *showRoleAuthority) mayChange(actor *showRoleIdentity, role dbo4calendarius.HappeningParticipantRole) (bool, error) {
-	if actor == nil {
-		return false, nil
+func (a *showRoleAuthority) mayChange(actor *showRoleIdentity, role dbo4calendarius.HappeningParticipantRole) bool {
+	switch {
+	case actor == nil:
+		return false
+	case actor.spaceAdmin:
+		return true
+	case role == dbo4calendarius.HappeningParticipantRoleHost:
+		return false
+	case a.holds(actor.contactID, dbo4calendarius.HappeningParticipantRoleHost):
+		return true
+	case role == dbo4calendarius.HappeningParticipantRoleModerator:
+		return false
+	default:
+		return a.holds(actor.contactID, dbo4calendarius.HappeningParticipantRoleModerator)
 	}
-	if actor.spaceAdmin {
-		return true, nil
-	}
-	if role == dbo4calendarius.HappeningParticipantRoleHost {
-		return false, nil
-	}
-	if host, err := a.isValidHost(actor.contactID); err != nil || host {
-		return host, err
-	}
-	if role == dbo4calendarius.HappeningParticipantRoleModerator {
-		return false, nil
-	}
-	return a.isValidModerator(actor.contactID)
 }
 
 func whoMayChange(role dbo4calendarius.HappeningParticipantRole) string {
@@ -334,18 +292,13 @@ func authorizeShowRoles(
 	}
 	if entry != nil {
 		authority.entry = entry.Related
-		authority.trustEntry = entry.Responsibility == nil
 	}
 	actor, err := authority.identity(userID)
 	if err != nil {
 		return err
 	}
 	for _, change := range changes {
-		allowed, err := authority.mayChange(actor, change.role)
-		if err != nil {
-			return err
-		}
-		if allowed {
+		if authority.mayChange(actor, change.role) {
 			if grants && !change.removed && (change.role == dbo4calendarius.HappeningParticipantRoleHost ||
 				change.role == dbo4calendarius.HappeningParticipantRoleModerator) {
 				member, err := authority.isMemberContact(change.contactID)

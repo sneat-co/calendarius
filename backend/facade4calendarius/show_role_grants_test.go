@@ -1386,74 +1386,63 @@ func setEntryRole(t *testing.T, ctx context.Context, db dal.DB, contactID, role 
 	}
 }
 
-func TestShowRoleProvenance(t *testing.T) {
+// TestStoredShowRolesCountAsTheyStand (owner, 2026-11-15: "No grantedAs - do
+// not overcomplicate. Role always can be removed manually"): a host or
+// moderator key on the entry gives its holder authority whoever wrote it and
+// whatever its created says, while the holder is a member of the Space.
+func TestStoredShowRolesCountAsTheyStand(t *testing.T) {
 	host, moderator, speaker := dbo4calendarius.HappeningParticipantRoleHost, dbo4calendarius.HappeningParticipantRoleModerator, dbo4calendarius.HappeningParticipantRoleSpeaker
+	demoteAdmin := func(t *testing.T, ctx context.Context, db dal.DB) {
+		rewriteContacts(t, ctx, db, func(c map[string]*briefs4contactus.ContactBrief) {
+			c["cadmin"].Roles = []string{const4contactus.SpaceMemberRoleMember}
+		}, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return seedContactDoc(ctx, tx, "cadmin", grantsUser(actorAdmin), "active", const4contactus.SpaceMemberRoleMember)
+		})
+	}
 	for _, tt := range []struct {
 		name    string
 		actor   string
-		grant   string
 		setup   func(t *testing.T, ctx context.Context, db dal.DB)
 		allowed bool
 	}{
 		{
-			name: "host key a member gave themself", actor: actorHost, grant: speaker,
+			name: "host whose appointing admin left the Space", actor: actorHost, allowed: true,
 			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
-				setEntryRole(t, ctx, db, "chost", host, grantedRole(grantsUser(actorHost)))
+				setEntryRole(t, ctx, db, "chost", host, grantedRole(grantsUser(actorAdmin)))
+				leaveSpace(t, ctx, db, grantsUser(actorAdmin))
 			},
 		},
 		{
-			name: "host key without created", actor: actorHost, grant: speaker,
+			name: "host whose appointing admin was demoted", actor: actorHost, allowed: true,
+			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
+				setEntryRole(t, ctx, db, "chost", host, grantedRole(grantsUser(actorAdmin)))
+				demoteAdmin(t, ctx, db)
+			},
+		},
+		{
+			name: "moderator whose appointing host left the Space", actor: actorModerator, allowed: true,
+			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
+				setEntryRole(t, ctx, db, "cmoderator", moderator, grantedRole(grantsUser(actorHost)))
+				leaveSpace(t, ctx, db, grantsUser(actorHost))
+			},
+		},
+		{
+			// The accepted consequence: a key from outside the guards counts.
+			name: "host key without created", actor: actorHost, allowed: true,
 			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
 				setEntryRole(t, ctx, db, "chost", host, &dbo4linkage.RelationshipRole{})
 			},
 		},
 		{
-			name: "host key granted by an admin who is now a plain member", actor: actorHost, grant: speaker,
+			name: "host who left the Space", actor: actorHost,
 			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
-				setEntryRole(t, ctx, db, "chost", host, grantedRole(grantsUser(actorMember)))
+				leaveSpace(t, ctx, db, grantsUser(actorHost))
 			},
 		},
 		{
-			name: "host key granted by a user no longer in the Space", actor: actorHost, grant: speaker,
+			name: "moderator who left the Space", actor: actorModerator,
 			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
-				setEntryRole(t, ctx, db, "chost", host, grantedRole(grantsUser(actorOutsider)))
-			},
-		},
-		{
-			name: "host key granted by the admin", actor: actorHost, grant: speaker, allowed: true,
-			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
-				setEntryRole(t, ctx, db, "chost", host, grantedRole(grantsUser(actorAdmin)))
-			},
-		},
-		{
-			name: "moderator granted by a valid host", actor: actorModerator, grant: speaker, allowed: true,
-			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
-				setEntryRole(t, ctx, db, "cmoderator", moderator, grantedRole(grantsUser(actorHost)))
-			},
-		},
-		{
-			name: "moderator granted by a host whose own key is not valid", actor: actorModerator, grant: speaker,
-			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
-				setEntryRole(t, ctx, db, "chost", host, grantedRole(grantsUser(actorHost)))
-				setEntryRole(t, ctx, db, "cmoderator", moderator, grantedRole(grantsUser(actorHost)))
-			},
-		},
-		{
-			name: "moderator granted by a plain member", actor: actorModerator, grant: speaker,
-			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
-				setEntryRole(t, ctx, db, "cmoderator", moderator, grantedRole(grantsUser(actorMember)))
-			},
-		},
-		{
-			name: "moderator granted by a user no longer in the Space", actor: actorModerator, grant: speaker,
-			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
-				setEntryRole(t, ctx, db, "cmoderator", moderator, grantedRole(grantsUser(actorOutsider)))
-			},
-		},
-		{
-			name: "moderator key without created", actor: actorModerator, grant: speaker,
-			setup: func(t *testing.T, ctx context.Context, db dal.DB) {
-				setEntryRole(t, ctx, db, "cmoderator", moderator, &dbo4linkage.RelationshipRole{})
+				leaveSpace(t, ctx, db, grantsUser(actorModerator))
 			},
 		},
 	} {
@@ -1461,51 +1450,64 @@ func TestShowRoleProvenance(t *testing.T) {
 			ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
 			tt.setup(t, ctx, db)
 			err := AddParticipantsToHappening(facade.NewContextWithUserID(ctx, grantsUser(tt.actor)),
-				addParticipantsRequest(contactRefWithRole(grantsTarget, tt.grant)))
+				addParticipantsRequest(contactRefWithRole(grantsTarget, speaker)))
 			if tt.allowed != (err == nil) {
 				t.Fatalf("err = %v, want allowed = %v", err, tt.allowed)
+			}
+			if !tt.allowed && !errors.Is(err, facade.ErrUnauthorized) {
+				t.Fatalf("err = %v, want facade.ErrUnauthorized", err)
 			}
 		})
 	}
 }
 
-// TestResponsibilityEntryGivesNoAuthority: /v0/responsibilities/create
-// stored the caller's related map, created.by included, so no role key on such
-// an entry is trusted.
-func TestResponsibilityEntryGivesNoAuthority(t *testing.T) {
-	ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
-	entry := readHappening(t, ctx, db)
-	space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
-	changes := []showRoleChange{{contactID: grantsTarget, role: dbo4calendarius.HappeningParticipantRoleSpeaker, place: showRolePlaceEntry}}
-	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		if err := tx.Get(ctx, space.Record); err != nil {
-			return err
+// TestAdminsCanAlwaysRemoveAShowRole: whatever a stored key's created says
+// (missing, forged, a stranger's), the owner and admins can remove it, on the
+// entry, from a slot, and from a day's adjustment.
+func TestAdminsCanAlwaysRemoveAShowRole(t *testing.T) {
+	host := dbo4calendarius.HappeningParticipantRoleHost
+	forged := grantedRole("uforged")
+	forged.Created.At = "2099-01-01T00:00:00Z"
+	for name, key := range map[string]*dbo4linkage.RelationshipRole{"missing created": {}, "forged created": forged} {
+		for _, actor := range []string{actorOwner, actorAdmin} {
+			t.Run(name+"/"+actor, func(t *testing.T) {
+				ctx, db := grantsWorld(t, host, grantsOptions{noStaff: true})
+				setEntryRole(t, ctx, db, grantsHeld, host, key)
+				setAdjustment(t, ctx, db, dbo4linkage.RelatedModules{dbo4calendarius.ParticipantRolesModuleID: {
+					dbo4calendarius.ParticipantRolesCollectionID: {grantsAdjOnly: {RolesOfItem: dbo4linkage.RelationshipRoles{host: key}}}}})
+				admin := facade.NewContextWithUserID(ctx, grantsUser(actor))
+				if err := AdjustSlot(admin, dto4calendarius.HappeningSlotDateRequest{
+					HappeningRequest: happeningRequest(), Date: grantsDate,
+					Slot: dto4calendarius.HappeningSlotWithID{ID: grantsSlotID, HappeningSlot: grantsOnceSlot(dbo4linkage.RelatedModules{})},
+				}); err != nil {
+					t.Fatalf("adjustment: %v", err)
+				}
+				if err := UpdateHappeningSlot(admin, UpdateSlot, dto4calendarius.HappeningSlotRequest{
+					HappeningRequest: happeningRequest(),
+					Slot:             dto4calendarius.HappeningSlotWithID{ID: grantsSlotID, HappeningSlot: *grantsWeeklySlot(dbo4linkage.RelatedModules{})},
+				}); err != nil {
+					t.Fatalf("slot: %v", err)
+				}
+				if err := RemoveParticipantsFromHappening(admin, removeParticipantsRequest(dbo4linkage.ShortSpaceModuleItemRef{ID: grantsHeld})); err != nil {
+					t.Fatalf("entry: %v", err)
+				}
+				stored := readHappening(t, ctx, db)
+				if holds(stored.Related, grantsHeld, host) || slotHolds(stored, grantsSlotID, grantsHeld, host) ||
+					holds(adjustmentRelated(t, ctx, db, grantsDate), grantsAdjOnly, host) {
+					t.Error("a show role was left behind")
+				}
+			})
 		}
-		if err := authorizeShowRoleChanges(ctx, tx, space, grantsUser(actorHost), entry, changes); err != nil {
-			return fmt.Errorf("the host on an ordinary entry: %w", err)
-		}
-		entry.Responsibility = &calendariusmodels.ScheduledResponsibilitySpec{}
-		if err := authorizeShowRoleChanges(ctx, tx, space, grantsUser(actorHost), entry, changes); !errors.Is(err, facade.ErrUnauthorized) {
-			return fmt.Errorf("the host on a responsibility entry: err = %v", err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
 	}
 }
 
-// TestRegrantRestampsTheKey: an admin adding host again to a contact whose
-// host key is not valid writes it anew, with the admin as created.by, on the
-// record and on the brief; the host then has authority.
+// TestRegrantRestampsTheKey: an admin adding host again to a contact that
+// holds it writes it anew, with the admin as created.by (a record of the
+// grant), on the record and on the brief.
 func TestRegrantRestampsTheKey(t *testing.T) {
 	host := dbo4calendarius.HappeningParticipantRoleHost
 	ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
 	setEntryRole(t, ctx, db, "chost", host, grantedRole(grantsUser(actorHost)))
-	hostCtx := facade.NewContextWithUserID(ctx, grantsUser(actorHost))
-	speakerRequest := addParticipantsRequest(contactRefWithRole(grantsTarget, dbo4calendarius.HappeningParticipantRoleSpeaker))
-	if err := AddParticipantsToHappening(hostCtx, speakerRequest); !errors.Is(err, facade.ErrUnauthorized) {
-		t.Fatalf("before the re-grant: err = %v", err)
-	}
 	// With a second, new contact in the same request the brief gets its own
 	// updates, so it is not rebuilt from the record: it must be re-stamped too.
 	if err := AddParticipantsToHappening(facade.NewContextWithUserID(ctx, grantsUser(actorAdmin)),
@@ -1520,9 +1522,6 @@ func TestRegrantRestampsTheKey(t *testing.T) {
 	}
 	if got := by(readModule(t, ctx, db).RecurringHappenings[pricesTestHappeningID].Related); got != grantsUser(actorAdmin) {
 		t.Errorf("brief created.by = %q", got)
-	}
-	if err := AddParticipantsToHappening(hostCtx, speakerRequest); err != nil {
-		t.Fatalf("after the re-grant: %v", err)
 	}
 }
 
@@ -1677,15 +1676,6 @@ func TestAuthorizeShowRoleChangesReportsReadFailures(t *testing.T) {
 		t.Fatalf("contact document read: err = %v, want the outage", err)
 	}
 	entry := readHappening(t, ctx, db)
-	space.Data.UserIDs = []string{grantsUser(actorHost), grantsUser(actorModerator), grantsUser(actorOwner)}
-	for _, actor := range []string{actorHost, actorModerator} {
-		if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-			calls := 0 // 1: contact list, 2: the actor's document, 3: the granter's
-			return authorizeShowRoleChanges(ctx, failNthGetTx{ReadSession: tx, err: outage, failAt: 3, calls: &calls}, space, grantsUser(actor), entry, changes)
-		}); !errors.Is(err, outage) {
-			t.Fatalf("%s granter read: err = %v, want the outage", actor, err)
-		}
-	}
 	space.Data.UserIDs = []string{grantsUser(actorAdmin), grantsTargetUID}
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		calls := 0 // 1: contact list, 2: the actor's document, 3: the recipient's
