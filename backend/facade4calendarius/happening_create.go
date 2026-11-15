@@ -102,6 +102,20 @@ func CreateHappening(
 		const4calendarius.ExtensionID,
 		new(dbo4calendarius.CalendariusSpaceDbo),
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus2.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) (err error) {
+			// A new entry has no host or moderator yet, so a show role in the
+			// request needs the Space's owner or admins (show_role_grants.go).
+			for slotID, slot := range happeningDto.Slots {
+				if err = refuseSlotShowRoles("slot "+slotID, slot.Related); err != nil {
+					return err
+				}
+			}
+			if err = authorizeShowRoleGrants(ctx, tx, params.Space, ctx.User().GetUserID(), nil,
+				showRoleChangesBetween(nil, happeningDto.Related)); err != nil {
+				return err
+			}
+			// The caller's related map is stored as sent; its show-role keys get
+			// the server's created, never the caller's.
+			stampShowRoles(happeningDto.Related, ctx.User().GetUserID(), params.Started)
 			response, err = createHappeningTx(ctx, tx, happeningDto, params)
 			return
 		},

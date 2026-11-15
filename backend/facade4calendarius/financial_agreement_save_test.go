@@ -697,4 +697,3 @@ func TestFinancialAgreementService_DirectHelpers(t *testing.T) {
 		t.Fatalf("expected reportingShare 0, got: %d", share)
 	}
 }
-

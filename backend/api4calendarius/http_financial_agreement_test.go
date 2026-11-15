@@ -617,4 +617,3 @@ func TestFinancialAgreement_FullHTTPFlow(t *testing.T) {
 		t.Fatalf("revoke agreement failed: %d, body: %s", w.Code, w.Body.String())
 	}
 }
-

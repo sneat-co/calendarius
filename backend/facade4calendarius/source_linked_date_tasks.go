@@ -67,6 +67,10 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 	if err = request.Validate(); err != nil {
 		return nil, err
 	}
+	// A date task from another extension is no grant: it may not set a show role.
+	if err = refuseShowRoleRefs(request.Related); err != nil {
+		return nil, err
+	}
 	spaceID := coretypes.SpaceID(request.Source.OwnerSpaceID)
 	userCtx := facade.NewContextWithUser(ctx, facade.NewUserContext(actorUserID))
 	err = dal4spaceus.RunModuleSpaceWorkerTx(userCtx, tx, spaceID, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
@@ -113,6 +117,15 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 		next, buildErr := buildSourceLinkedDateTaskDbo(params, actorUserID, now, after, request.Related, happening)
 		if buildErr != nil {
 			return buildErr
+		}
+		// A new revision replaces the entry's managed links: a show role it
+		// would drop (one stored before show roles were refused here) needs
+		// the right to remove it (show_role_grants.go).
+		if happeningRecord.Exists() {
+			if err := authorizeShowRoleChanges(txCtx, tx, params.Space, actorUserID, happening,
+				showRoleChangesBetween(happening.Related, next.Related)); err != nil {
+				return err
+			}
 		}
 		mutation := calendariusmodels.SourceLinkedDateTaskMutation{Task: after, Disposition: "changed"}
 		receiptData := &dbo4calendarius.SourceLinkedDateTaskReceiptDbo{Fingerprint: fingerprint, Mutation: mutation, CreatedAt: now}

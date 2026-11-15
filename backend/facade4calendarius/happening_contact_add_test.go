@@ -384,5 +384,3 @@ func TestAddContactsToHappeningBriefInSpaceDbo_Empty(t *testing.T) {
 	updates := addContactsToHappeningBriefInSpaceDbo(time.Now(), "u1", space, happening, nil)
 	assert.Nil(t, updates)
 }
-
-

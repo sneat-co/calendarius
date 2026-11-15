@@ -246,4 +246,3 @@ func TestEventHappeningDbo_Validate(t *testing.T) {
 		})
 	}
 }
-

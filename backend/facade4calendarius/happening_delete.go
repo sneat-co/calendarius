@@ -28,6 +28,15 @@ func deleteHappeningTx(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, 
 		if err = tx.Get(ctx, params.SpaceModuleEntry.Record); err != nil {
 			return
 		}
+	}
+	// Deleting the entry drops every show role on it: each needs the right to
+	// remove it (show_role_grants.go).
+	entry := happeningOrBrief(params)
+	if err = authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), entry,
+		showRoleChangesBetween(entry.Related, nil)); err != nil {
+		return fmt.Errorf("%w; delete_happening removes every role on the entry", err)
+	}
+	if !params.Happening.Record.Exists() || params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
 		if happeningBrief := params.SpaceModuleEntry.Data.GetRecurringHappeningBrief(request.HappeningID); happeningBrief != nil {
 			delete(params.SpaceModuleEntry.Data.RecurringHappenings, request.HappeningID)
 			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
@@ -41,4 +50,20 @@ func deleteHappeningTx(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, 
 		}
 	}
 	return err
+}
+
+// happeningOrBrief is the entry as stored: its own record when there is one,
+// else (an old recurring happening kept only as a brief) its brief.
+func happeningOrBrief(params *dal4calendarius.HappeningWorkerParams) *dbo4calendarius.HappeningDbo {
+	if params.Happening.Record.Exists() {
+		return params.Happening.Data
+	}
+	entry := new(dbo4calendarius.HappeningDbo)
+	if params.SpaceModuleEntry.Data != nil {
+		if brief := params.SpaceModuleEntry.Data.GetRecurringHappeningBrief(params.Happening.ID); brief != nil {
+			entry.HappeningBase = brief.HappeningBase
+			entry.Related = brief.Related
+		}
+	}
+	return entry
 }

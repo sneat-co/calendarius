@@ -317,7 +317,7 @@ func TestFinancialContactLinksAndAssets_EdgeCases(t *testing.T) {
 	params.Happening.Data.Related = map[string]map[string]map[string]*dbo4linkage.RelatedItem{
 		"assetus": {
 			"assets": {
-				"no-at-separator":                           {},
+				"no-at-separator":                          {},
 				"valid-asset@" + string(pricesTestSpaceID): {},
 			},
 		},

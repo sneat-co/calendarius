@@ -40,6 +40,9 @@ func updateHappeningSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransactio
 
 	slot := &request.Slot.HappeningSlot
 
+	if err = refuseSlotShowRoles("slot "+request.Slot.ID, slot.Related); err != nil {
+		return err
+	}
 	if existingSlot := params.Happening.Data.GetSlot(request.Slot.ID); existingSlot == nil && putMode == UpdateSlot {
 		return validation.NewErrBadRequestFieldValue("slot.id", "slot not found by SlotID="+request.Slot.ID)
 	}

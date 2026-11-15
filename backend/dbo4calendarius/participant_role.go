@@ -120,6 +120,43 @@ var HappeningParticipantWellKnownRoles = []HappeningParticipantRole{
 	HappeningParticipantRoleSpeaker,
 }
 
+// HappeningShowRoles are the live-show roles. Adding or removing one is
+// restricted (owner decision of 2026-11-15, see
+// facade4calendarius/show_role_grants.go); every other role keeps the
+// any-member rule.
+var HappeningShowRoles = []HappeningParticipantRole{
+	HappeningParticipantRoleHost,
+	HappeningParticipantRoleModerator,
+	HappeningParticipantRoleCaller,
+	HappeningParticipantRoleSpeaker,
+}
+
+// IsHappeningShowRole reports whether role is one of HappeningShowRoles.
+func IsHappeningShowRole(role HappeningParticipantRole) bool {
+	return slices.Contains(HappeningShowRoles, role)
+}
+
+// ShowRolesInRelated returns, for each participant link in related, the show
+// roles it carries in rolesOfItem, sorted. Links without one are left out.
+func ShowRolesInRelated(related dbo4linkage.RelatedModules) map[string][]HappeningParticipantRole {
+	var result map[string][]HappeningParticipantRole
+	for contactID, item := range related[ParticipantRolesModuleID][ParticipantRolesCollectionID] {
+		if item == nil {
+			continue
+		}
+		for role := range item.RolesOfItem {
+			if IsHappeningShowRole(role) {
+				if result == nil {
+					result = make(map[string][]HappeningParticipantRole)
+				}
+				result[contactID] = append(result[contactID], role)
+			}
+		}
+		slices.Sort(result[contactID])
+	}
+	return result
+}
+
 // IsKnownHappeningParticipantRole reports whether role is in the closed
 // vocabulary.
 //

@@ -90,6 +90,10 @@ func AdjustSlot(ctx facade.ContextWithUser, request dto4calendarius.HappeningSlo
 		case dbo4calendarius.HappeningTypeSingle:
 			return errors.New("only recurring happenings can be adjusted, single happenings should be updated")
 		default:
+			// Show roles go on the whole entry only (show_role_grants.go).
+			if err = refuseSlotShowRoles("slot "+request.Slot.ID+" on "+request.Date, request.Slot.Related); err != nil {
+				return err
+			}
 			if err = adjustSlotInCalendarDay(ctx, tx, params, request); err != nil {
 				return fmt.Errorf("failed to adjust recurring happening: %w", err)
 			}

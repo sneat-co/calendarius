@@ -41,6 +41,30 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 	if err != nil {
 		return err
 	}
+	// Show roles (host, moderator, caller, speaker) are restricted; see
+	// show_role_grants.go. Other roles keep the any-member rule and read
+	// nothing more.
+	var showRoleChanges []showRoleChange
+	for _, contact := range request.Contacts {
+		if role := contact.RoleOrDefault(); dbo4calendarius.IsHappeningShowRole(role) {
+			showRoleChanges = append(showRoleChanges, showRoleChange{contactID: contact.ID, role: role})
+		}
+	}
+	if err = authorizeShowRoleGrants(ctx, tx, params.Space, params.UserID(),
+		happeningOrBrief(params), showRoleChanges); err != nil {
+		return err
+	}
+	// Granting a show role the contact already holds is a re-grant: the key is
+	// written again with this user as created.by (provenance), on the record
+	// and on the recurring brief alike.
+	for _, change := range showRoleChanges {
+		forgetRole(params.Happening.Data.Related, change.contactID, change.role)
+		if params.SpaceModuleEntry.Data != nil {
+			if brief := params.SpaceModuleEntry.Data.GetRecurringHappeningBrief(params.Happening.ID); brief != nil {
+				forgetRole(brief.Related, change.contactID, change.role)
+			}
+		}
+	}
 
 	switch params.Happening.Data.Type {
 	case dbo4calendarius.HappeningTypeSingle:
@@ -141,4 +165,3 @@ func addContactsToHappeningBriefInSpaceDbo(
 	calendariusSpace.Data.RecurringHappenings[happening.ID] = happeningBriefPointer
 	return updates
 }
-

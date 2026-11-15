@@ -339,4 +339,3 @@ func TestOccurrences_UncoveredBranches(t *testing.T) {
 		t.Fatalf("expected slot order [a, b], got %v", got3)
 	}
 }
-

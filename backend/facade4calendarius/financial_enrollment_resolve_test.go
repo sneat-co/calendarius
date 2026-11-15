@@ -371,6 +371,3 @@ func TestResolveFinancialEnrollment_GetRecordsFails(t *testing.T) {
 		t.Fatalf("expected 'get records network error', got %v", err)
 	}
 }
-
-
-

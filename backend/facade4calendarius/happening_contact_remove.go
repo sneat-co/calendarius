@@ -48,9 +48,28 @@ func removeParticipantsFromHappeningTxWorker(ctx context.Context, tx dal.Readwri
 			request.Contacts[i].SpaceID = request.SpaceID
 		}
 	}
-	_, err := getHappeningContactRecords(ctx, tx, &request, params)
+	// Removing a contact removes every role it holds. A show role it holds
+	// may only be removed by whoever may remove that role (show_role_grants.go),
+	// and that is checked against the stored entry, so a show-role key whose
+	// contact document is gone can still be cleaned up.
+	// (The callback runs after the happening was read.)
+	_, err := getHappeningContactRecordsAllowingMissing(ctx, tx, &request, params, func(contactID string) bool {
+		return len(dbo4calendarius.ShowRolesInRelated(happeningOrBrief(params).Related)[contactID]) > 0
+	})
 	if err != nil {
 		return err
+	}
+	entry := happeningOrBrief(params)
+	heldShowRoles := dbo4calendarius.ShowRolesInRelated(entry.Related)
+	var showRoleChanges []showRoleChange
+	for _, contact := range request.Contacts {
+		for _, role := range heldShowRoles[contact.ID] {
+			showRoleChanges = append(showRoleChanges, showRoleChange{contactID: contact.ID, role: role, removed: true})
+		}
+	}
+	if err = authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(),
+		entry, showRoleChanges); err != nil {
+		return fmt.Errorf("%w; remove_participants removes every role of a contact", err)
 	}
 	for _, contact := range request.Contacts {
 		switch params.Happening.Data.Type {

@@ -13,6 +13,12 @@ import (
 )
 
 func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction, request *dto4calendarius.HappeningContactsRequest, params *dal4calendarius.HappeningWorkerParams) (contacts []record.Record, err error) {
+	return getHappeningContactRecordsAllowingMissing(ctx, tx, request, params, nil)
+}
+
+// getHappeningContactRecordsAllowingMissing is getHappeningContactRecords
+// where a contact for which mayBeMissing is true need not exist.
+func getHappeningContactRecordsAllowingMissing(ctx context.Context, tx dal.ReadwriteTransaction, request *dto4calendarius.HappeningContactsRequest, params *dal4calendarius.HappeningWorkerParams, mayBeMissing func(contactID string) bool) (contacts []record.Record, err error) {
 	records := make([]record.Record, 0, len(request.Contacts)+2)
 	records = append(records, params.Happening.Record)
 	records = append(records, params.SpaceModuleEntry.Record)
@@ -40,8 +46,8 @@ func getHappeningContactRecords(ctx context.Context, tx dal.ReadwriteTransaction
 	if !params.Happening.Record.Exists() && !params.SpaceModuleEntry.Record.Exists() {
 		return contacts, fmt.Errorf("happening not found: %w", params.Happening.Record.Error())
 	}
-	for _, contact := range contacts {
-		if !contact.Exists() {
+	for i, contact := range contacts {
+		if !contact.Exists() && (mayBeMissing == nil || !mayBeMissing(request.Contacts[i].ID)) {
 			return contacts, fmt.Errorf("contact not found: %w", contact.Error())
 		}
 	}

@@ -34,10 +34,16 @@ func deleteSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransaction, params
 	case "":
 		return fmt.Errorf("unknown happening type: %w", validation.NewErrRecordIsMissingRequiredField("type"))
 	case dbo4calendarius.HappeningTypeSingle:
+		if err = authorizeLastSlotDeletion(ctx, tx, params, request); err != nil {
+			return err
+		}
 		removeSlotFromHappeningDbo(ctx, params, request)
 	case dbo4calendarius.HappeningTypeRecurring:
 		if err = tx.Get(ctx, params.SpaceModuleEntry.Record); err != nil {
 			return
+		}
+		if err = authorizeLastSlotDeletion(ctx, tx, params, request); err != nil {
+			return err
 		}
 		removeSlotFromRecurringHappening(ctx, params, request)
 	default:
@@ -148,4 +154,18 @@ func removeWeekday(slot *dbo4calendarius.HappeningSlot, weekday dbo4calendarius.
 		slot.Weekdays = weekdays
 	}
 	return
+}
+
+// authorizeLastSlotDeletion: deleting the LAST slot deletes the entry (status
+// "deleted"), so it needs the right to remove every show role on the entry,
+// like delete_happening. Other slots carry no show roles.
+func authorizeLastSlotDeletion(ctx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, request dto4calendarius.DeleteHappeningSlotRequest) error {
+	entry := happeningOrBrief(params)
+	if request.Weekday != "" || entry.Slots[request.SlotID] == nil || len(entry.Slots) != 1 {
+		return nil
+	}
+	if err := authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), entry, showRoleChangesBetween(entry.Related, nil)); err != nil {
+		return fmt.Errorf("%w; deleting the last slot deletes the entry with every role on it", err)
+	}
+	return nil
 }

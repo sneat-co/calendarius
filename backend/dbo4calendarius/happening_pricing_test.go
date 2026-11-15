@@ -236,4 +236,3 @@ func TestHappeningPriceRevisionDbo_Validate(t *testing.T) {
 	bad.After = []*HappeningPrice{{ID: "p1", Term: Term{Unit: "", Length: 1}, Amount: validAmount()}}
 	assert.Error(t, bad.Validate())
 }
-

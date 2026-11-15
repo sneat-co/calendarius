@@ -231,4 +231,3 @@ func TestRemoveParticipantsFromHappeningTx_MissingBriefInSpaceModule(t *testing.
 	err := removeParticipantsFromHappeningTxWorker(ctx, tx, params, req)
 	assert.NoError(t, err)
 }
-
