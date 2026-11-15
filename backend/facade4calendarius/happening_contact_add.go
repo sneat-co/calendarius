@@ -24,7 +24,7 @@ func AddParticipantsToHappening(ctx facade.ContextWithUser, request dto4calendar
 	if err = dal4calendarius.RunHappeningSpaceWorker(ctx, request.HappeningRequest,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 			return addParticipantToHappeningTxWorker(ctx, tx, params, request)
-		}); err != nil {
+		}, dal4calendarius.AllowManagedEntry); err != nil { // people and roles stay open on a managed show
 		return fmt.Errorf("failed to add participant to happening: %w", err)
 	}
 	return nil

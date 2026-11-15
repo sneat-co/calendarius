@@ -15,7 +15,6 @@ import (
 	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
 	dal4spaceus2 "github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
-	"github.com/strongo/slice"
 	"github.com/strongo/strongoapp/with"
 )
 
@@ -75,28 +74,6 @@ func CreateHappening(
 		WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{
 			WithRelated: request.Happening.WithRelated,
 		},
-		CreatedFields: with.CreatedFields{
-			CreatedByField: with.CreatedByField{
-				CreatedBy: ctx.User().GetUserID(),
-			},
-		},
-	}
-	if happeningDto.Kind == dbo4calendarius.HappeningKindEvent {
-		happeningDto.Version = 1
-	}
-
-	if happeningDto.Type == dbo4calendarius.HappeningTypeSingle {
-		for _, slot := range happeningDto.Slots {
-			dates := []string{slot.Start.Date}
-			if happeningDto.Kind == dbo4calendarius.HappeningKindEvent {
-				dates = append(dates, slot.End.Date)
-			}
-			for _, date := range dates {
-				if date != "" && slice.Index(happeningDto.Dates, date) < 0 {
-					happeningDto.Dates = append(happeningDto.Dates, date)
-				}
-			}
-		}
 	}
 	err = dal4spaceus2.CreateSpaceItem(ctx, request.SpaceRequest,
 		const4calendarius.ExtensionID,
@@ -132,9 +109,34 @@ func createHappeningTx(
 ) (
 	response dto4calendarius.CreateHappeningResponse, err error,
 ) {
+	initNewHappening(happeningDbo, params)
+
+	var happeningID string
+	var happeningKey *dalrecord.Key
+	if happeningID, happeningKey, err = dal4spaceus2.GenerateNewSpaceModuleItemKey(
+		ctx, tx, params.Space.ID, moduleID, happeningsCollection, 5, 10); err != nil {
+		return response, err
+	}
+	response.ID = happeningID
+	err = insertHappeningTx(ctx, tx, happeningID, happeningKey, happeningDbo, params)
+	return
+}
+
+// initNewHappening sets what the create step owns on every new happening:
+// createdBy, createdAt, userIDs, status, an event's version and a single
+// happening's dates. Today's create route and the show entry port both call
+// it, so the two cannot drift.
+func initNewHappening(
+	happeningDbo *dbo4calendarius.HappeningDbo,
+	params *dal4spaceus2.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo],
+) {
+	happeningDbo.CreatedBy = params.UserID()
 	happeningDbo.CreatedAt = params.Started.UTC()
 	happeningDbo.UserIDs = params.Space.Data.UserIDs
 	happeningDbo.Status = "active"
+	if happeningDbo.Kind == dbo4calendarius.HappeningKindEvent {
+		happeningDbo.Version = 1
+	}
 	if happeningDbo.Type == dbo4calendarius.HappeningTypeSingle {
 		// TODO:add comment why we doing it only for single happening
 		for _, slot := range happeningDbo.Slots {
@@ -147,16 +149,6 @@ func createHappeningTx(
 			// TODO(help-wanted): populate dates between start & end dates
 		}
 	}
-
-	var happeningID string
-	var happeningKey *dalrecord.Key
-	if happeningID, happeningKey, err = dal4spaceus2.GenerateNewSpaceModuleItemKey(
-		ctx, tx, params.Space.ID, moduleID, happeningsCollection, 5, 10); err != nil {
-		return response, err
-	}
-	response.ID = happeningID
-	err = insertHappeningTx(ctx, tx, happeningID, happeningKey, happeningDbo, params)
-	return
 }
 
 // insertHappeningTx inserts a prepared happening under a known ID and, for a

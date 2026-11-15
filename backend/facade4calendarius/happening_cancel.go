@@ -46,11 +46,19 @@ func CancelHappening(ctx facade.ContextWithUser, request dto4calendarius.CancelH
 }
 
 func cancelSingleHappening(ctx context.Context, params *dal4calendarius.HappeningWorkerParams, request dto4calendarius.CancelHappeningRequest) error {
+	return cancelSingleHappeningWith(ctx, params, func() dbo4calendarius.Cancellation {
+		return CreateCancellation(params.UserID(), request.Reason)
+	})
+}
+
+// cancelSingleHappeningWith is the single-happening cancel for a person and
+// for the system alike; only who the cancellation names differs.
+func cancelSingleHappeningWith(ctx context.Context, params *dal4calendarius.HappeningWorkerParams, newCancellation func() dbo4calendarius.Cancellation) error {
 	switch params.Happening.Data.Status {
 	case "":
 		return validation.NewErrRecordIsMissingRequiredField("status")
 	case dbo4calendarius.HappeningStatusActive:
-		cancellation := CreateCancellation(params.UserID(), request.Reason)
+		cancellation := newCancellation()
 		happeningUpdates := params.Happening.Data.MarkAsCanceled(cancellation)
 		if err := params.Happening.Data.Validate(); err != nil {
 			return fmt.Errorf("happening record is not valid: %w", err)

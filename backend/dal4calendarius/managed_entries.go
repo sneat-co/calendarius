@@ -1,0 +1,80 @@
+package dal4calendarius
+
+import (
+	"sync"
+
+	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/facade"
+)
+
+// ManagedShowKind is the marker kind an extension stores at
+// ext[<extension ID>].kind on a calendar entry it manages as a show.
+const ManagedShowKind = "show"
+
+// ManagingExtension is an extension whose show entries the calendar's own
+// routes may not change: its ID is the key of the marker in a happening's ext
+// map, its Title is the product name shown to the user.
+type ManagingExtension struct {
+	ID    coretypes.ExtID
+	Title string
+}
+
+var (
+	managingExtensionsMu sync.RWMutex
+	managingExtensions   = map[coretypes.ExtID]ManagingExtension{}
+)
+
+// RegisterManagingExtension is called by the host when it wires an extension
+// that manages show entries. Until one is registered the guard is inactive.
+// It returns a function that removes the registration again.
+func RegisterManagingExtension(ext ManagingExtension) (unregister func()) {
+	if ext.ID == "" || ext.Title == "" {
+		panic("managing extension requires an ID and a title")
+	}
+	managingExtensionsMu.Lock()
+	defer managingExtensionsMu.Unlock()
+	managingExtensions[ext.ID] = ext
+	return func() {
+		managingExtensionsMu.Lock()
+		defer managingExtensionsMu.Unlock()
+		delete(managingExtensions, ext.ID)
+	}
+}
+
+// ManagedEntryError refuses a calendar route on an entry that a registered
+// extension manages. It is a bad request (HTTP 400), as the source-linked
+// guard beside it.
+type ManagedEntryError struct {
+	Extension ManagingExtension
+}
+
+func (e *ManagedEntryError) Error() string {
+	return "This show is managed in " + e.Extension.Title
+}
+
+func (e *ManagedEntryError) Unwrap() error {
+	return facade.ErrBadRequest
+}
+
+// HasShowMarker reports whether the entry carries ext[extID] = {"kind": "show"}.
+func HasShowMarker(happening *dbo4calendarius.HappeningDbo, extID coretypes.ExtID) bool {
+	marker, ok := happening.Ext[extID].(map[string]any)
+	return ok && marker["kind"] == ManagedShowKind
+}
+
+// GuardManagedEntry returns a *ManagedEntryError when the entry carries the
+// show marker of a registered managing extension.
+func GuardManagedEntry(happening *dbo4calendarius.HappeningDbo) error {
+	if len(happening.Ext) == 0 {
+		return nil
+	}
+	managingExtensionsMu.RLock()
+	defer managingExtensionsMu.RUnlock()
+	for extID, ext := range managingExtensions {
+		if HasShowMarker(happening, extID) {
+			return &ManagedEntryError{Extension: ext}
+		}
+	}
+	return nil
+}
