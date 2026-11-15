@@ -45,9 +45,13 @@ func updateHappeningSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransactio
 		return validation.NewErrBadRequestFieldValue("slot.id", "slot not found by SlotID="+request.Slot.ID)
 	}
 	// The slot is written whole, so show roles it gains or loses are changes
-	// to those roles (show_role_grants.go).
-	if err = authorizeShowRoleChanges(ctx, tx, params.Space.ID, params.UserID(), params.Happening.Data.Related,
-		showRoleChangesBetween(slotRelated(existingSlot), slot.Related)); err != nil {
+	// to those roles (show_role_grants.go). A request without related (a time
+	// edit) keeps the slot's show roles and so changes none.
+	if slot.Related == nil {
+		slot.Related = keepShowRoles(slotRelated(existingSlot))
+	}
+	if err = authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), params.Happening.Data,
+		showRoleChangesBetween(slotPlace(request.Slot.ID), slotRelated(existingSlot), slot.Related)); err != nil {
 		return err
 	}
 

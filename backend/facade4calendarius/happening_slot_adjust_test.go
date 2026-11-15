@@ -201,7 +201,7 @@ func TestCancelAdjustment_DirectCases(t *testing.T) {
 
 	// 1. CalendarDay not found -> returns nil
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := cancelAdjustment(ctx, tx, nil, req); err != nil {
+		if err := cancelAdjustment(ctx, tx, nil, req, noShowRoleCancelCheck); err != nil {
 			t.Fatalf("expected nil for missing day, got: %v", err)
 		}
 		return nil
@@ -210,7 +210,7 @@ func TestCancelAdjustment_DirectCases(t *testing.T) {
 	// 2. tx.Get returns error
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		mockTxGetFail := slotAdjustMockTx{ReadwriteTransaction: tx, failGet: outage}
-		if err := cancelAdjustment(ctx, mockTxGetFail, nil, req); err == nil || !errors.Is(err, outage) {
+		if err := cancelAdjustment(ctx, mockTxGetFail, nil, req, noShowRoleCancelCheck); err == nil || !errors.Is(err, outage) {
 			t.Fatalf("expected outage from Get, got: %v", err)
 		}
 		return nil
@@ -229,7 +229,7 @@ func TestCancelAdjustment_DirectCases(t *testing.T) {
 	day3.Data.HappeningIDs = []string{pricesTestHappeningID}
 	saveDay(day3)
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := cancelAdjustment(ctx, tx, nil, req); err != nil {
+		if err := cancelAdjustment(ctx, tx, nil, req, noShowRoleCancelCheck); err != nil {
 			t.Fatalf("expected nil for missing slot adjustment, got: %v", err)
 		}
 		return nil
@@ -248,7 +248,7 @@ func TestCancelAdjustment_DirectCases(t *testing.T) {
 	saveDay(day4)
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		mockTxDeleteFail := slotAdjustMockTx{ReadwriteTransaction: tx, failDelete: outage}
-		if err := cancelAdjustment(ctx, mockTxDeleteFail, nil, req); err == nil || !errors.Is(err, outage) {
+		if err := cancelAdjustment(ctx, mockTxDeleteFail, nil, req, noShowRoleCancelCheck); err == nil || !errors.Is(err, outage) {
 			t.Fatalf("expected outage from Delete, got: %v", err)
 		}
 		return nil
@@ -257,7 +257,7 @@ func TestCancelAdjustment_DirectCases(t *testing.T) {
 	// 4b. Delete succeeds
 	saveDay(day4)
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := cancelAdjustment(ctx, tx, nil, req); err != nil {
+		if err := cancelAdjustment(ctx, tx, nil, req, noShowRoleCancelCheck); err != nil {
 			t.Fatalf("expected success from Delete, got: %v", err)
 		}
 		return nil
@@ -283,14 +283,14 @@ func TestCancelAdjustment_DirectCases(t *testing.T) {
 	saveDay(day5)
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		mockTxUpdateFail := slotAdjustMockTx{ReadwriteTransaction: tx, failUpdate: outage}
-		if err := cancelAdjustment(ctx, mockTxUpdateFail, nil, req2); err == nil || !errors.Is(err, outage) {
+		if err := cancelAdjustment(ctx, mockTxUpdateFail, nil, req2, noShowRoleCancelCheck); err == nil || !errors.Is(err, outage) {
 			t.Fatalf("expected outage from Update, got: %v", err)
 		}
 		return nil
 	})
 	saveDay(day5)
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := cancelAdjustment(ctx, tx, nil, req2); err != nil {
+		if err := cancelAdjustment(ctx, tx, nil, req2, noShowRoleCancelCheck); err != nil {
 			t.Fatalf("expected success from Update, got: %v", err)
 		}
 		return nil
@@ -312,14 +312,14 @@ func TestCancelAdjustment_DirectCases(t *testing.T) {
 	saveDay(day6)
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		mockTxUpdateFail := slotAdjustMockTx{ReadwriteTransaction: tx, failUpdate: outage}
-		if err := cancelAdjustment(ctx, mockTxUpdateFail, nil, req3); err == nil || !errors.Is(err, outage) {
+		if err := cancelAdjustment(ctx, mockTxUpdateFail, nil, req3, noShowRoleCancelCheck); err == nil || !errors.Is(err, outage) {
 			t.Fatalf("expected outage from Update slot, got: %v", err)
 		}
 		return nil
 	})
 	saveDay(day6)
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := cancelAdjustment(ctx, tx, nil, req3); err != nil {
+		if err := cancelAdjustment(ctx, tx, nil, req3, noShowRoleCancelCheck); err != nil {
 			t.Fatalf("expected success from Update slot, got: %v", err)
 		}
 		return nil
@@ -527,4 +527,8 @@ func TestCancelSlotAdjustment_And_AdjustSlot_EndToEnd(t *testing.T) {
 
 // noShowRoleCheck stands in for the show-role check in tests of the day
 // record itself; the check is tested in show_role_grants_test.go.
-func noShowRoleCheck(_, _ dbo4linkage.RelatedModules) error { return nil }
+func noShowRoleCheck(_ *dbo4calendarius.SlotAdjustment, _ *dbo4calendarius.HappeningSlot) error {
+	return nil
+}
+
+func noShowRoleCancelCheck(_ *dbo4calendarius.SlotAdjustment) error { return nil }

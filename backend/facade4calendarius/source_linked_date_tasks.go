@@ -118,6 +118,15 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 		if buildErr != nil {
 			return buildErr
 		}
+		// A new revision replaces the slots and the managed links: a show role
+		// it would drop (one stored before show roles were refused here) needs
+		// the right to remove it (show_role_grants.go).
+		if happeningRecord.Exists() {
+			if err := authorizeShowRoleChanges(txCtx, tx, params.Space, actorUserID, happening,
+				happeningShowRoleChanges(happening.Related, happening.Slots, next.Related, next.Slots)); err != nil {
+				return err
+			}
+		}
 		mutation := calendariusmodels.SourceLinkedDateTaskMutation{Task: after, Disposition: "changed"}
 		receiptData := &dbo4calendarius.SourceLinkedDateTaskReceiptDbo{Fingerprint: fingerprint, Mutation: mutation, CreatedAt: now}
 		revisionData := &dbo4calendarius.SourceLinkedDateTaskRevisionDbo{Before: before, After: after, OperationID: request.OperationID, ActorUserID: actorUserID, CreatedAt: now}

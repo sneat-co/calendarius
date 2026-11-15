@@ -223,7 +223,15 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			if slices.Contains(adjustment.RequestIDs, requestID) {
 				return nil // already applied to this occurrence: a late retry is a no-op
 			}
+			// Cancelling copies the slot into the day; rescheduling replaces the
+			// day's adjustment with a moved copy of the slot. Either way the
+			// occurrence's show roles may change (show_role_grants.go).
+			before := occurrenceRelated(slot, adjustment)
 			if err = change(slot, loc, original, adjustment, params.UserID()); err != nil {
+				return err
+			}
+			if err = authorizeShowRoleChanges(txCtx, tx, params.Space, params.UserID(), params.Happening.Data,
+				showRoleChangesBetween(adjustmentPlace(slotID, localDate), before, occurrenceRelated(slot, adjustment))); err != nil {
 				return err
 			}
 			adjustment.RequestIDs = calendariusmodels.AppendRequestID(adjustment.RequestIDs, requestID)

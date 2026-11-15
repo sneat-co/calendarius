@@ -186,10 +186,13 @@ func seedSpaceOwnerContact(t *testing.T, ctx context.Context, db dal.DB) {
 	brief := &briefs4contactus.ContactBrief{Type: briefs4contactus.ContactTypePerson, Title: "owner"}
 	brief.UserID = pricesTestUserID
 	brief.Roles = []string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleOwner}
-	contacts.Contacts = map[string]*briefs4contactus.ContactBrief{"c-owner": brief}
+	contacts.Contacts = map[string]*briefs4contactus.ContactBrief{"cowner": brief}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return tx.Set(ctx, dalrecord.NewRecordWithData(
-			coretypes.NewSpaceModuleKey(pricesTestSpaceID, const4contactus.ExtensionID), contacts))
+		if err := tx.Set(ctx, dalrecord.NewRecordWithData(
+			coretypes.NewSpaceModuleKey(pricesTestSpaceID, const4contactus.ExtensionID), contacts)); err != nil {
+			return err
+		}
+		return seedContactDoc(ctx, tx, "cowner", pricesTestUserID, "active", brief.Roles...)
 	}); err != nil {
 		t.Fatalf("seed owner contact: %v", err)
 	}
