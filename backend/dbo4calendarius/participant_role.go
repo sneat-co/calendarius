@@ -66,6 +66,32 @@ const (
 	// who is neither delivering it nor attending it as a participant — a
 	// teaching assistant, a chaperone, a second pair of hands.
 	HappeningParticipantRoleAssistant HappeningParticipantRole = "assistant"
+
+	// The three roles below are for a happening that is a live show with a
+	// video room (AskStage). Each is an ordinary role key on the same
+	// `related.contactus.contacts.{id}.rolesOfItem` map, so adding them changes
+	// no field, path or index. Calendarius only accepts and stores them; what a
+	// role ALLOWS (running the show, moderating questions, being called in) is
+	// decided by the product that reads it, not here.
+	//
+	// The show's "may be in the call right now" role is deliberately NOT one
+	// of them: its natural name, "participant", is already the default role
+	// above (an ordinary attendee, and what a contact with no role reads as),
+	// so it cannot also mean "admitted to the call".
+
+	// HappeningParticipantRoleHost runs a live show: puts questions on air,
+	// pauses or closes submissions, calls people in. Distinct from the
+	// organizer, who is accountable for the happening existing.
+	HappeningParticipantRoleHost HappeningParticipantRole = "host"
+
+	// HappeningParticipantRoleModerator approves, rejects and hides the
+	// audience's questions during a live show.
+	HappeningParticipantRoleModerator HappeningParticipantRole = "moderator"
+
+	// HappeningParticipantRoleCaller is a member of a live show's audience who
+	// has asked, or been queued, to be called in. Holding it does not admit
+	// anyone to the call.
+	HappeningParticipantRoleCaller HappeningParticipantRole = "caller"
 )
 
 // HappeningParticipantWellKnownRoles lists every HappeningParticipantRole
@@ -82,6 +108,9 @@ var HappeningParticipantWellKnownRoles = []HappeningParticipantRole{
 	HappeningParticipantRoleTeacher,
 	HappeningParticipantRoleOrganizer,
 	HappeningParticipantRoleAssistant,
+	HappeningParticipantRoleHost,
+	HappeningParticipantRoleModerator,
+	HappeningParticipantRoleCaller,
 }
 
 // IsKnownHappeningParticipantRole reports whether role is in the closed

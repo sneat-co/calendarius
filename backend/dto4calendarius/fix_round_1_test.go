@@ -266,6 +266,81 @@ func TestHappeningSlotDateRequestRefusesUnknownRole(t *testing.T) {
 	}
 }
 
+// showRoles are the live-show roles (AskStage) added after the original four.
+var showRoles = []string{
+	dbo4calendarius.HappeningParticipantRoleHost,
+	dbo4calendarius.HappeningParticipantRoleModerator,
+	dbo4calendarius.HappeningParticipantRoleCaller,
+}
+
+// TestEveryCallerSuppliedRelatedRouteAcceptsShowRoles: create_happening
+// (happening-level and per-slot), add_slot / update_slot, adjust_slot and the
+// add_participants ref each accept every live-show role.
+func TestEveryCallerSuppliedRelatedRouteAcceptsShowRoles(t *testing.T) {
+	for _, role := range showRoles {
+		t.Run(role, func(t *testing.T) {
+			create := CreateHappeningRequest{
+				SpaceRequest: validHappeningRequest().SpaceRequest,
+				Happening:    validHappeningBrief(),
+			}
+			create.Happening.Related = relatedWithRoles("c1", role)
+			assert.NoError(t, create.Validate(), "create_happening")
+
+			createSlot := CreateHappeningRequest{
+				SpaceRequest: validHappeningRequest().SpaceRequest,
+				Happening:    validHappeningBrief(),
+			}
+			for _, slot := range createSlot.Happening.Slots {
+				slot.Related = relatedWithRoles("c1", role)
+			}
+			assert.NoError(t, createSlot.Validate(), "create_happening slot")
+
+			slot := HappeningSlotRequest{HappeningRequest: validHappeningRequest(), Slot: validSlotWithID()}
+			slot.Slot.Related = relatedWithRoles("c1", role)
+			assert.NoError(t, slot.Validate(), "add_slot / update_slot")
+
+			adjust := HappeningSlotDateRequest{
+				HappeningRequest: validHappeningRequest(),
+				Date:             "2020-01-01",
+				Slot:             validSlotWithID(),
+			}
+			adjust.Slot.Related = relatedWithRoles("c1", role)
+			assert.NoError(t, adjust.Validate(), "adjust_slot")
+
+			ref := validHappeningContactRef()
+			ref.Role = role
+			assert.NoError(t, ref.Validate(), "add_participants ref")
+			assert.Equal(t, role, ref.RoleOrDefault())
+		})
+	}
+}
+
+// TestShowRoleLookalikesAreRefused: the vocabulary stays closed around the new
+// roles too: case, padding and near-misses are a 400 on an add_participants ref
+// and on create_happening's happening-level related map. The other routes share
+// ValidateHappeningParticipantRolesInRelated, whose look-alike cases are in
+// dbo4calendarius.TestIsKnownHappeningParticipantRole.
+func TestShowRoleLookalikesAreRefused(t *testing.T) {
+	for _, role := range []string{"Host", " host", "event-host", "MODERATOR", "callers", "spectator", "speaker"} {
+		t.Run(role, func(t *testing.T) {
+			ref := validHappeningContactRef()
+			ref.Role = role
+			err := ref.Validate()
+			assert.Error(t, err)
+			assert.True(t, validation.IsBadRequestError(err), "got %v", err)
+
+			create := CreateHappeningRequest{
+				SpaceRequest: validHappeningRequest().SpaceRequest,
+				Happening:    validHappeningBrief(),
+			}
+			create.Happening.Related = relatedWithRoles("c1", role)
+			err = create.Validate()
+			assert.Error(t, err)
+			assert.True(t, validation.IsBadRequestError(err), "got %v", err)
+		})
+	}
+}
+
 func TestHappeningSlotDateRequestAcceptsKnownRole(t *testing.T) {
 	request := HappeningSlotDateRequest{
 		HappeningRequest: validHappeningRequest(),
