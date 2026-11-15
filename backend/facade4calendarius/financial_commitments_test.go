@@ -399,7 +399,7 @@ func TestFinancialCommitmentFact_PricingAndAdjustmentsAndLimit(t *testing.T) {
 							{ID: "p-zero-qty", ExpenseQuantity: 0},
 							{ID: "", ExpenseQuantity: 1, Amount: money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(100))},
 							{ID: "p-neg", ExpenseQuantity: 1, Amount: money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(-50))},
-							{ID: "p-overflow", ExpenseQuantity: 1, Amount: money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(calendariusmodels.MaxJavaScriptSafeInteger + 1))},
+							{ID: "p-overflow", ExpenseQuantity: 1, Amount: money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(calendariusmodels.MaxJavaScriptSafeInteger+1))},
 							{
 								ID:              "p-month",
 								ExpenseQuantity: 1,

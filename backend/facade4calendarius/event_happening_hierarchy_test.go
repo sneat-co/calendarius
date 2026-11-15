@@ -18,9 +18,9 @@ import (
 	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
-	"github.com/strongo/strongoapp/with"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/strongo/strongoapp/with"
 )
 
 type hierarchyMockTx struct {

@@ -322,7 +322,6 @@ func TestScheduledResponsibilities_List_ValidationAndErrors(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "load active household contacts")
 
-
 	// 6. loadCompletion fails with generic DB error
 	mockDBCompletionErr := respEdgeMockDB{
 		DB: db,
@@ -463,7 +462,6 @@ func TestScheduledResponsibilities_Complete_ValidationAndErrors(t *testing.T) {
 		Ref:       wrongDayRef,
 	})
 	assert.ErrorIs(t, err, contract4calendarius.ErrResponsibilityInvalid)
-
 
 	// 7. loadActiveMemberContacts fails in Complete
 	mockDBContactsErr := respEdgeMockDB{

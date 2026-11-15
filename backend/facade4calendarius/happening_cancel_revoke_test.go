@@ -338,4 +338,3 @@ type failingDeleteTx struct {
 func (f *failingDeleteTx) Delete(ctx context.Context, key *dalrecord.Key) error {
 	return f.err
 }
-

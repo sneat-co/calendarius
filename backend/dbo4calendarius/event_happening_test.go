@@ -431,4 +431,3 @@ func TestEventHappeningPricesProjection(t *testing.T) {
 		t.Fatalf("prices projection: %+v", proj)
 	}
 }
-
