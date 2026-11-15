@@ -89,7 +89,7 @@ func TestReviewShowRoleInEitherDirection(t *testing.T) {
 			assert.Error(t, err)
 			assert.Nil(t, linkOnEntry(t, ctx, db, own), "stored")
 		})
-		for _, key := range []string{"Host", "HOST", "host​", "ｈｏｓｔ", "Moderator", "SPEAKER", "ca­ller"} {
+		for _, key := range []string{"Host", "HOST", "host\u200b", "\uff48\uff4f\uff53\uff54", "Moderator", "SPEAKER", "ca\u00adller"} {
 			t.Run(route.name+"/look-alike "+key, func(t *testing.T) {
 				ctx, db := linkageWorld(t, dbo4calendarius.HappeningParticipantRoleCaller, grantsOptions{})
 				for _, actor := range []string{actorMember, actorOwner} {
