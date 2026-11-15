@@ -19,6 +19,12 @@ var happeningDboFactory = facade4linkage.NewDboFactory(
 	},
 )
 
+// Extension configures Calendarius. Calendar entries are protected on the
+// generic linkage routes as soon as facade4calendarius is loaded (it is,
+// through the routes): the host must bind
+// facade4calendarius.HappeningRelationshipPolicyBinding in its
+// facade4linkage.RelationshipMutationPolicies, or core refuses every generic
+// relationship change of a calendar entry (fail closed).
 func Extension() extension.Config {
 	facade4linkage.RegisterDboFactory(const4calendarius.ExtensionID, const4calendarius.HappeningsCollection, happeningDboFactory)
 	return extension.NewExtension(const4calendarius.ExtensionID,
