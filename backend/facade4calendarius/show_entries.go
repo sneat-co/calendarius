@@ -22,9 +22,9 @@ import (
 // then writes the entry), then does its own writes. One operation per
 // transaction: each reads the entry, so a second would read after a write.
 //
-// A later sneat-ext-contracts change can move ShowEntryPort, ShowEntryRef,
-// ShowEntrySchedule and the three errors into the contract package; the
-// implementation stays here.
+// AskStage declares its own port interface; the host wiring adapts it to
+// ShowEntries, as for its other calendar ports, so no contracts change is
+// needed.
 
 var (
 	// ErrShowEntryNotFound: the entry does not exist; nothing was written.

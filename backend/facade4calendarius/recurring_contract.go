@@ -182,6 +182,10 @@ func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeni
 		if err := tx.Get(ctx, record); err != nil {
 			return err
 		}
+		// A managed show's ext is the managing extension's: no other key joins it.
+		if err := dal4calendarius.GuardManagedEntry(dbo); err != nil {
+			return err
+		}
 		if dbo.Ext == nil {
 			dbo.Ext = make(map[coretypes.ExtID]any)
 		}

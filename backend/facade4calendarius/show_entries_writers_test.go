@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
@@ -184,4 +185,61 @@ func TestNoFinancialAgreementCanExistForAManagedShow(t *testing.T) {
 		Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(pricesTestSpaceID)},
 	})
 	assert.ErrorIs(t, err, ErrFinancialAgreementNotFound, "revoke has no agreement to act on")
+}
+
+func TestSetExtensionDataRefusesAnotherKeyOnAManagedShow(t *testing.T) {
+	ctx, db := newShowDB(t)
+	createShowEntry(t, ctx, db, NewShowEntries(testShowExt))
+	before := readShowEntry(t, ctx, db)
+	err := NewRecurringFacade(db).SetExtensionData(ctx, string(pricesTestSpaceID), pricesTestHappeningID, "eventus", json.RawMessage(`{"v":1}`))
+	assertManagedKeyRefused(t, err)
+	assert.Equal(t, before, readShowEntry(t, ctx, db), "nothing written")
+}
+
+func TestSetExtensionDataAddsAKeyBesideAnUnregisteredMarker(t *testing.T) {
+	ctx, db := newShowDB(t)
+	createShowEntry(t, ctx, db, NewShowEntries(dal4calendarius.ManagingExtension{ID: "otherext", Title: "Other"}))
+	require.NoError(t, NewRecurringFacade(db).SetExtensionData(ctx, string(pricesTestSpaceID), pricesTestHappeningID, "eventus", json.RawMessage(`{"v":1}`)))
+	assert.Equal(t, map[string]any{"v": float64(1)}, readShowEntry(t, ctx, db).Ext["eventus"])
+}
+
+// The port's delete goes through PR 149's removal right: deleting the entry
+// drops every role on it, so with a host and a moderator on the show only the
+// Space's owner or admins may delete it; the entry is kept otherwise.
+func TestDeleteShowEntryNeedsTheRightToRemoveItsRoles(t *testing.T) {
+	port := NewShowEntries(testShowExt)
+	for _, actor := range []string{actorOwner, actorAdmin, actorMember, actorHost, actorModerator} {
+		t.Run(actor, func(t *testing.T) {
+			ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
+			t.Cleanup(dal4calendarius.RegisterManagingExtension(testShowExt))
+			turnIntoShowEntry(t, ctx, db)
+			err := inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return port.DeleteShowEntry(ctx, tx, grantsUser(actor), testShowRef)
+			})
+			if adminsOnly(actor, "") {
+				require.NoError(t, err)
+				assert.Nil(t, readHappening(t, ctx, db))
+				return
+			}
+			assert.True(t, isRefusal(err), "err = %v, want the removal-right refusal", err)
+			assert.NotNil(t, readHappening(t, ctx, db), "the entry is kept")
+		})
+	}
+}
+
+// turnIntoShowEntry makes the grants world's entry, with its host and
+// moderator, the one-off show entry the port creates.
+func turnIntoShowEntry(t *testing.T, ctx context.Context, db dal.DB) {
+	t.Helper()
+	entry := readHappening(t, ctx, db)
+	_ = entry.ApplyEventHappeningPlan(calendariusmodels.EventHappeningTypeSingle, nil, testShowSched.eventSpec(testShowTitle))
+	entry.Version = 1
+	entry.CreatedBy = grantsUser(actorOwner)
+	entry.CreatedAt = time.Now().UTC()
+	entry.Ext = map[coretypes.ExtID]any{testShowExt.ID: map[string]any{"kind": dal4calendarius.ManagedShowKind}}
+	require.NoError(t, entry.Validate())
+	require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(pricesTestSpaceID, pricesTestHappeningID), entry))
+	}))
+	require.NotEmpty(t, dbo4calendarius.ShowRolesInRelated(entry.Related), "the show has staff")
 }
