@@ -12,7 +12,10 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-core-modules/linkage/dto4linkage"
+	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
@@ -633,4 +636,51 @@ func TestShowEntryCannotBeSoftDeletedThroughTheCalendar(t *testing.T) {
 	roles, err := port.ShowEntryRoles(ctx, db, testShowRef, readerUser(readerHost))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"host"}, roles)
+}
+
+// A plain member can write Linkage data the record rules refuse (an empty
+// role key) through the generic linkage route, which stores it without the
+// happening's own validation (a linkage defect, reported separately). The
+// readers do not check Linkage data, so neither breaks on it.
+func TestShowEntryReadersSurviveMemberWrittenLinkage(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		command dbo4linkage.RolesCommand
+	}{
+		{"an empty role of the item", dbo4linkage.RolesCommand{RolesOfItem: []string{""}}},
+		{"an empty role to the item", dbo4linkage.RolesCommand{RolesToItem: []string{""}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, db, port := newReaderShow(t)
+			grantShowRoles(t, ctx, roleOf(readerHost, dbo4calendarius.HappeningParticipantRoleHost))
+			// The linked contact as contactus stores one: with relatedIDs.
+			require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				data := map[string]any{"title": "linked", "status": "active", "relatedIDs": []string{dbo4linkage.NoRelatedID}}
+				return tx.Set(ctx, dalrecord.NewRecordWithData(dal4contactus.NewContactKey(pricesTestSpaceID, "clinked"), &data))
+			}))
+			command := tt.command
+			_, err := facade4linkage.UpdateItemRelationships(facade.NewContextWithUserID(ctx, readerUser(readerMember)), dto4linkage.UpdateItemRequest{
+				SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testShowRef.SpaceID},
+				ItemRef:      dbo4linkage.ItemRef{ExtID: "calendarius", Collection: "happenings", ItemID: testShowRef.ShowID},
+				UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: []dbo4linkage.RelationshipItemRolesCommand{{
+					ItemRef: dbo4linkage.ItemRef{ExtID: const4contactus.ExtensionID, Collection: const4contactus.ContactsCollection, ItemID: "clinked"},
+					Add:     &command,
+				}}},
+			})
+			require.NoError(t, err, "the linkage route accepts it")
+			stored := readShowEntry(t, ctx, db)
+			require.Error(t, stored.Validate(), "the stored entry now fails its own record rules")
+
+			counting := &countingGetter{ReadSession: db}
+			brief, err := port.ShowEntryBrief(ctx, counting, testShowRef)
+			require.NoError(t, err)
+			require.NotNil(t, brief)
+			assert.Equal(t, time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC), brief.Start)
+			assert.Equal(t, 1, counting.gets)
+
+			roles, err := port.ShowEntryRoles(ctx, db, testShowRef, readerUser(readerHost))
+			require.NoError(t, err)
+			assert.Equal(t, []string{"host"}, roles)
+		})
+	}
 }

@@ -63,20 +63,24 @@ func (v *ShowEntries) ShowEntryRoles(ctx context.Context, getter dal.ReadSession
 }
 
 // ShowEntryBrief returns the show entry's brief: its ID, title, start (UTC),
-// length in minutes and whether it is cancelled. It is one read of the entry:
-// the entry is validated as stored (the event rules check its date, time and
-// UTC offset against its time zone), and its Linkage hierarchy is neither
-// read nor checked. An entry with no complete start has a zero Start. It
-// returns nil, nil when there is no show entry (see above).
+// length in minutes and whether it is cancelled. It is one read of the entry.
+// Only what the brief uses is validated: the happening's own fields (type,
+// kind, title, status, cancellation) and its slot, by the event rules, which
+// check the date, time and UTC offset against the time zone. The entry's
+// Linkage data (related, relatedIDs, the hierarchy) is neither read nor
+// checked: Space members can write it through the generic linkage routes,
+// and it must not take the show's brief down. An entry with no complete
+// start has a zero Start. It returns nil, nil when there is no show entry
+// (see above).
 func (v *ShowEntries) ShowEntryBrief(ctx context.Context, getter dal.ReadSession, ref ShowEntryRef) (*calendariusmodels.HappeningBrief, error) {
 	entry, err := v.readMarkedShowEntry(ctx, getter, ref)
 	if err != nil || entry == nil {
 		return nil, err
 	}
-	if err = entry.Validate(); err != nil {
+	if err = entry.HappeningBase.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: show entry %q: %v", contract4calendarius.ErrEventHappeningCorrupt, ref.ShowID, err)
 	}
-	// Validate has projected the event plan already, so this cannot fail.
+	// The event rules in Validate have projected the plan, so this cannot fail.
 	spec, _, _ := entry.EventHappeningSpecAndRecurrence()
 	// An unscheduled event has no start instant: the zero time, which the
 	// port's reader takes as "no date".
