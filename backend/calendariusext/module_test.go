@@ -2,7 +2,8 @@ package calendariusext
 
 import (
 	"context"
-	"errors"
+	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/extension"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -47,13 +49,14 @@ func TestModule(t *testing.T) {
 	}
 }
 
-// TestExtensionProtectsHappeningsOnGenericLinkage: once the extension is
-// configured, the generic update_related route (through the DBO factory it
-// registers) refuses a calendar entry's relationship change when the host
-// bound no policy, and the policy binding composes into a registry.
+// TestExtensionProtectsHappeningsOnGenericLinkage: with the extension
+// configured, a host that bound no policy gets a refusal on both generic
+// routes (update_related through the DBO factory the extension registers),
+// and a host that binds the calendar's policy gets the show-role rule while
+// an ordinary link keeps working.
 func TestExtensionProtectsHappeningsOnGenericLinkage(t *testing.T) {
 	configuredExtension()
-	_, err := facade4linkage.NewRelationshipMutationPolicies([]contract4linkage.RelationshipPolicyBinding{
+	policies, err := facade4linkage.NewRelationshipMutationPolicies([]contract4linkage.RelationshipPolicyBinding{
 		facade4calendarius.HappeningRelationshipPolicyBinding(),
 	})
 	require.NoError(t, err)
@@ -72,11 +75,13 @@ func TestExtensionProtectsHappeningsOnGenericLinkage(t *testing.T) {
 		Timing:  dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Time: "18:00"}, End: dbo4calendarius.DateTime{Time: "19:00"}},
 		Repeats: dbo4calendarius.RepeatPeriodWeekly, Weekdays: []dbo4calendarius.WeekdayCode{dbo4calendarius.Tuesday2},
 	}}}
+	contact := map[string]any{"title": "c1", "status": "active", "relatedIDs": []string{dbo4linkage.NoRelatedID}}
 	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		for _, r := range []record.Record{
 			space.Record,
 			record.NewRecordWithData(dbo4spaceus.NewSpaceModuleKey(spaceID, const4calendarius.ExtensionID), new(dbo4calendarius.CalendariusSpaceDbo)),
 			record.NewRecordWithData(dbo4calendarius.NewHappeningKey(spaceID, happeningID), happening),
+			record.NewRecordWithData(dal4contactus.NewContactKey(spaceID, "c1"), &contact),
 		} {
 			if err := tx.Set(ctx, r); err != nil {
 				return err
@@ -84,19 +89,36 @@ func TestExtensionProtectsHappeningsOnGenericLinkage(t *testing.T) {
 		}
 		return nil
 	}))
-	err = facade4linkage.UpdateRelatedAndIDsOfSpaceItem(facade.NewContextWithUserID(ctx, userID), dto4linkage.UpdateRelatedRequest{
-		SpaceItemRequest:    dto4spaceus.SpaceItemRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: spaceID}, ID: happeningID},
-		ModuleCollectionRef: coretypes.ModuleCollectionRef{ModuleID: const4calendarius.ExtensionID, Collection: const4calendarius.HappeningsCollection},
-		UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: []dbo4linkage.RelationshipItemRolesCommand{{
+	add := func(role string) []dbo4linkage.RelationshipItemRolesCommand {
+		return []dbo4linkage.RelationshipItemRolesCommand{{
 			ItemRef: dbo4linkage.ItemRef{ExtID: "contactus", Collection: "contacts", ItemID: "c1"},
-			Add:     &dbo4linkage.RolesCommand{RolesOfItem: []string{"host"}},
-		}}},
-	})
-	assert.ErrorIs(t, err, facade.ErrUnauthorized)
-	assert.ErrorContains(t, err, "protected relationship mutation policy is unavailable")
-}
-
-func TestMustRegister(t *testing.T) {
-	assert.NotPanics(t, func() { mustRegister(nil) })
-	assert.PanicsWithError(t, "boom", func() { mustRegister(errors.New("boom")) })
+			Add:     &dbo4linkage.RolesCommand{RolesOfItem: []string{role}},
+		}}
+	}
+	updateRelated := func(ctx context.Context, role string) error {
+		return facade4linkage.UpdateRelatedAndIDsOfSpaceItem(facade.NewContextWithUserID(ctx, userID), dto4linkage.UpdateRelatedRequest{
+			SpaceItemRequest:          dto4spaceus.SpaceItemRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: spaceID}, ID: happeningID},
+			ModuleCollectionRef:       coretypes.ModuleCollectionRef{ModuleID: const4calendarius.ExtensionID, Collection: const4calendarius.HappeningsCollection},
+			UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: add(role)},
+		})
+	}
+	updateItem := func(ctx context.Context, role string) error {
+		_, err := facade4linkage.UpdateItemRelationships(facade.NewContextWithUserID(ctx, userID), dto4linkage.UpdateItemRequest{
+			SpaceRequest:              dto4spaceus.SpaceRequest{SpaceID: spaceID},
+			ItemRef:                   dbo4linkage.ItemRef{ExtID: const4calendarius.ExtensionID, Collection: const4calendarius.HappeningsCollection, ItemID: happeningID},
+			UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: add(role)},
+		})
+		return err
+	}
+	for name, route := range map[string]func(context.Context, string) error{"update_related": updateRelated, "update_item_relationships": updateItem} {
+		err = route(ctx, "participant")
+		assert.ErrorIs(t, err, facade.ErrUnauthorized, name)
+		assert.ErrorContains(t, err, "protected relationship mutation policy is unavailable", name)
+		// u1 is a member with no contact of its own: no show-role authority.
+		assert.ErrorIs(t, route(policies.Bind(ctx), "host"), facade.ErrUnauthorized, name)
+		assert.NoError(t, route(policies.Bind(ctx), "participant"), name)
+	}
+	stored := new(dbo4calendarius.HappeningDbo)
+	require.NoError(t, db.Get(ctx, record.NewRecordWithData(dbo4calendarius.NewHappeningKey(spaceID, happeningID), stored)))
+	assert.Equal(t, []string{"participant"}, slices.Sorted(maps.Keys(stored.Related["contactus"]["contacts"]["c1"].RolesOfItem)))
 }

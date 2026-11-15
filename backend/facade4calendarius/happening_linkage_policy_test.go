@@ -81,23 +81,23 @@ func contactRef(contactID string) dbo4linkage.ItemRef {
 // to command.ItemRef.
 type linkageRoute struct {
 	name string
-	run  func(ctx facade.ContextWithUser, source dbo4linkage.ItemRef, command dbo4linkage.RelationshipItemRolesCommand) error
+	run  func(ctx facade.ContextWithUser, source dbo4linkage.ItemRef, commands ...dbo4linkage.RelationshipItemRolesCommand) error
 }
 
 var linkageRoutes = []linkageRoute{
-	{"update_item_relationships", func(ctx facade.ContextWithUser, source dbo4linkage.ItemRef, command dbo4linkage.RelationshipItemRolesCommand) error {
+	{"update_item_relationships", func(ctx facade.ContextWithUser, source dbo4linkage.ItemRef, commands ...dbo4linkage.RelationshipItemRolesCommand) error {
 		_, err := facade4linkage.UpdateItemRelationships(ctx, dto4linkage.UpdateItemRequest{
 			SpaceRequest:              dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
 			ItemRef:                   source,
-			UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: []dbo4linkage.RelationshipItemRolesCommand{command}},
+			UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: commands},
 		})
 		return err
 	}},
-	{"update_related", func(ctx facade.ContextWithUser, source dbo4linkage.ItemRef, command dbo4linkage.RelationshipItemRolesCommand) error {
+	{"update_related", func(ctx facade.ContextWithUser, source dbo4linkage.ItemRef, commands ...dbo4linkage.RelationshipItemRolesCommand) error {
 		return facade4linkage.UpdateRelatedAndIDsOfSpaceItem(ctx, dto4linkage.UpdateRelatedRequest{
 			SpaceItemRequest:          dto4spaceus.SpaceItemRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID}, ID: source.ItemID},
 			ModuleCollectionRef:       coretypes.ModuleCollectionRef{ModuleID: source.ExtID, Collection: source.Collection},
-			UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: []dbo4linkage.RelationshipItemRolesCommand{command}},
+			UpdateRelatedFieldRequest: dto4linkage.UpdateRelatedFieldRequest{Related: commands},
 		})
 	}},
 }
@@ -322,6 +322,12 @@ func TestGenericLinkageFailsClosedWithoutPolicy(t *testing.T) {
 	}
 }
 
+// TestMustProtect: a failed declaration stops the process at load time.
+func TestMustProtect(t *testing.T) {
+	assert.NotPanics(t, func() { mustProtect(nil) })
+	assert.PanicsWithError(t, "boom", func() { mustProtect(errors.New("boom")) })
+}
+
 // TestRegisterProtectedHappeningsIsIdempotent: the host may call it again.
 func TestRegisterProtectedHappeningsIsIdempotent(t *testing.T) {
 	require.NoError(t, RegisterProtectedHappenings())
@@ -381,30 +387,40 @@ func TestHappeningRelationshipPolicyEdges(t *testing.T) {
 			}
 		}
 	})
-	t.Run("an entry that cannot be read is refused", func(t *testing.T) {
-		ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	t.Run("a member's entry that cannot be read is refused", func(t *testing.T) {
+		ctx, db := linkageWorld(t, dbo4calendarius.HappeningParticipantRoleCaller, grantsOptions{})
 		err := authorizeBatch(ctx, db, contract4linkage.RelationshipMutationBatch{
-			Entities: []contract4linkage.RelationshipEntityMutation{entryMutation(pricesTestSpaceID, "missing", nil, nil)},
+			ActorUserID: grantsUser(actorMember),
+			Entities:    []contract4linkage.RelationshipEntityMutation{entryMutation(pricesTestSpaceID, "missing", nil, nil)},
 		})
 		assert.True(t, dalrecord.IsNotFound(err), "err = %v", err)
 	})
-	t.Run("a show role change with no Space record is refused", func(t *testing.T) {
-		ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
-		require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	t.Run("no Space record, no actor, or not a member: the same refusal, even for an ordinary role", func(t *testing.T) {
+		participant := grantsRelated(map[string][]string{grantsTarget: {dbo4calendarius.HappeningParticipantRoleParticipant}})
+		emptyCtx, emptyDB := sneatcoretesting.ContextWithMemoryDB(context.Background())
+		require.NoError(t, emptyDB.RunReadwriteTransaction(emptyCtx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 			return tx.Set(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(pricesTestSpaceID, pricesTestHappeningID),
 				&map[string]any{"title": "no Space"}))
 		}))
-		err := authorizeBatch(ctx, db, contract4linkage.RelationshipMutationBatch{
-			ActorUserID: grantsUser(actorOwner),
-			Entities:    []contract4linkage.RelationshipEntityMutation{entryMutation(pricesTestSpaceID, pricesTestHappeningID, nil, hostOf(grantsTarget))},
-		})
-		assert.True(t, dalrecord.IsNotFound(err), "err = %v", err)
-		// A change of no show role reads nothing more: no Space read, no refusal.
-		assert.NoError(t, authorizeBatch(ctx, db, contract4linkage.RelationshipMutationBatch{
-			ActorUserID: grantsUser(actorOwner),
-			Entities: []contract4linkage.RelationshipEntityMutation{entryMutation(pricesTestSpaceID, pricesTestHappeningID, nil,
-				grantsRelated(map[string][]string{grantsTarget: {dbo4calendarius.HappeningParticipantRoleParticipant}}))},
-		}))
+		ctx, db := linkageWorld(t, dbo4calendarius.HappeningParticipantRoleCaller, grantsOptions{})
+		for name, run := range map[string]func(related dbo4linkage.RelatedModules) error{
+			"no Space record": func(related dbo4linkage.RelatedModules) error {
+				return authorizeBatch(emptyCtx, emptyDB, contract4linkage.RelationshipMutationBatch{ActorUserID: grantsUser(actorOwner),
+					Entities: []contract4linkage.RelationshipEntityMutation{entryMutation(pricesTestSpaceID, pricesTestHappeningID, nil, related)}})
+			},
+			"no actor": func(related dbo4linkage.RelatedModules) error {
+				return authorizeBatch(ctx, db, contract4linkage.RelationshipMutationBatch{
+					Entities: []contract4linkage.RelationshipEntityMutation{entryMutation(pricesTestSpaceID, pricesTestHappeningID, nil, related)}})
+			},
+			"not a member": func(related dbo4linkage.RelatedModules) error {
+				return authorizeBatch(ctx, db, contract4linkage.RelationshipMutationBatch{ActorUserID: grantsUser(actorOutsider),
+					Entities: []contract4linkage.RelationshipEntityMutation{entryMutation(pricesTestSpaceID, "missing", nil, related)}})
+			},
+		} {
+			for _, related := range []dbo4linkage.RelatedModules{hostOf(grantsTarget), participant} {
+				assert.Equal(t, errEntryUnavailable, run(related), name)
+			}
+		}
 	})
 	t.Run("only calendar entries are checked", func(t *testing.T) {
 		ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
