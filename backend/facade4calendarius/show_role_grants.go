@@ -46,10 +46,15 @@ import (
 // A host or moderator key on the entry counts as it stands, whoever wrote it
 // and whatever its created says, while its holder passes the identity rule
 // below (owner, 2026-11-15: "No grantedAs - do not overcomplicate. Role
-// always can be removed manually"). Accepted consequence: a key written
-// outside these guards (the generic linkage endpoint, backstage issue 702;
-// data from before September 2026) is honoured until an owner or admin
-// removes it. A grant of host or moderator must name a contact bound to a
+// always can be removed manually"). Every route that writes the entry's
+// related map applies this rule, the generic linkage routes of
+// sneat-core-modules too (happening_linkage_policy.go), provided the host
+// binds HappeningRelationshipPolicyBinding; while it does not, core refuses
+// every generic relationship change of an entry. A key that is already
+// stored, whoever wrote it (keys stored before these guards, through the
+// generic linkage endpoint or data from before September 2026), is honoured
+// until an owner or admin removes it: nothing here cleans or re-checks
+// stored keys. A grant of host or moderator must name a contact bound to a
 // member; removal never needs that.
 //
 // Deleting the entry, or its last slot (which marks the entry deleted),
