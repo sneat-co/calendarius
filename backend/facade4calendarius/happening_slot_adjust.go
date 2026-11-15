@@ -11,6 +11,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/slice"
 )
@@ -90,7 +91,11 @@ func AdjustSlot(ctx facade.ContextWithUser, request dto4calendarius.HappeningSlo
 		case dbo4calendarius.HappeningTypeSingle:
 			return errors.New("only recurring happenings can be adjusted, single happenings should be updated")
 		default:
-			if err = adjustSlotInCalendarDay(ctx, tx, params, request); err != nil {
+			authorizeShowRoles := func(before, after dbo4linkage.RelatedModules) error {
+				return authorizeShowRoleChanges(ctx, tx, params.Space.ID, params.UserID(),
+					params.Happening.Data.Related, showRoleChangesBetween(before, after))
+			}
+			if err = adjustSlotInCalendarDay(ctx, tx, params, request, authorizeShowRoles); err != nil {
 				return fmt.Errorf("failed to adjust recurring happening: %w", err)
 			}
 			return err
@@ -107,6 +112,7 @@ func adjustSlotInCalendarDay(
 	ctx context.Context, tx dal.ReadwriteTransaction,
 	_ *dal4calendarius.HappeningWorkerParams,
 	request dto4calendarius.HappeningSlotDateRequest,
+	authorizeShowRoles func(before, after dbo4linkage.RelatedModules) error,
 ) error {
 	calendarDay := dbo4calendarius.NewCalendarDayEntry(request.SpaceID, request.Date)
 	if err := tx.Get(ctx, calendarDay.Record); err != nil {
@@ -118,6 +124,15 @@ func adjustSlotInCalendarDay(
 	// TODO: We should cancel/delete adjustment if it matches original timing
 
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
+	// The adjustment is written whole, so show roles it gains or loses are
+	// changes to those roles (show_role_grants.go).
+	var previous *dbo4calendarius.HappeningSlot
+	if slotAdjustment != nil {
+		previous = slotAdjustment.Adjustment
+	}
+	if err := authorizeShowRoles(slotRelated(previous), request.Slot.Related); err != nil {
+		return err
+	}
 	if slotAdjustment == nil {
 		if happeningAdjustment == nil {
 			happeningAdjustment = &dbo4calendarius.HappeningAdjustment{}

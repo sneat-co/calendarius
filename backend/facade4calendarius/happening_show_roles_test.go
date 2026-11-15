@@ -6,9 +6,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
@@ -28,6 +32,7 @@ func TestAddParticipantWithShowRoleStoresThatRole(t *testing.T) {
 			seedSpaceForPrices(t, ctx, db)
 			seedContacts(t, ctx, db, pricesTestContactID, "showcontact")
 			seedSingleHappeningWithParticipant(t, ctx, db)
+			seedSpaceOwnerContact(t, ctx, db) // show roles need the owner, admins or the show staff
 
 			ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
 			if err := AddParticipantsToHappening(ctxWithUser,
@@ -57,6 +62,7 @@ func TestGrantingCallerToAnAttendeeAddsTheRoleBeside(t *testing.T) {
 	seedSpaceForPrices(t, ctx, db)
 	seedContacts(t, ctx, db, pricesTestContactID)
 	seedSingleHappeningWithParticipant(t, ctx, db)
+	seedSpaceOwnerContact(t, ctx, db) // show roles need the owner, admins or the show staff
 
 	ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
 	if err := AddParticipantsToHappening(ctxWithUser, addParticipantsRequest(
@@ -139,6 +145,7 @@ func TestCallerThenSpeakerThroughTodaysRoutes(t *testing.T) {
 	seedSpaceForPrices(t, ctx, db)
 	seedContacts(t, ctx, db, pricesTestContactID)
 	seedSingleHappeningWithParticipant(t, ctx, db)
+	seedSpaceOwnerContact(t, ctx, db) // show roles need the owner, admins or the show staff
 
 	ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
 	for _, role := range []string{
@@ -168,5 +175,22 @@ func TestCallerThenSpeakerThroughTodaysRoutes(t *testing.T) {
 	}
 	if item := happening.Related["contactus"]["contacts"][pricesTestContactID]; item != nil {
 		t.Errorf("the speaker is still linked after removal: %v", item)
+	}
+}
+
+// seedSpaceOwnerContact makes the test user the owner of the Space in its
+// contact list, so it may set any show role.
+func seedSpaceOwnerContact(t *testing.T, ctx context.Context, db dal.DB) {
+	t.Helper()
+	contacts := new(contactusSpaceProjection)
+	brief := &briefs4contactus.ContactBrief{Type: briefs4contactus.ContactTypePerson, Title: "owner"}
+	brief.UserID = pricesTestUserID
+	brief.Roles = []string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleOwner}
+	contacts.Contacts = map[string]*briefs4contactus.ContactBrief{"c-owner": brief}
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(
+			coretypes.NewSpaceModuleKey(pricesTestSpaceID, const4contactus.ExtensionID), contacts))
+	}); err != nil {
+		t.Fatalf("seed owner contact: %v", err)
 	}
 }

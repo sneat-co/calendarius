@@ -40,8 +40,15 @@ func updateHappeningSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransactio
 
 	slot := &request.Slot.HappeningSlot
 
-	if existingSlot := params.Happening.Data.GetSlot(request.Slot.ID); existingSlot == nil && putMode == UpdateSlot {
+	existingSlot := params.Happening.Data.GetSlot(request.Slot.ID)
+	if existingSlot == nil && putMode == UpdateSlot {
 		return validation.NewErrBadRequestFieldValue("slot.id", "slot not found by SlotID="+request.Slot.ID)
+	}
+	// The slot is written whole, so show roles it gains or loses are changes
+	// to those roles (show_role_grants.go).
+	if err = authorizeShowRoleChanges(ctx, tx, params.Space.ID, params.UserID(), params.Happening.Data.Related,
+		showRoleChangesBetween(slotRelated(existingSlot), slot.Related)); err != nil {
+		return err
 	}
 
 	if params.Happening.Data.Slots == nil {

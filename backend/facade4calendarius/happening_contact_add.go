@@ -41,6 +41,19 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 	if err != nil {
 		return err
 	}
+	// Show roles (host, moderator, caller, speaker) are restricted; see
+	// show_role_grants.go. Other roles keep the any-member rule and read
+	// nothing more.
+	var showRoleChanges []showRoleChange
+	for _, contact := range request.Contacts {
+		if role := contact.RoleOrDefault(); dbo4calendarius.IsHappeningShowRole(role) {
+			showRoleChanges = append(showRoleChanges, showRoleChange{contactID: contact.ID, role: role})
+		}
+	}
+	if err = authorizeShowRoleChanges(ctx, tx, params.Space.ID, params.UserID(),
+		params.Happening.Data.Related, showRoleChanges); err != nil {
+		return err
+	}
 
 	switch params.Happening.Data.Type {
 	case dbo4calendarius.HappeningTypeSingle:
@@ -141,4 +154,3 @@ func addContactsToHappeningBriefInSpaceDbo(
 	calendariusSpace.Data.RecurringHappenings[happening.ID] = happeningBriefPointer
 	return updates
 }
-

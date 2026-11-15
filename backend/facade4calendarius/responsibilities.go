@@ -126,6 +126,10 @@ func responsibilityHappeningFields(space coretypes.SpaceID, fields *calendariusm
 		if err := facade4linkage.ValidateCallerSuppliedRelatedRefs(space, related); err != nil {
 			return nil, nil, fmt.Errorf("%w: %v", contract4calendarius.ErrResponsibilityInvalid, err)
 		}
+		// A scheduled responsibility is no grant: it may not carry a show role.
+		if err := refuseShowRolesInRelated(related); err != nil {
+			return nil, nil, fmt.Errorf("%w: %v", contract4calendarius.ErrResponsibilityInvalid, err)
+		}
 	}
 	return ext, related, nil
 }

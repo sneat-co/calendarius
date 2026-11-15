@@ -3,6 +3,8 @@ package facade4calendarius
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/dal-go/dalgo/dal"
@@ -102,6 +104,12 @@ func CreateHappening(
 		const4calendarius.ExtensionID,
 		new(dbo4calendarius.CalendariusSpaceDbo),
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus2.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) (err error) {
+			// A new entry has no host or moderator yet, so a show role in the
+			// request needs the Space's owner or admins (show_role_grants.go).
+			if err = authorizeShowRoleChanges(ctx, tx, params.Space.ID, ctx.User().GetUserID(), nil,
+				newHappeningShowRoles(happeningDto)); err != nil {
+				return err
+			}
 			response, err = createHappeningTx(ctx, tx, happeningDto, params)
 			return
 		},
@@ -177,4 +185,14 @@ func insertHappeningTx(
 			update.ByFieldPath([]string{dbo4calendarius.RecurringHappeningsField, happeningID}, calendarHappeningBrief))
 	}
 	return
+}
+
+// newHappeningShowRoles lists the show roles a happening being created
+// carries, on the happening and on each slot.
+func newHappeningShowRoles(happening *dbo4calendarius.HappeningDbo) []showRoleChange {
+	changes := showRoleChangesBetween(nil, happening.Related)
+	for _, slotID := range slices.Sorted(maps.Keys(happening.Slots)) {
+		changes = append(changes, showRoleChangesBetween(nil, slotRelated(happening.Slots[slotID]))...)
+	}
+	return changes
 }

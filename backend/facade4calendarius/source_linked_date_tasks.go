@@ -67,6 +67,10 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 	if err = request.Validate(); err != nil {
 		return nil, err
 	}
+	// A date task from another extension is no grant: it may not set a show role.
+	if err = refuseShowRoleRefs(request.Related); err != nil {
+		return nil, err
+	}
 	spaceID := coretypes.SpaceID(request.Source.OwnerSpaceID)
 	userCtx := facade.NewContextWithUser(ctx, facade.NewUserContext(actorUserID))
 	err = dal4spaceus.RunModuleSpaceWorkerTx(userCtx, tx, spaceID, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
