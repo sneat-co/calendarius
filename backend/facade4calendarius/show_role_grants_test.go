@@ -1798,6 +1798,11 @@ func TestScheduledResponsibilityRefusesShowRoles(t *testing.T) {
 				if !errors.Is(err, contract4calendarius.ErrResponsibilityInvalid) || !strings.Contains(err.Error(), role) {
 					t.Fatalf("err = %v, want ErrResponsibilityInvalid naming %q", err, role)
 				}
+				receipt := dalrecord.NewRecordWithData(dbo4calendarius.NewResponsibilityReceiptKey(responsibilityTestSpace,
+					responsibilityReceiptID("alice", "with-"+role)), new(map[string]any))
+				if err = db.Get(ctx, receipt); !dalrecord.IsNotFound(err) {
+					t.Fatalf("the refused request left a receipt (err = %v)", err)
+				}
 				return
 			}
 			if err != nil {
@@ -1844,6 +1849,11 @@ func TestSourceLinkedDateTaskRefusesShowRoles(t *testing.T) {
 			if tt.refused {
 				if err == nil || !strings.Contains(err.Error(), `related[1].role: the show role "`+tt.role+`"`) {
 					t.Fatalf("err = %v, want the show-role refusal", err)
+				}
+				_, happeningID := sourceLinkedDateTaskFingerprint(request)
+				if readErr := db.Get(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(pricesTestSpaceID, happeningID),
+					new(map[string]any))); !dalrecord.IsNotFound(readErr) {
+					t.Fatalf("the refused request stored the happening (err = %v)", readErr)
 				}
 				return
 			}
