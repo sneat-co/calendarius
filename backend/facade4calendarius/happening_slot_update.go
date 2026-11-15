@@ -50,10 +50,11 @@ func updateHappeningSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransactio
 	if slot.Related == nil {
 		slot.Related = keepShowRoles(slotRelated(existingSlot))
 	}
-	if err = authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), params.Happening.Data,
+	if err = authorizeShowRoleGrants(ctx, tx, params.Space, params.UserID(), params.Happening.Data,
 		showRoleChangesBetween(slotPlace(request.Slot.ID), slotRelated(existingSlot), slot.Related)); err != nil {
 		return err
 	}
+	settleShowRoles(slotRelated(existingSlot), slot.Related, params.UserID(), params.Started)
 
 	if params.Happening.Data.Slots == nil {
 		params.Happening.Data.Slots = make(map[string]*dbo4calendarius.HappeningSlot, 1)

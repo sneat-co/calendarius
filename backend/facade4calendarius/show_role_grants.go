@@ -45,8 +45,9 @@ import (
 //  1. the Space record the worker loaded in that transaction lists the user in
 //     userIDs (the worker's own membership check runs BEFORE the transaction);
 //  2. the contactus Space record (spaces/{space}/ext/contactus) has EXACTLY ONE
-//     contact brief whose userID is the user, holding `member` and neither
-//     `excluded` nor `ex-member`. None, or more than one, gives no authority;
+//     contact brief whose userID is the user and that holds `member` and
+//     neither `excluded` nor `ex-member`. None, or more than one, gives no
+//     authority (briefs of that user that are not active members are ignored);
 //  3. that contact's document (spaces/{space}/ext/contactus/contacts/{id})
 //     exists, is active, has the same userID, holds `member` and neither
 //     `excluded` nor `ex-member`.
@@ -70,6 +71,37 @@ import (
 // A key without created.by gives nothing. An entry made by
 // /v0/responsibilities/create gives nothing either: that route copied the
 // caller's whole related map, created.by included, before this change.
+//
+// INTERIM: the owner ruled on 2026-11-15 that a properly granted role
+// survives its appointer losing owner/admin status ("Role survive"). The rule
+// above does not do that yet (it fails closed instead), and it cannot tell a
+// key forged before v0.9.0 from a real grant. Which record proves a grant is
+// awaiting the owner (PR #149); until then no reader may treat these roles as
+// authority.
+//
+// # Who may hold host or moderator
+//
+// Only a member of the Space (owner decision 2026-11-15): a grant of host or
+// moderator names a contact bound to a user who passes the identity rule
+// above as that same contact. Removal never needs that, so a departed holder
+// can always be cleaned up. A holder who leaves the Space loses the
+// authority at once, because the acting user must pass the identity rule.
+//
+// # Where provenance comes from (created)
+//
+// Every route that writes a whole related map (create_happening, add_slot,
+// update_slot, adjust_slot) settles its show-role keys before writing: a key
+// the place already had keeps its stored created; a new key gets the acting
+// user and now. A request can therefore neither forge nor erase created.
+//
+// # Ending a show
+//
+// Cancelling a show, one date of it, or revoking either, ends or restarts the
+// show for its readers (AskStage refunds a cancelled show), so it needs the
+// same right as removing every show role it carries (coordinator ruling,
+// 2026-11-15). Deleting or replacing a day's adjustment needs the right to
+// remove every show-role key stored on it, except an exact copy of the slot's
+// own key (same contact, role and created), which drops no grant.
 
 // showRoleChange is one show role added to, or removed from, one contact, in
 // one place (the entry, a slot or a day's adjustment).
@@ -136,25 +168,36 @@ func (a *showRoleAuthority) identity(userID string) (*showRoleIdentity, error) {
 	return resolved, nil
 }
 
+func (a *showRoleAuthority) loadContacts() error {
+	if a.contactsLoaded {
+		return nil
+	}
+	data := new(contactusSpaceProjection)
+	r := dalrecord.NewRecordWithData(coretypes.NewSpaceModuleKey(a.spaceID, const4contactus.ExtensionID), data)
+	if err := a.tx.Get(a.ctx, r); err != nil && !dalrecord.IsNotFound(err) {
+		return fmt.Errorf("failed to read the Space's contacts to check show roles: %w", err)
+	}
+	a.contacts, a.contactsLoaded = data.Contacts, true
+	return nil
+}
+
 func (a *showRoleAuthority) resolveIdentity(userID string) (*showRoleIdentity, error) {
 	if userID == "" || !slices.Contains(a.spaceUserIDs, userID) {
 		return nil, nil
 	}
-	if !a.contactsLoaded {
-		data := new(contactusSpaceProjection)
-		r := dalrecord.NewRecordWithData(coretypes.NewSpaceModuleKey(a.spaceID, const4contactus.ExtensionID), data)
-		if err := a.tx.Get(a.ctx, r); err != nil && !dalrecord.IsNotFound(err) {
-			return nil, fmt.Errorf("failed to read the Space's contacts to check show roles: %w", err)
-		}
-		a.contacts, a.contactsLoaded = data.Contacts, true
+	if err := a.loadContacts(); err != nil {
+		return nil, err
 	}
+	// Only briefs that claim active membership compete: a contact some member
+	// created with another user's ID but no `member` role cannot make that
+	// user ambiguous. Two member briefs for one user still give nothing.
 	var bound []string
 	for id, brief := range a.contacts {
-		if brief != nil && brief.UserID == userID {
+		if brief != nil && brief.UserID == userID && isActiveMember(brief.Roles) {
 			bound = append(bound, id)
 		}
 	}
-	if len(bound) != 1 || !isActiveMember(a.contacts[bound[0]].Roles) {
+	if len(bound) != 1 {
 		return nil, nil
 	}
 	contactID, brief := bound[0], a.contacts[bound[0]]
@@ -169,6 +212,18 @@ func (a *showRoleAuthority) resolveIdentity(userID string) (*showRoleIdentity, e
 		return nil, nil
 	}
 	return &showRoleIdentity{contactID: contactID, spaceAdmin: isOwnerOrAdmin(brief.Roles) && isOwnerOrAdmin(doc.Roles)}, nil
+}
+
+// isMemberContact: the contact is bound to a user who is a member now and
+// whose one contact (identity rule) it is. Called only after the actor was
+// resolved, so the contact list is loaded.
+func (a *showRoleAuthority) isMemberContact(contactID string) (bool, error) {
+	brief := a.contacts[contactID]
+	if brief == nil || brief.UserID == "" {
+		return false, nil
+	}
+	holder, err := a.identity(brief.UserID)
+	return holder != nil && holder.contactID == contactID, err
 }
 
 // grantedBy is who created a role key a contact holds on the entry, or "".
@@ -248,6 +303,28 @@ func authorizeShowRoleChanges(
 	entry *dbo4calendarius.HappeningDbo,
 	changes []showRoleChange,
 ) error {
+	return authorizeShowRoles(ctx, tx, space, userID, entry, changes, false)
+}
+
+// authorizeShowRoleGrants is authorizeShowRoleChanges for the routes that
+// grant roles from a request: a host or moderator added there must also be a
+// member of the Space.
+func authorizeShowRoleGrants(
+	ctx context.Context, tx dal.ReadSession,
+	space dbo4spaceus.SpaceEntry, userID string,
+	entry *dbo4calendarius.HappeningDbo,
+	changes []showRoleChange,
+) error {
+	return authorizeShowRoles(ctx, tx, space, userID, entry, changes, true)
+}
+
+func authorizeShowRoles(
+	ctx context.Context, tx dal.ReadSession,
+	space dbo4spaceus.SpaceEntry, userID string,
+	entry *dbo4calendarius.HappeningDbo,
+	changes []showRoleChange,
+	grants bool,
+) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -269,6 +346,17 @@ func authorizeShowRoleChanges(
 			return err
 		}
 		if allowed {
+			if grants && !change.removed && (change.role == dbo4calendarius.HappeningParticipantRoleHost ||
+				change.role == dbo4calendarius.HappeningParticipantRoleModerator) {
+				member, err := authority.isMemberContact(change.contactID)
+				if err != nil {
+					return err
+				}
+				if !member {
+					return fmt.Errorf("%w: the %q role can only be given to a member of the Space, and contact %q (on %s) is not bound to one",
+						facade.ErrBadRequest, change.role, change.contactID, change.place)
+				}
+			}
 			continue
 		}
 		verb := "add"
@@ -371,19 +459,67 @@ func keepShowRoles(before dbo4linkage.RelatedModules) dbo4linkage.RelatedModules
 	}
 }
 
-// stampShowRoles sets created on every show-role key of a caller-supplied
-// related map to the acting user and now, so a stored key's created.by is
-// always the server's, never the caller's.
-func stampShowRoles(related dbo4linkage.RelatedModules, userID string, now time.Time) {
-	for contactID, roles := range dbo4calendarius.ShowRolesInRelated(related) {
-		item := related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][contactID]
+// roleKey is one stored role key, or nil.
+func roleKey(related dbo4linkage.RelatedModules, contactID, role string) *dbo4linkage.RelationshipRole {
+	item := related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][contactID]
+	if item == nil {
+		return nil
+	}
+	return item.RolesOfItem[role]
+}
+
+// settleShowRoles sets created on every show-role key of a caller-supplied
+// related map that is about to be written over before: a key before already
+// had keeps its stored created, a new key gets the acting user and now. So a
+// stored created is always the server's: a request can neither forge it nor
+// erase it, and one that changes only created changes nothing.
+func settleShowRoles(before, after dbo4linkage.RelatedModules, userID string, now time.Time) {
+	for contactID, roles := range dbo4calendarius.ShowRolesInRelated(after) {
+		item := after[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][contactID]
 		for _, role := range roles {
+			if kept := roleKey(before, contactID, role); kept != nil {
+				stored := *kept
+				item.RolesOfItem[role] = &stored
+				continue
+			}
 			item.RolesOfItem[role] = &dbo4linkage.RelationshipRole{CreatedField: with.CreatedField{
 				Created: with.Created{By: userID, At: now.UTC().Format(time.RFC3339)},
 			}}
 		}
 	}
 }
+
+// droppedAdjustmentKeys lists, as removals, the show-role keys stored on a
+// day's adjustment that is deleted or replaced, where after (what the
+// occurrence has then) keeps the role only through a different key. A key
+// after lacks altogether is already a removal by showRoleChangesBetween; a key
+// that is an exact copy of after's (same created) drops no grant.
+func droppedAdjustmentKeys(place string, dropped, after dbo4linkage.RelatedModules) (changes []showRoleChange) {
+	held := dbo4calendarius.ShowRolesInRelated(dropped)
+	for _, contactID := range slices.Sorted(maps.Keys(held)) {
+		for _, role := range held[contactID] {
+			kept := roleKey(after, contactID, role)
+			if kept == nil || kept.Created == roleKey(dropped, contactID, role).Created {
+				continue
+			}
+			changes = append(changes, showRoleChange{contactID: contactID, role: role, removed: true, place: place})
+		}
+	}
+	return changes
+}
+
+// showEndingChanges is what cancelling (or revoking a cancellation) needs the
+// right to: removing every show role the show carries. Without a date that is
+// the whole entry and its slots; with one, the entry and that occurrence.
+func showEndingChanges(entry *dbo4calendarius.HappeningDbo, slotID, date string, adjustment *dbo4calendarius.SlotAdjustment) []showRoleChange {
+	if date == "" {
+		return happeningShowRoleChanges(entry.Related, entry.Slots, nil, nil)
+	}
+	return append(showRoleChangesBetween(showRolePlaceEntry, entry.Related, nil),
+		showRoleChangesBetween(adjustmentPlace(slotID, date), occurrenceRelated(entry.GetSlot(slotID), adjustment), nil)...)
+}
+
+const showEndingSuffix = "; cancelling a show or one date of it, or revoking that, ends or restarts the show, which needs the right to remove its show roles"
 
 // forgetRole drops one role key of one contact, so that adding it again
 // stamps a new created (a re-grant).

@@ -27,12 +27,23 @@ func CancelSlotAdjustment(ctx facade.ContextWithUser, request dto4calendarius.Ha
 		default:
 			// Cancelling the adjustment returns the occurrence to the slot it
 			// repeats: the show roles the adjustment had and the slot has not
-			// are removed, and those the slot has and it had not come back.
+			// are removed, those the slot has and it had not come back, and
+			// every other show-role key stored on the adjustment is deleted
+			// with it (unless it is an exact copy of the slot's).
 			authorizeShowRoles := func(previous *dbo4calendarius.SlotAdjustment) error {
 				slot := params.Happening.Data.GetSlot(request.SlotID)
-				return authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), params.Happening.Data,
-					showRoleChangesBetween(adjustmentPlace(request.SlotID, request.Date),
-						occurrenceRelated(slot, previous), slotRelated(slot)))
+				place := adjustmentPlace(request.SlotID, request.Date)
+				changes := showRoleChangesBetween(place, occurrenceRelated(slot, previous), slotRelated(slot))
+				if previous.Adjustment != nil {
+					changes = append(changes, droppedAdjustmentKeys(place, previous.Adjustment.Related, slotRelated(slot))...)
+				}
+				if previous.Cancellation != nil {
+					changes = append(changes, showEndingChanges(params.Happening.Data, request.SlotID, request.Date, previous)...)
+				}
+				if err := authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), params.Happening.Data, changes); err != nil {
+					return fmt.Errorf("%w; cancel_adjustment deletes the day's adjustment, its show roles and any cancellation on it", err)
+				}
+				return nil
 			}
 			if err = cancelAdjustment(ctx, tx, params, request, authorizeShowRoles); err != nil {
 				return fmt.Errorf("failed to cancel adjustment of a recurring happening: %w", err)
@@ -111,8 +122,14 @@ func AdjustSlot(ctx facade.ContextWithUser, request dto4calendarius.HappeningSlo
 				if next.Related == nil {
 					next.Related = keepShowRoles(before)
 				}
-				return authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(), params.Happening.Data,
-					showRoleChangesBetween(adjustmentPlace(request.Slot.ID, request.Date), before, next.Related))
+				if err := authorizeShowRoleGrants(ctx, tx, params.Space, params.UserID(), params.Happening.Data,
+					showRoleChangesBetween(adjustmentPlace(request.Slot.ID, request.Date), before, next.Related)); err != nil {
+					return err
+				}
+				// A key the occurrence already had keeps its created, so a
+				// replaced adjustment drops no grant (show_role_grants.go).
+				settleShowRoles(before, next.Related, params.UserID(), params.Started)
+				return nil
 			}
 			if err = adjustSlotInCalendarDay(ctx, tx, params, request, authorizeShowRoles); err != nil {
 				return fmt.Errorf("failed to adjust recurring happening: %w", err)
