@@ -281,6 +281,14 @@ func listActiveEventHappeningDbos(
 	return result, nil
 }
 
+// eventStartInstant is an event's start instant: its local date and time at
+// its stored UTC offset. A validated event's offset has been checked against
+// its time zone (DST folds and gaps), so the offset alone names the instant.
+// It fails when the event has no complete start.
+func eventStartInstant(event calendariusmodels.EventHappening) (time.Time, error) {
+	return time.Parse("2006-01-02T15:04Z07:00", event.Date+"T"+event.Time+event.UTCOffset)
+}
+
 func sortEventHappenings(events []calendariusmodels.EventHappening) {
 	sort.Slice(events, func(i, j int) bool {
 		a, b := events[i], events[j]
@@ -289,8 +297,8 @@ func sortEventHappenings(events []calendariusmodels.EventHappening) {
 			return aScheduled
 		}
 		if aScheduled {
-			aStart, aErr := time.Parse("2006-01-02T15:04Z07:00", a.Date+"T"+a.Time+a.UTCOffset)
-			bStart, bErr := time.Parse("2006-01-02T15:04Z07:00", b.Date+"T"+b.Time+b.UTCOffset)
+			aStart, aErr := eventStartInstant(a)
+			bStart, bErr := eventStartInstant(b)
 			if aErr == nil && bErr == nil && !aStart.Equal(bStart) {
 				return aStart.Before(bStart)
 			}
