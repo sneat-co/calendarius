@@ -14,13 +14,14 @@ import (
 )
 
 // TestAddParticipantWithShowRoleStoresThatRole: on a single happening (the
-// shape of a live show), add_participants naming host, moderator or caller
+// shape of a live show), add_participants naming host, moderator, caller or speaker
 // stores exactly that role key, read back from the stored record.
 func TestAddParticipantWithShowRoleStoresThatRole(t *testing.T) {
 	for _, role := range []string{
 		dbo4calendarius.HappeningParticipantRoleHost,
 		dbo4calendarius.HappeningParticipantRoleModerator,
 		dbo4calendarius.HappeningParticipantRoleCaller,
+		dbo4calendarius.HappeningParticipantRoleSpeaker,
 	} {
 		t.Run(role, func(t *testing.T) {
 			ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
@@ -100,6 +101,7 @@ func TestNonMemberCannotGrantOrRevokeShowRoles(t *testing.T) {
 		dbo4calendarius.HappeningParticipantRoleHost,
 		dbo4calendarius.HappeningParticipantRoleModerator,
 		dbo4calendarius.HappeningParticipantRoleCaller,
+		dbo4calendarius.HappeningParticipantRoleSpeaker,
 	} {
 		err := AddParticipantsToHappening(outsider, addParticipantsRequest(contactRefWithRole("showcontact", role)))
 		if !errors.Is(err, facade.ErrUnauthorized) {
@@ -124,5 +126,47 @@ func TestNonMemberCannotGrantOrRevokeShowRoles(t *testing.T) {
 	if roles := participantRolesOf(t, ctx, db, pricesTestContactID); !slices.Equal(roles,
 		[]string{dbo4calendarius.HappeningParticipantRoleParticipant}) {
 		t.Errorf("a non-member's removal changed the existing contact: roles = %v", roles)
+	}
+}
+
+// TestCallerThenSpeakerThroughTodaysRoutes records the show's path
+// spectator -> caller -> speaker -> removed with the existing routes only.
+// Granting speaker to a caller ADDS it: the contact then holds participant,
+// caller and speaker, because no route takes back one role. Taking them off
+// the call is remove_participants, which unlinks the contact with all roles.
+func TestCallerThenSpeakerThroughTodaysRoutes(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	seedSpaceForPrices(t, ctx, db)
+	seedContacts(t, ctx, db, pricesTestContactID)
+	seedSingleHappeningWithParticipant(t, ctx, db)
+
+	ctxWithUser := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	for _, role := range []string{
+		dbo4calendarius.HappeningParticipantRoleCaller,
+		dbo4calendarius.HappeningParticipantRoleSpeaker,
+	} {
+		if err := AddParticipantsToHappening(ctxWithUser, addParticipantsRequest(
+			contactRefWithRole(pricesTestContactID, role))); err != nil {
+			t.Fatalf("grant %s: %v", role, err)
+		}
+	}
+	roles := participantRolesOf(t, ctx, db, pricesTestContactID)
+	slices.Sort(roles)
+	if want := []string{"caller", "participant", "speaker"}; !slices.Equal(roles, want) {
+		t.Errorf("roles = %v, want %v", roles, want)
+	}
+
+	if err := RemoveParticipantsFromHappening(ctxWithUser, removeParticipantsRequest(
+		dbo4linkage.ShortSpaceModuleItemRef{ID: pricesTestContactID})); err != nil {
+		t.Fatalf("RemoveParticipantsFromHappening: %v", err)
+	}
+	happening := new(dbo4calendarius.HappeningDbo)
+	rec := dalrecord.NewRecordWithData(
+		dbo4calendarius.NewHappeningKey(pricesTestSpaceID, pricesTestHappeningID), happening)
+	if err := db.Get(ctx, rec); err != nil {
+		t.Fatalf("read happening: %v", err)
+	}
+	if item := happening.Related["contactus"]["contacts"][pricesTestContactID]; item != nil {
+		t.Errorf("the speaker is still linked after removal: %v", item)
 	}
 }
