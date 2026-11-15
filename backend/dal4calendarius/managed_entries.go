@@ -42,6 +42,14 @@ func RegisterManagingExtension(ext ManagingExtension) (unregister func()) {
 	}
 }
 
+// IsRegisteredManagingExtension reports whether extID is registered now.
+func IsRegisteredManagingExtension(extID coretypes.ExtID) bool {
+	managingExtensionsMu.RLock()
+	defer managingExtensionsMu.RUnlock()
+	_, registered := managingExtensions[extID]
+	return registered
+}
+
 // ManagedEntryError refuses a calendar route on an entry that a registered
 // extension manages. It is a bad request (HTTP 400), as the source-linked
 // guard beside it.

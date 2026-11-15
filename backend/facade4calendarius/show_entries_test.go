@@ -46,8 +46,14 @@ func inTx(ctx context.Context, db dal.DB, f func(ctx context.Context, tx dal.Rea
 	return db.RunReadwriteTransaction(ctx, f)
 }
 
+// createShowEntry creates the entry through the port. A test whose extension
+// is not registered (guard off) registers it for the create only: such an
+// entry stands for one made before an extension was unregistered.
 func createShowEntry(t *testing.T, ctx context.Context, db dal.DB, port *ShowEntries) {
 	t.Helper()
+	if !dal4calendarius.IsRegisteredManagingExtension(port.ext.ID) {
+		defer dal4calendarius.RegisterManagingExtension(port.ext)()
+	}
 	require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return port.CreateShowEntry(ctx, tx, pricesTestUserID, testShowRef, testShowTitle, testShowSched)
 	}))
@@ -98,6 +104,16 @@ func TestCreateShowEntryStoresTheApprovedRecord(t *testing.T) {
 	assert.Equal(t, 60, slot.DurationInMinutes)
 	assert.Equal(t, map[coretypes.ExtID]any{"askstage": map[string]any{"kind": "show"}}, entry.Ext)
 	assert.Empty(t, entry.Prices)
+}
+
+func TestCreateShowEntryRequiresItsExtensionRegistered(t *testing.T) {
+	ctx, db := newShowDB(t) // registers testShowExt, not otherext
+	other := NewShowEntries(dal4calendarius.ManagingExtension{ID: "otherext", Title: "Other"})
+	err := inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return other.CreateShowEntry(ctx, tx, pricesTestUserID, testShowRef, testShowTitle, testShowSched)
+	})
+	assert.ErrorIs(t, err, ErrShowExtensionNotRegistered)
+	assert.Nil(t, readShowEntry(t, ctx, db), "nothing written")
 }
 
 func TestCreateShowEntryRefusals(t *testing.T) {

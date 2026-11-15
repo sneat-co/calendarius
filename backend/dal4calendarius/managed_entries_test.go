@@ -30,7 +30,10 @@ func TestRegisterManagingExtension(t *testing.T) {
 	entry.Ext = map[coretypes.ExtID]any{"askstage": showMarker()}
 	assert.NoError(t, GuardManagedEntry(entry), "nothing registered: the guard is inactive")
 
+	assert.False(t, IsRegisteredManagingExtension("askstage"))
 	unregister := RegisterManagingExtension(testManagingExt)
+	assert.True(t, IsRegisteredManagingExtension("askstage"))
+	assert.False(t, IsRegisteredManagingExtension("eventus"))
 	err := GuardManagedEntry(entry)
 	var managed *ManagedEntryError
 	require.ErrorAs(t, err, &managed)
@@ -39,6 +42,7 @@ func TestRegisterManagingExtension(t *testing.T) {
 	assert.ErrorIs(t, err, facade.ErrBadRequest)
 
 	unregister()
+	assert.False(t, IsRegisteredManagingExtension("askstage"))
 	assert.NoError(t, GuardManagedEntry(entry), "unregistered again")
 }
 

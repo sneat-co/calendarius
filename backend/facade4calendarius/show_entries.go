@@ -35,6 +35,9 @@ var (
 	// ErrNotAShowEntry: an entry with this ID exists but does not carry this
 	// extension's show marker, so the port refuses to touch it.
 	ErrNotAShowEntry = errors.New("calendar entry is not a show entry of this extension")
+	// ErrShowExtensionNotRegistered: create refused because the port's
+	// extension is not registered as a managing extension; nothing was written.
+	ErrShowExtensionNotRegistered = errors.New("show entries can be created only while their extension is registered as managing")
 )
 
 // ShowEntryRef names a show's entry: happenings/{ShowID} in the Space.
@@ -83,6 +86,12 @@ func NewShowEntries(ext dal4calendarius.ManagingExtension) *ShowEntries {
 }
 
 func (v *ShowEntries) CreateShowEntry(ctx context.Context, tx dal.ReadwriteTransaction, actorUserID string, ref ShowEntryRef, title string, schedule ShowEntrySchedule) error {
+	// A marked entry may come into existence only with the guard already on,
+	// so the calendar's own routes never get a moment to add prices,
+	// agreements or enrolment to it.
+	if !dal4calendarius.IsRegisteredManagingExtension(v.ext.ID) {
+		return ErrShowExtensionNotRegistered
+	}
 	if err := schedule.validate(); err != nil {
 		return err
 	}

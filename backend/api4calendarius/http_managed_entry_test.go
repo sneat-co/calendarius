@@ -37,7 +37,7 @@ func assertManagedEntryResponse(t *testing.T, w *httptest.ResponseRecorder) {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Error.Code != managedEntryCode || body.Error.Message != "This show is managed in AskStage" {
+	if body.Error.Code != "managed_entry" || body.Error.Message != "This show is managed in AskStage" {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }
