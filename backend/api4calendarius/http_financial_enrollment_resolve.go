@@ -32,6 +32,8 @@ func httpResolveFinancialEnrollment(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		status, code, message := http.StatusInternalServerError, "internal", "Calendarius could not resolve this financial enrollment"
 		switch {
+		case managedEntryMessage(err) != "":
+			status, code, message = http.StatusBadRequest, managedEntryCode, managedEntryMessage(err)
 		case errors.Is(err, facade4calendarius.ErrFinancialEnrollmentConflict):
 			status, code, message = http.StatusConflict, "conflict", err.Error()
 		case errors.Is(err, facade4calendarius.ErrFinancialAgreementNotFound), errors.Is(err, facade4calendarius.ErrFinancialAgreementInvalidRequest), errors.Is(err, entityreferences.ErrReferenceNotFound):

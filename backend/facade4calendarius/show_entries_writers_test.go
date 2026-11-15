@@ -131,3 +131,57 @@ func TestCreateScheduledResponsibilityRefusesAManagedExtKey(t *testing.T) {
 	require.NoError(t, db.Get(ctx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(responsibilityTestSpace, created.Responsibility.ID), dbo)))
 	assert.Equal(t, map[string]any{"v": float64(1)}, dbo.Ext["listus"])
 }
+
+// Attaching a child changes its parent's relationships and version, so a
+// managed show may not be the parent of an Event created in the calendar.
+func TestCreateEventHappeningRefusesAManagedShowAsParent(t *testing.T) {
+	ctx, db := newShowDB(t)
+	createShowEntry(t, ctx, db, NewShowEntries(testShowExt))
+	before := readShowEntry(t, ctx, db)
+	request := calendariusmodels.CreateEventHappeningRequest{
+		RequestID: "req-child-of-show", Spec: calendariusmodels.EventHappeningSpec{Title: "Child"},
+		ParentHappeningID: pricesTestHappeningID, ExpectedParentVersion: 1,
+	}
+	_, err := NewEventHappeningsFacade(db).CreateEventHappening(ctx, pricesTestUserID, string(pricesTestSpaceID), request)
+	assertManagedKeyRefused(t, err)
+	assert.Equal(t, before, readShowEntry(t, ctx, db), "the parent is unchanged")
+	child := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, deterministicEventHappeningID(calendariusmodels.EventHappeningRequestScope{
+		PrincipalID: pricesTestUserID, SpaceID: string(pricesTestSpaceID), RequestID: request.RequestID}))
+	assert.True(t, dalrecord.IsNotFound(db.Get(ctx, child.Record)), "no child written")
+}
+
+func TestCreateEventHappeningAcceptsAParentWithAnUnregisteredMarker(t *testing.T) {
+	ctx, db := newShowDB(t)
+	createShowEntry(t, ctx, db, NewShowEntries(dal4calendarius.ManagingExtension{ID: "otherext", Title: "Other"}))
+	_, err := NewEventHappeningsFacade(db).CreateEventHappening(ctx, pricesTestUserID, string(pricesTestSpaceID), calendariusmodels.CreateEventHappeningRequest{
+		RequestID: "req-child", Spec: calendariusmodels.EventHappeningSpec{Title: "Child"},
+		ParentHappeningID: pricesTestHappeningID, ExpectedParentVersion: 1,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), readShowEntry(t, ctx, db).Version, "attaching a child changes the parent as today")
+}
+
+// Why financial confirm and revoke need no guard of their own: they act only
+// on an existing agreement, and none can exist for a show's entry. The marker
+// is written only when the port creates the entry, and from that moment
+// agreement save and enrolment on it are refused.
+func TestNoFinancialAgreementCanExistForAManagedShow(t *testing.T) {
+	ctx, db := newShowDB(t)
+	createShowEntry(t, ctx, db, NewShowEntries(testShowExt))
+	service := newTestFinancialAgreementService(db)
+
+	_, err := service.ResolveEnrollment(ctx, pricesTestUserID, validFinancialEnrollmentRequest("enrollment-operation"))
+	assertManagedKeyRefused(t, err)
+	request := validAgreementSaveRequest("p1", 0)
+	_, err = service.Save(ctx, pricesTestUserID, request)
+	assertManagedKeyRefused(t, err)
+
+	_, err = service.Confirm(ctx, pricesTestUserID, confirmRequest(request, pricesTestSpaceID, "operation-confirm", 1))
+	assert.ErrorIs(t, err, ErrFinancialAgreementNotFound, "confirm has no agreement to act on")
+	_, err = service.Revoke(ctx, pricesTestUserID, calendariusmodels.RevokeFinancialAgreementGrantRequest{
+		ReportingSpaceID: string(pricesTestSpaceID), OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID,
+		ExpectedRevision: 1, TermsRevision: 1, OperationID: "operation-revoke",
+		Party: calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(pricesTestSpaceID)},
+	})
+	assert.ErrorIs(t, err, ErrFinancialAgreementNotFound, "revoke has no agreement to act on")
+}

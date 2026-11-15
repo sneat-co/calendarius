@@ -97,6 +97,11 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 				if loadErr != nil {
 					return loadErr
 				}
+				// Attaching a child changes the parent's relationships and
+				// version: a managed show is changed in its product only.
+				if err = dal4calendarius.GuardManagedEntry(parent); err != nil {
+					return err
+				}
 				if parent.Kind != dbo4calendarius.HappeningKindEvent ||
 					(parent.Type != dbo4calendarius.HappeningTypeSingle && parent.Type != dbo4calendarius.HappeningTypeRecurring) {
 					return contract4calendarius.ErrEventHappeningNotFound
