@@ -95,12 +95,9 @@ func byRule(actor, role string) bool      { return expectedMayChange(actor, role
 func byRuleOnNew(actor, role string) bool { return expectedMayChange(actor, role, true) }
 func adminsOnly(actor, _ string) bool     { return actor == actorOwner || actor == actorAdmin }
 
-// endingShow: the world's entry holds host, moderator and heldRole, so ending
-// it needs the right to remove a host: owner or admins. Without show roles
-// (TestExistingRolesNeedNoContactList) any member may.
-func endingShow(actor, _ string) bool { return adminsOnly(actor, "") }
-
-// anyMember: a route show roles do not reach.
+// anyMember: a route show roles do not reach: cancelling, revoking,
+// rescheduling or adjusting a show is main's behaviour (AskStage shows are
+// protected by the "managed in AskStage" guard, separate PR).
 func anyMember(actor, _ string) bool { return actor != actorOutsider }
 func grantedRole(by string) *dbo4linkage.RelationshipRole {
 	return &dbo4linkage.RelationshipRole{CreatedField: with.CreatedField{Created: with.Created{By: by, At: "2020-01-01T00:00:00Z"}}}
@@ -399,7 +396,7 @@ func dateCancelled(t *testing.T, ctx context.Context, db dal.DB, date string) bo
 }
 
 // grantsRoutes: every route that grants, removes or drops a show role on the
-// entry, or ends, restarts or moves the show or one date of it.
+// entry, and the schedule routes, which show roles do not reach.
 var grantsRoutes = []grantsRoute{
 	{
 		name: "create_happening", allowed: byRuleOnNew,
@@ -446,7 +443,7 @@ var grantsRoutes = []grantsRoute{
 		},
 	},
 	{
-		name: "cancel_happening", allowed: endingShow,
+		name: "cancel_happening", allowed: anyMember,
 		run: func(ctx facade.ContextWithUser, _ dal.DB, _ string) error {
 			return CancelHappening(ctx, dto4calendarius.CancelHappeningRequest{HappeningRequest: happeningRequest(), Reason: "off"})
 		},
@@ -455,7 +452,7 @@ var grantsRoutes = []grantsRoute{
 		},
 	},
 	{
-		name: "cancel_happening dated", allowed: endingShow,
+		name: "cancel_happening dated", allowed: anyMember,
 		run: func(ctx facade.ContextWithUser, _ dal.DB, _ string) error {
 			return CancelHappening(ctx, dto4calendarius.CancelHappeningRequest{
 				HappeningRequest: happeningRequest(), Date: grantsCancelDay, SlotID: grantsSlotID, Reason: "ill",
@@ -467,7 +464,7 @@ var grantsRoutes = []grantsRoute{
 	},
 	{
 		// Revoking restarts a cancelled show (the world cancels it first, as the owner).
-		name: "revoke_happening_cancellation", opts: grantsOptions{cancelledEntry: true}, allowed: endingShow,
+		name: "revoke_happening_cancellation", opts: grantsOptions{cancelledEntry: true}, allowed: anyMember,
 		run: func(ctx facade.ContextWithUser, _ dal.DB, _ string) error {
 			return RevokeHappeningCancellation(ctx, dto4calendarius.CancelHappeningRequest{HappeningRequest: happeningRequest()})
 		},
@@ -476,7 +473,7 @@ var grantsRoutes = []grantsRoute{
 		},
 	},
 	{
-		name: "cancel_occurrence", allowed: endingShow,
+		name: "cancel_occurrence", allowed: anyMember,
 		run: func(ctx facade.ContextWithUser, db dal.DB, _ string) error {
 			return recurringFacadeOf(db).CancelOccurrence(ctx, ctx.User().GetUserID(), string(pricesTestSpaceID),
 				pricesTestHappeningID, grantsSlotID, grantsCancelDay, "ill", "cancel-1")
@@ -486,7 +483,7 @@ var grantsRoutes = []grantsRoute{
 		},
 	},
 	{
-		name: "reschedule_occurrence", allowed: endingShow,
+		name: "reschedule_occurrence", allowed: anyMember,
 		run: func(ctx facade.ContextWithUser, db dal.DB, _ string) error {
 			return recurringFacadeOf(db).RescheduleOccurrence(ctx, ctx.User().GetUserID(), string(pricesTestSpaceID),
 				pricesTestHappeningID, grantsSlotID, grantsDate, time.Date(2020, 1, 14, 19, 0, 0, 0, time.UTC), "move-1")
@@ -496,7 +493,7 @@ var grantsRoutes = []grantsRoute{
 		},
 	},
 	{
-		name: "adjust_slot", allowed: endingShow,
+		name: "adjust_slot", allowed: anyMember,
 		run: func(ctx facade.ContextWithUser, _ dal.DB, _ string) error {
 			slot := grantsOnceSlot(nil)
 			slot.Start.Time, slot.End.Time = "16:00", "17:00"
@@ -510,7 +507,7 @@ var grantsRoutes = []grantsRoute{
 		},
 	},
 	{
-		name: "cancel_adjustment", allowed: endingShow,
+		name: "cancel_adjustment", allowed: anyMember,
 		run: func(ctx facade.ContextWithUser, _ dal.DB, _ string) error {
 			return CancelSlotAdjustment(ctx, dto4calendarius.HappeningDateSlotIDRequest{
 				HappeningRequest: happeningRequest(), Date: grantsDate, SlotID: grantsSlotID,
@@ -579,72 +576,6 @@ func TestExistingRolesNeedNoContactList(t *testing.T) {
 	}
 }
 
-// TestWholeCancelKeepsRoles: cancelling the whole entry ends the show for
-// its readers (coordinator ruling 2026-11-15), so a member is refused with a
-// message that says so, while an admin may; the roles stay where they were,
-// and revoking the cancellation needs the same right.
-func TestWholeCancelKeepsRoles(t *testing.T) {
-	ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleHost, grantsOptions{})
-	cancel := dto4calendarius.CancelHappeningRequest{HappeningRequest: happeningRequest(), Reason: "off"}
-	err := CancelHappening(facade.NewContextWithUserID(ctx, grantsUser(actorMember)), cancel)
-	if !errors.Is(err, facade.ErrUnauthorized) || !strings.Contains(err.Error(), "ends or restarts it") {
-		t.Fatalf("member cancelling: err = %v", err)
-	}
-	if err = CancelHappening(facade.NewContextWithUserID(ctx, grantsUser(actorAdmin)), cancel); err != nil {
-		t.Fatal(err)
-	}
-	stored := readHappening(t, ctx, db)
-	if stored.Status != dbo4calendarius.HappeningStatusCanceled || !holds(stored.Related, "chost", dbo4calendarius.HappeningParticipantRoleHost) {
-		t.Errorf("status %q, roles %+v", stored.Status, stored.Related)
-	}
-	if err = RevokeHappeningCancellation(facade.NewContextWithUserID(ctx, grantsUser(actorMember)), cancel); !errors.Is(err, facade.ErrUnauthorized) {
-		t.Fatalf("member revoking: err = %v", err)
-	}
-	if err = RevokeHappeningCancellation(facade.NewContextWithUserID(ctx, grantsUser(actorAdmin)), cancel); err != nil {
-		t.Fatal(err)
-	}
-	if got := readHappening(t, ctx, db).Status; got != dbo4calendarius.HappeningStatusActive {
-		t.Errorf("status after revoke = %q", got)
-	}
-}
-
-// TestEndingAShowWithoutShowRolesIsUnchanged: an entry without show roles
-// keeps the any-member rule for cancel, revoke, and rescheduling a cancelled
-// date.
-func TestEndingAShowWithoutShowRolesIsUnchanged(t *testing.T) {
-	ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{noStaff: true, cancelledDay: true})
-	member := facade.NewContextWithUserID(ctx, grantsUser(actorMember))
-	if err := recurringFacadeOf(db).RescheduleOccurrence(member, grantsUser(actorMember), string(pricesTestSpaceID),
-		pricesTestHappeningID, grantsSlotID, grantsCancelDay, time.Date(2020, 1, 7, 19, 0, 0, 0, time.UTC), "move-1"); err != nil {
-		t.Fatalf("reschedule: %v", err)
-	}
-	if err := CancelHappening(member, dto4calendarius.CancelHappeningRequest{HappeningRequest: happeningRequest(), Reason: "off"}); err != nil {
-		t.Fatalf("cancel: %v", err)
-	}
-	if err := RevokeHappeningCancellation(member, dto4calendarius.CancelHappeningRequest{HappeningRequest: happeningRequest()}); err != nil {
-		t.Fatalf("revoke: %v", err)
-	}
-}
-
-// TestEndingAShowWithoutAHostIsUnchanged: the ending rule looks only at a
-// host on the entry. An entry whose show roles are a moderator and a caller
-// is cancelled, rescheduled and restarted by any member, as before.
-func TestEndingAShowWithoutAHostIsUnchanged(t *testing.T) {
-	ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleCaller, grantsOptions{noStaff: true})
-	setEntryRole(t, ctx, db, "cmoderator", dbo4calendarius.HappeningParticipantRoleModerator, grantedRole(grantsUser(actorOwner)))
-	member := facade.NewContextWithUserID(ctx, grantsUser(actorMember))
-	if err := recurringFacadeOf(db).CancelOccurrence(member, grantsUser(actorMember), string(pricesTestSpaceID),
-		pricesTestHappeningID, grantsSlotID, grantsCancelDay, "ill", "cancel-1"); err != nil {
-		t.Fatalf("cancel occurrence: %v", err)
-	}
-	if err := CancelHappening(member, dto4calendarius.CancelHappeningRequest{HappeningRequest: happeningRequest(), Reason: "off"}); err != nil {
-		t.Fatalf("cancel: %v", err)
-	}
-	if err := RevokeHappeningCancellation(member, dto4calendarius.CancelHappeningRequest{HappeningRequest: happeningRequest()}); err != nil {
-		t.Fatalf("revoke: %v", err)
-	}
-}
-
 // TestDeleteSlotWeekdayChangesNoRole: removing one weekday of the only slot
 // keeps the slot and the entry, so it is not a deletion of the entry.
 func TestDeleteSlotWeekdayChangesNoRole(t *testing.T) {
@@ -656,39 +587,6 @@ func TestDeleteSlotWeekdayChangesNoRole(t *testing.T) {
 	}
 	if stored := readHappening(t, ctx, db); stored.Slots[grantsSlotID] == nil || !holds(stored.Related, "chost", dbo4calendarius.HappeningParticipantRoleHost) {
 		t.Error("the slot or the entry's host is gone")
-	}
-}
-
-// TestReinstatingACancelledDateNeedsTheRight: rescheduling a cancelled
-// occurrence reinstates it, and deleting its adjustment does too; on a show
-// with a host, both need the owner or admins.
-func TestReinstatingACancelledDateNeedsTheRight(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		run  func(ctx facade.ContextWithUser, db dal.DB) error
-	}{
-		{"reschedule", func(ctx facade.ContextWithUser, db dal.DB) error {
-			return recurringFacadeOf(db).RescheduleOccurrence(ctx, ctx.User().GetUserID(), string(pricesTestSpaceID),
-				pricesTestHappeningID, grantsSlotID, grantsCancelDay, time.Date(2020, 1, 7, 19, 0, 0, 0, time.UTC), "move-1")
-		}},
-		{"cancel_adjustment", func(ctx facade.ContextWithUser, _ dal.DB) error {
-			return CancelSlotAdjustment(ctx, dto4calendarius.HappeningDateSlotIDRequest{
-				HappeningRequest: happeningRequest(), Date: grantsCancelDay, SlotID: grantsSlotID,
-			})
-		}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{cancelledDay: true})
-			if err := tt.run(facade.NewContextWithUserID(ctx, grantsUser(actorMember)), db); !isRefusal(err) {
-				t.Fatalf("member: err = %v, want a refusal", err)
-			}
-			if adjustment := readSlotAdjustment(t, ctx, db, grantsCancelDay); adjustment == nil || adjustment.Cancellation == nil {
-				t.Fatal("the refused request reinstated the date")
-			}
-			if err := tt.run(facade.NewContextWithUserID(ctx, grantsUser(actorAdmin)), db); err != nil {
-				t.Fatalf("admin: %v", err)
-			}
-		})
 	}
 }
 
@@ -722,6 +620,8 @@ func TestShowRoleRecipientsMustBeMembers(t *testing.T) {
 				}
 			})
 		}
+		// Not a defect: the owner's rule is "Hosts and moderators must be
+		// members"; callers and speakers may be guests.
 		t.Run(name+"/speaker to a non-member", func(t *testing.T) {
 			ctx, _ := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
 			if err := grant(facade.NewContextWithUserID(ctx, grantsUser(actorOwner)), grantsHeld, speaker); err != nil {
@@ -788,54 +688,6 @@ func createdWithRole(t *testing.T, ctx context.Context, db dal.DB, contactID, ro
 		}
 	}
 	return false
-}
-
-// TestSourceLinkedArchiveEndsTheShow: a source-linked revision that archives
-// an entry carrying a host (not a managed link, so the revision keeps it)
-// ends the show, so it needs the right to remove the host.
-func TestSourceLinkedArchiveEndsTheShow(t *testing.T) {
-	for _, tt := range []struct {
-		actor   string
-		allowed bool
-	}{{actorMember, false}, {actorOwner, true}} {
-		t.Run(tt.actor, func(t *testing.T) {
-			ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
-			provider := NewSourceLinkedDateTaskProvider()
-			run := func(request calendariusmodels.MutateSourceLinkedDateTaskRequest, user string) error {
-				return db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-					prepared, err := provider.PlanSourceLinkedDateTask(ctx, tx, user, request)
-					if err != nil {
-						return err
-					}
-					return prepared.Apply(ctx, tx)
-				})
-			}
-			first := linkedDateTaskRequest("due-1", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive)
-			if err := run(first, grantsUser(actorOwner)); err != nil {
-				t.Fatal(err)
-			}
-			_, happeningID := sourceLinkedDateTaskFingerprint(first)
-			if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-				happening := new(dbo4calendarius.HappeningDbo)
-				r := dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(pricesTestSpaceID, happeningID), happening)
-				if err := tx.Get(ctx, r); err != nil {
-					return err
-				}
-				happening.Related[dbo4calendarius.ParticipantRolesModuleID] = grantsRelated(map[string][]string{"chost": {"host"}})[dbo4calendarius.ParticipantRolesModuleID]
-				return tx.Set(ctx, r)
-			}); err != nil {
-				t.Fatal(err)
-			}
-			done := linkedDateTaskRequest("due-2", "2026-09-30", 1, calendariusmodels.SourceLinkedDateTaskCompleted)
-			err := run(done, grantsUser(tt.actor))
-			if tt.allowed != (err == nil) {
-				t.Fatalf("err = %v, want allowed = %v", err, tt.allowed)
-			}
-			if !tt.allowed && !errors.Is(err, facade.ErrUnauthorized) {
-				t.Fatalf("err = %v, want facade.ErrUnauthorized", err)
-			}
-		})
-	}
 }
 
 // TestDeleteRefusalsSayWhatTheyRemove names the role and the route's reach.
@@ -1598,9 +1450,10 @@ func TestAuthorizeShowRoleChangesReportsReadFailures(t *testing.T) {
 	}
 }
 
-// TestCancellingASingleShowNeedsTheRight: a single happening with a host is
-// cancelled, or has its last slot deleted, by the owner or admins only.
-func TestCancellingASingleShowNeedsTheRight(t *testing.T) {
+// TestDeletingASingleShowsLastSlotNeedsTheRight: deleting the only slot of a
+// single happening with a host deletes the entry, so the owner or admins
+// only; cancelling it is not guarded (main's behaviour).
+func TestDeletingASingleShowsLastSlotNeedsTheRight(t *testing.T) {
 	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
 	seedSpaceForPrices(t, ctx, db)
 	seedContacts(t, ctx, db, pricesTestContactID, "showcontact")
@@ -1610,16 +1463,17 @@ func TestCancellingASingleShowNeedsTheRight(t *testing.T) {
 		addParticipantsRequest(contactRefWithRole("showcontact", dbo4calendarius.HappeningParticipantRoleHost))); err != nil {
 		t.Fatal(err)
 	}
-	cancel := dto4calendarius.CancelHappeningRequest{HappeningRequest: addParticipantsRequest().HappeningRequest, Reason: "off"}
+	request := addParticipantsRequest().HappeningRequest
 	deleteLast := dto4calendarius.DeleteHappeningSlotRequest{HappeningSlotRefRequest: dto4calendarius.HappeningSlotRefRequest{
-		HappeningRequest: cancel.HappeningRequest, SlotID: "once"}}
+		HappeningRequest: request, SlotID: "once"}}
 	if err := DeleteSlot(facade.NewContextWithUserID(ctx, "ucmem"), deleteLast); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("member deleting the last slot: err = %v, want a refusal", err)
 	}
-	if err := CancelHappening(facade.NewContextWithUserID(ctx, "ucmem"), cancel); !errors.Is(err, facade.ErrUnauthorized) {
-		t.Fatalf("member: err = %v, want a refusal", err)
+	if err := CancelHappening(facade.NewContextWithUserID(ctx, "ucmem"),
+		dto4calendarius.CancelHappeningRequest{HappeningRequest: request, Reason: "off"}); err != nil {
+		t.Fatalf("member cancelling: %v", err)
 	}
-	if err := CancelHappening(facade.NewContextWithUserID(ctx, pricesTestUserID), cancel); err != nil {
+	if err := DeleteSlot(facade.NewContextWithUserID(ctx, pricesTestUserID), deleteLast); err != nil {
 		t.Fatalf("owner: %v", err)
 	}
 }

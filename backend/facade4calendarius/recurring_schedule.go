@@ -223,11 +223,6 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			if slices.Contains(adjustment.RequestIDs, requestID) {
 				return nil // already applied to this occurrence: a late retry is a no-op
 			}
-			// Cancelling or rescheduling one date of a show with a host needs the
-			// right to remove the host (show_role_grants.go).
-			if err = authorizeShowEnding(txCtx, tx, params.Space, params.UserID(), params.Happening.Data); err != nil {
-				return err
-			}
 			if err = change(slot, loc, original, adjustment, params.UserID()); err != nil {
 				return err
 			}

@@ -43,10 +43,6 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 				}
 			}
 
-			if err = authorizeShowEnding(ctx, tx, params.Space, params.UserID(), happeningOrBrief(params)); err != nil {
-				return err
-			}
-
 			params.HappeningUpdates = params.Happening.Data.RemoveCancellation()
 			if len(params.HappeningUpdates) > 0 {
 				params.Happening.Record.MarkAsChanged()

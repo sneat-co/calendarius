@@ -52,11 +52,15 @@ import (
 // removes it. A grant of host or moderator must name a contact bound to a
 // member; removal never needs that.
 //
-// Ending a show: when the entry carries a host, cancelling, revoking a
-// cancellation, rescheduling or adjusting one date of it needs the right to
-// remove that host (coordinator ruling, 2026-11-15; AskStage refunds a
-// cancelled show). Deleting the entry, or its last slot, removes every role
-// on it, so it needs the right to remove each.
+// Deleting the entry, or its last slot (which marks the entry deleted),
+// removes every role on it, so it needs the right to remove each show role
+// on it. Ending, restarting or moving a show is not a role change and is not
+// guarded here: an AskStage show's schedule and existence are protected by
+// the "managed in AskStage" guard (owner decision 2026-11-15, separate PR).
+//
+// Host and moderator must be held by a member of the Space; caller and
+// speaker may be guests (owner, 2026-11-15: "Hosts and moderators must be
+// members").
 //
 // # Who the acting user is (identity)
 //
@@ -322,29 +326,6 @@ func showRoleChangesBetween(before, after dbo4linkage.RelatedModules) (changes [
 		return cmp.Or(strings.Compare(a.contactID, b.contactID), strings.Compare(a.role, b.role))
 	})
 	return changes
-}
-
-// showEndingChanges is what ending or restarting the show needs the right
-// to: removing each host the entry carries. Without a host, nothing.
-func showEndingChanges(entry *dbo4calendarius.HappeningDbo) (changes []showRoleChange) {
-	held := dbo4calendarius.ShowRolesInRelated(entry.Related)
-	for _, contactID := range slices.Sorted(maps.Keys(held)) {
-		if slices.Contains(held[contactID], dbo4calendarius.HappeningParticipantRoleHost) {
-			changes = append(changes, showRoleChange{contactID: contactID, role: dbo4calendarius.HappeningParticipantRoleHost, removed: true})
-		}
-	}
-	return changes
-}
-
-const showEndingSuffix = "; cancelling, rescheduling or revoking the cancellation of a show (or one date of it) ends or restarts it, which needs the right to remove its host"
-
-// authorizeShowEnding is the check for every route that ends, restarts or
-// moves the show or one date of it.
-func authorizeShowEnding(ctx context.Context, tx dal.ReadSession, space dbo4spaceus.SpaceEntry, userID string, entry *dbo4calendarius.HappeningDbo) error {
-	if err := authorizeShowRoleChanges(ctx, tx, space, userID, entry, showEndingChanges(entry)); err != nil {
-		return fmt.Errorf("%w%s", err, showEndingSuffix)
-	}
-	return nil
 }
 
 // roleKey is one stored role key, or nil.

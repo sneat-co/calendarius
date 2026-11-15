@@ -25,11 +25,6 @@ func CancelSlotAdjustment(ctx facade.ContextWithUser, request dto4calendarius.Ha
 		case dbo4calendarius.HappeningTypeSingle:
 			return errors.New("only recurring happenings can be adjusted, single happenings should be updated")
 		default:
-			// Undoing a date's adjustment moves or reinstates that date of the
-			// show (show_role_grants.go).
-			if err = authorizeShowEnding(ctx, tx, params.Space, params.UserID(), params.Happening.Data); err != nil {
-				return err
-			}
 			if err = cancelAdjustment(ctx, tx, params, request); err != nil {
 				return fmt.Errorf("failed to cancel adjustment of a recurring happening: %w", err)
 			}
@@ -95,12 +90,8 @@ func AdjustSlot(ctx facade.ContextWithUser, request dto4calendarius.HappeningSlo
 		case dbo4calendarius.HappeningTypeSingle:
 			return errors.New("only recurring happenings can be adjusted, single happenings should be updated")
 		default:
-			// Adjusting a date reschedules that date of the show, and show
-			// roles go on the whole entry only (show_role_grants.go).
+			// Show roles go on the whole entry only (show_role_grants.go).
 			if err = refuseSlotShowRoles("slot "+request.Slot.ID+" on "+request.Date, request.Slot.Related); err != nil {
-				return err
-			}
-			if err = authorizeShowEnding(ctx, tx, params.Space, params.UserID(), params.Happening.Data); err != nil {
 				return err
 			}
 			if err = adjustSlotInCalendarDay(ctx, tx, params, request); err != nil {

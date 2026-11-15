@@ -118,17 +118,12 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 		if buildErr != nil {
 			return buildErr
 		}
-		// A new revision replaces the slots and the managed links: a show role
-		// it would drop (one stored before show roles were refused here) needs
+		// A new revision replaces the entry's managed links: a show role it
+		// would drop (one stored before show roles were refused here) needs
 		// the right to remove it (show_role_grants.go).
-		// Archiving or reactivating the entry ends or restarts the show, like
-		// a cancellation.
 		if happeningRecord.Exists() {
-			changes := showRoleChangesBetween(happening.Related, next.Related)
-			if next.Status != happening.Status {
-				changes = append(changes, showEndingChanges(happening)...)
-			}
-			if err := authorizeShowRoleChanges(txCtx, tx, params.Space, actorUserID, happening, changes); err != nil {
+			if err := authorizeShowRoleChanges(txCtx, tx, params.Space, actorUserID, happening,
+				showRoleChangesBetween(happening.Related, next.Related)); err != nil {
 				return err
 			}
 		}

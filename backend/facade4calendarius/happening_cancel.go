@@ -32,9 +32,6 @@ func CancelHappening(ctx facade.ContextWithUser, request dto4calendarius.CancelH
 				if request.Date != "" {
 					return fmt.Errorf("%w: only recurring happenings support canceling a single occurrence by date; a single happening should be canceled without a date", facade.ErrBadRequest)
 				}
-				if err = authorizeShowEnding(ctx, tx, params.Space, params.UserID(), params.Happening.Data); err != nil {
-					return err
-				}
 				return cancelSingleHappening(ctx, params, request)
 			case dbo4calendarius.HappeningTypeRecurring:
 				return cancelRecurringHappeningInstance(ctx, tx, params, request)
@@ -94,10 +91,6 @@ func cancelRecurringHappeningInstance(
 				return
 			}
 		}
-	}
-
-	if err = authorizeShowEnding(ctx, tx, params.Space, params.UserID(), happeningOrBrief(params)); err != nil {
-		return err
 	}
 
 	uid := params.UserID()
