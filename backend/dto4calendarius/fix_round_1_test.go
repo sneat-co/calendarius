@@ -271,6 +271,7 @@ var showRoles = []string{
 	dbo4calendarius.HappeningParticipantRoleHost,
 	dbo4calendarius.HappeningParticipantRoleModerator,
 	dbo4calendarius.HappeningParticipantRoleCaller,
+	dbo4calendarius.HappeningParticipantRoleSpeaker,
 }
 
 // TestEveryCallerSuppliedRelatedRouteAcceptsShowRoles: create_happening
@@ -321,7 +322,8 @@ func TestEveryCallerSuppliedRelatedRouteAcceptsShowRoles(t *testing.T) {
 // ValidateHappeningParticipantRolesInRelated, whose look-alike cases are in
 // dbo4calendarius.TestIsKnownHappeningParticipantRole.
 func TestShowRoleLookalikesAreRefused(t *testing.T) {
-	for _, role := range []string{"Host", " host", "event-host", "MODERATOR", "callers", "spectator", "speaker"} {
+	for _, role := range []string{"Host", " host", "event-host", "MODERATOR", "callers", "spectator",
+		"Speaker", " speaker", "speakers", "event-speaker"} {
 		t.Run(role, func(t *testing.T) {
 			ref := validHappeningContactRef()
 			ref.Role = role

@@ -67,17 +67,18 @@ const (
 	// teaching assistant, a chaperone, a second pair of hands.
 	HappeningParticipantRoleAssistant HappeningParticipantRole = "assistant"
 
-	// The three roles below are for a happening that is a live show with a
+	// The four roles below are for a happening that is a live show with a
 	// video room (AskStage). Each is an ordinary role key on the same
 	// `related.contactus.contacts.{id}.rolesOfItem` map, so adding them changes
 	// no field, path or index. Calendarius only accepts and stores them; what a
 	// role ALLOWS (running the show, moderating questions, being called in) is
 	// decided by the product that reads it, not here.
 	//
-	// The show's "may be in the call right now" role is deliberately NOT one
-	// of them: its natural name, "participant", is already the default role
-	// above (an ordinary attendee, and what a contact with no role reads as),
-	// so it cannot also mean "admitted to the call".
+	// A show's audience member moves spectator (no show role) -> caller
+	// (asked or queued to be called in) -> speaker (may be in the call right
+	// now); taking them off the call revokes the role. "participant" keeps its
+	// meaning above (an ordinary attendee, and what a contact with no role
+	// reads as) and never means "admitted to the call".
 
 	// HappeningParticipantRoleHost runs a live show: puts questions on air,
 	// pauses or closes submissions, calls people in. Distinct from the
@@ -92,6 +93,11 @@ const (
 	// has asked, or been queued, to be called in. Holding it does not admit
 	// anyone to the call.
 	HappeningParticipantRoleCaller HappeningParticipantRole = "caller"
+
+	// HappeningParticipantRoleSpeaker is a member of a live show's audience who
+	// may be in the call right now (owner decision of 2026-11-15). Removing
+	// them from the call revokes it.
+	HappeningParticipantRoleSpeaker HappeningParticipantRole = "speaker"
 )
 
 // HappeningParticipantWellKnownRoles lists every HappeningParticipantRole
@@ -111,6 +117,7 @@ var HappeningParticipantWellKnownRoles = []HappeningParticipantRole{
 	HappeningParticipantRoleHost,
 	HappeningParticipantRoleModerator,
 	HappeningParticipantRoleCaller,
+	HappeningParticipantRoleSpeaker,
 }
 
 // IsKnownHappeningParticipantRole reports whether role is in the closed
