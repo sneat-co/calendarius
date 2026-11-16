@@ -2,7 +2,7 @@ module github.com/sneat-co/calendarius/backend
 
 go 1.27.0
 
-toolchain go1.27.3
+toolchain go1.27.4
 
 require (
 	github.com/crediterra/money v0.4.2
