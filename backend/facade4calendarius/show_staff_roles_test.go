@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"slices"
 	"testing"
 
@@ -188,4 +189,21 @@ func TestShowOutsiderRoomAccessRejectsContactClaimingMembership(t *testing.T) {
 	result, err := port.ReadShowOutsiderRoomAccess(ctx, db, testShowRef, outsiderUser)
 	require.ErrorIs(t, err, ErrShowStaffGrantDenied)
 	require.Zero(t, result)
+}
+
+func TestPreparedMemberStaffAndOutsiderRequireActiveSpace(t *testing.T) {
+	for _, status := range []string{"archived", "deleted"} {
+		t.Run(status, func(t *testing.T) {
+			ctx, db, port := outsiderShow(t)
+			require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return tx.Update(ctx, dbo4spaceus.NewSpaceEntry(testShowRef.SpaceID).Key, []update.Update{update.ByFieldName("status", status)})
+			}))
+			before := readShowEntry(t, ctx, db)
+			require.ErrorIs(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerMember, "follow-upper"), ErrShowStaffGrantDenied)
+			require.Equal(t, before, readShowEntry(t, ctx, db))
+			outsider, err := port.ReadShowOutsiderRoomAccess(ctx, db, testShowRef, outsiderUser)
+			require.ErrorIs(t, err, ErrShowStaffGrantDenied)
+			require.Zero(t, outsider)
+		})
+	}
 }

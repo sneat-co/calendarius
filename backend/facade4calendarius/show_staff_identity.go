@@ -42,6 +42,9 @@ func (v *ShowEntries) readShowStaffContext(ctx context.Context, tx dal.ReadSessi
 	if err = tx.Get(ctx, space.Record); err != nil {
 		return nil, err
 	}
+	if space.Data.Status != dbmodels.StatusActive {
+		return nil, ErrShowStaffGrantDenied
+	}
 	return &showStaffContext{tx: tx, ref: ref, entry: entry, authority: &showRoleAuthority{ctx: ctx, tx: tx, spaceID: ref.SpaceID, spaceUserIDs: space.Data.UserIDs, entry: entry.Related}}, nil
 }
 
