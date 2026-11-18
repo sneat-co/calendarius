@@ -36,7 +36,7 @@ func (v *ShowEntries) PrepareShowStaffRoleInTx(ctx context.Context, tx dal.Readw
 	if actorUID == "" || !core.IsAlphanumericOrUnderscore(targetContactID) || (role != dbo4calendarius.HappeningParticipantRoleHost && role != dbo4calendarius.HappeningParticipantRoleModerator && role != dbo4calendarius.HappeningParticipantRoleFollowUpper) {
 		return nil, ErrShowStaffGrantDenied
 	}
-	p, err := v.readShowStaffContext(ctx, tx, ref)
+	p, err := v.readShowRoleContext(ctx, tx, ref, ErrShowStaffGrantDenied, true)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func (v *ShowEntries) PrepareShowStaffRoleInTx(ctx context.Context, tx dal.Readw
 	return p.prepareStaffUpdate(tx, actorUID, targetContactID, brief.UserID, role)
 }
 
-func (p *showStaffContext) prepareStaffUpdate(tx dal.ReadwriteTransaction, actorUID, targetContactID, targetUID, role string) (*PreparedShowStaffRole, error) {
+func (p *showRoleContext) prepareStaffUpdate(tx dal.ReadwriteTransaction, actorUID, targetContactID, targetUID, role string) (*PreparedShowStaffRole, error) {
 	var updates []update.Update
 	if roleKey(p.entry.Related, targetContactID, role) == nil {
 		_, err := p.entry.ProcessDirectedRelatedCommand(time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{ItemRef: facade4contactus.NewContactRefSameSpace(targetContactID), Add: &dbo4linkage.RolesCommand{RolesOfItem: []string{role}}})
