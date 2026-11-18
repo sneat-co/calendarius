@@ -82,7 +82,7 @@ func expectedMayChange(actor, role string, onNewEntry bool) bool {
 		return false
 	}
 	switch role {
-	case dbo4calendarius.HappeningParticipantRoleModerator:
+	case dbo4calendarius.HappeningParticipantRoleModerator, dbo4calendarius.HappeningParticipantRoleFollowUpper:
 		return actor == actorHost
 	case dbo4calendarius.HappeningParticipantRoleCaller, dbo4calendarius.HappeningParticipantRoleSpeaker:
 		return actor == actorHost || actor == actorModerator
@@ -608,7 +608,7 @@ func TestShowRoleRecipientsMustBeMembers(t *testing.T) {
 		},
 	}
 	for name, grant := range grantRoutes {
-		for _, role := range []string{host, moderator} {
+		for _, role := range []string{host, moderator, dbo4calendarius.HappeningParticipantRoleFollowUpper} {
 			t.Run(name+"/"+role, func(t *testing.T) {
 				ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
 				err := grant(facade.NewContextWithUserID(ctx, grantsUser(actorOwner)), grantsHeld, role)
@@ -1600,6 +1600,19 @@ func TestSourceLinkedDateTaskRefusesShowRoles(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("refused: %v", err)
+			}
+		})
+	}
+}
+
+func TestFollowUpperCannotGrantAnyShowRole(t *testing.T) {
+	for _, role := range dbo4calendarius.HappeningShowRoles {
+		t.Run(role, func(t *testing.T) {
+			ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
+			setEntryRole(t, ctx, db, grantsContactOf[actorMember], dbo4calendarius.HappeningParticipantRoleFollowUpper, grantedRole(grantsUser(actorOwner)))
+			err := AddParticipantsToHappening(facade.NewContextWithUserID(ctx, grantsUser(actorMember)), addParticipantsRequest(contactRefWithRole(grantsTarget, role)))
+			if !errors.Is(err, facade.ErrUnauthorized) {
+				t.Fatalf("follow-upper assigning %q: %v", role, err)
 			}
 		})
 	}

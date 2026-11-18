@@ -67,7 +67,7 @@ const (
 	// teaching assistant, a chaperone, a second pair of hands.
 	HappeningParticipantRoleAssistant HappeningParticipantRole = "assistant"
 
-	// The four roles below are for a happening that is a live show with a
+	// The roles below are for a happening that is a live show with a
 	// video room (AskStage). Each is an ordinary role key on the same
 	// `related.contactus.contacts.{id}.rolesOfItem` map, so adding them changes
 	// no field, path or index. Calendarius only accepts and stores them; what a
@@ -98,6 +98,10 @@ const (
 	// may be in the call right now (owner decision of 2026-11-15). Removing
 	// them from the call revokes it.
 	HappeningParticipantRoleSpeaker HappeningParticipantRole = "speaker"
+
+	// HappeningParticipantRoleFollowUpper is a staff assignment for a private
+	// follow-up room on this show. It grants no host or moderator authority.
+	HappeningParticipantRoleFollowUpper HappeningParticipantRole = "follow-upper"
 )
 
 // HappeningParticipantWellKnownRoles lists every HappeningParticipantRole
@@ -118,6 +122,7 @@ var HappeningParticipantWellKnownRoles = []HappeningParticipantRole{
 	HappeningParticipantRoleModerator,
 	HappeningParticipantRoleCaller,
 	HappeningParticipantRoleSpeaker,
+	HappeningParticipantRoleFollowUpper,
 }
 
 // HappeningShowRoles are the live-show roles. Adding or removing one is
@@ -129,6 +134,7 @@ var HappeningShowRoles = []HappeningParticipantRole{
 	HappeningParticipantRoleModerator,
 	HappeningParticipantRoleCaller,
 	HappeningParticipantRoleSpeaker,
+	HappeningParticipantRoleFollowUpper,
 }
 
 // IsHappeningShowRole reports whether role is one of HappeningShowRoles.

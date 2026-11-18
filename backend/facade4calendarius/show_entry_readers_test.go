@@ -81,6 +81,14 @@ func rewriteShowEntry(t *testing.T, ctx context.Context, db dal.DB, change func(
 	}))
 }
 
+func TestShowEntryRolesResolvesOnlyFollowUpper(t *testing.T) {
+	ctx, db, port := newReaderShow(t)
+	grantShowRoles(t, ctx, roleOf(readerMember, dbo4calendarius.HappeningParticipantRoleFollowUpper))
+	roles, err := port.ShowEntryRoles(ctx, db, testShowRef, readerUser(readerMember))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"follow-upper"}, roles)
+}
+
 func TestShowEntryRolesReadWhatTheRoutesGrant(t *testing.T) {
 	ctx, db, port := newReaderShow(t)
 	grantShowRoles(t, ctx,

@@ -24,7 +24,7 @@ import (
 	"github.com/strongo/strongoapp/with"
 )
 
-// Live-show roles (host, moderator, caller, speaker) live on the WHOLE entry
+// Live-show roles live on the WHOLE entry
 // only (owner, 2026-11-15: "A. Whole entry only"). A slot or a day adjustment
 // may not carry one: every route that writes their related map refuses it
 // (refuseSlotShowRoles). A slot or adjustment that somehow already holds one
@@ -34,7 +34,8 @@ import (
 // 2026-11-15, option B, "owner, admins, and the show's host for moderators"):
 //
 //	host              the Space's owner or admins
-//	moderator         the Space's owner or admins, or the entry's host
+//	moderator and
+//	follow-upper      the Space's owner or admins, or the entry's host
 //	caller, speaker   the Space's owner or admins, or the entry's host or
 //	                  moderator (the coordinator's proposal; the owner did
 //	                  not object)
@@ -220,7 +221,7 @@ func (a *showRoleAuthority) mayChange(actor *showRoleIdentity, role dbo4calendar
 		return false
 	case a.holds(actor.contactID, dbo4calendarius.HappeningParticipantRoleHost):
 		return true
-	case role == dbo4calendarius.HappeningParticipantRoleModerator:
+	case role == dbo4calendarius.HappeningParticipantRoleModerator || role == dbo4calendarius.HappeningParticipantRoleFollowUpper:
 		return false
 	default:
 		return a.holds(actor.contactID, dbo4calendarius.HappeningParticipantRoleModerator)
@@ -231,7 +232,7 @@ func whoMayChange(role dbo4calendarius.HappeningParticipantRole) string {
 	switch role {
 	case dbo4calendarius.HappeningParticipantRoleHost:
 		return "the Space's owner or admins"
-	case dbo4calendarius.HappeningParticipantRoleModerator:
+	case dbo4calendarius.HappeningParticipantRoleModerator, dbo4calendarius.HappeningParticipantRoleFollowUpper:
 		return "the Space's owner or admins, or the entry's host"
 	default:
 		return "the Space's owner or admins, or the entry's host or moderator"
@@ -294,7 +295,7 @@ func authorizeShowRoles(
 				facade.ErrUnauthorized, whoMayChange(change.role), verb, change.role, change.contactID)
 		}
 		if grants && !change.removed && (change.role == dbo4calendarius.HappeningParticipantRoleHost ||
-			change.role == dbo4calendarius.HappeningParticipantRoleModerator) {
+			change.role == dbo4calendarius.HappeningParticipantRoleModerator || change.role == dbo4calendarius.HappeningParticipantRoleFollowUpper) {
 			member, err := authority.isMemberContact(change.contactID)
 			if err != nil {
 				return err
@@ -381,7 +382,7 @@ func refuseShowRolesInRelated(related dbo4linkage.RelatedModules) error {
 // or a day adjustment's related map: show roles go on the whole entry only.
 func refuseSlotShowRoles(place string, related dbo4linkage.RelatedModules) error {
 	if err := refuseShowRolesInRelated(related); err != nil {
-		return fmt.Errorf("%w: %s: show roles (host, moderator, caller, speaker) go on the whole entry only: %v",
+		return fmt.Errorf("%w: %s: show roles go on the whole entry only: %v",
 			facade.ErrBadRequest, place, err)
 	}
 	return nil

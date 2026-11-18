@@ -25,6 +25,7 @@ func TestEveryHappeningParticipantRoleConstIsWellKnown(t *testing.T) {
 		HappeningParticipantRoleModerator,
 		HappeningParticipantRoleCaller,
 		HappeningParticipantRoleSpeaker,
+		HappeningParticipantRoleFollowUpper,
 	}
 	for _, role := range declared {
 		if !slices.Contains(HappeningParticipantWellKnownRoles, role) {
@@ -42,7 +43,7 @@ func TestEveryHappeningParticipantRoleConstIsWellKnown(t *testing.T) {
 // persisted as `rolesOfItem` map KEYS in every space's happening documents, so
 // renaming one is a data migration, not a refactor.
 func TestHappeningParticipantRoleValues(t *testing.T) {
-	want := []string{"participant", "teacher", "organizer", "assistant", "host", "moderator", "caller", "speaker"}
+	want := []string{"participant", "teacher", "organizer", "assistant", "host", "moderator", "caller", "speaker", "follow-upper"}
 	got := []string{
 		HappeningParticipantRoleParticipant,
 		HappeningParticipantRoleTeacher,
@@ -52,6 +53,7 @@ func TestHappeningParticipantRoleValues(t *testing.T) {
 		HappeningParticipantRoleModerator,
 		HappeningParticipantRoleCaller,
 		HappeningParticipantRoleSpeaker,
+		HappeningParticipantRoleFollowUpper,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("participant role values changed: got %v, want %v (this is stored data)", got, want)
@@ -142,11 +144,12 @@ func TestShowRolesAreAdditive(t *testing.T) {
 		[]HappeningParticipantRole{"participant", "teacher", "organizer", "assistant"},
 		HappeningParticipantWellKnownRoles[:4])
 	assert.Equal(t,
-		[]HappeningParticipantRole{"host", "moderator", "caller", "speaker"},
+		[]HappeningParticipantRole{"host", "moderator", "caller", "speaker", "follow-upper"},
 		HappeningParticipantWellKnownRoles[4:])
 	for _, role := range []HappeningParticipantRole{
 		HappeningParticipantRoleHost, HappeningParticipantRoleModerator, HappeningParticipantRoleCaller,
 		HappeningParticipantRoleSpeaker,
+		HappeningParticipantRoleFollowUpper,
 	} {
 		rel := dbo4linkage.RelatedModules{
 			ParticipantRolesModuleID: {
