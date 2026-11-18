@@ -21,7 +21,7 @@ type ShowOutsiderRoomAccess struct {
 // the owning unique actual-contact and reciprocal brief rules and requires
 // happening.userIDs. Failures never become a positive outsider classification.
 func (v *ShowEntries) ReadShowOutsiderRoomAccess(ctx context.Context, tx dal.ReadSession, ref ShowEntryRef, uid string) (ShowOutsiderRoomAccess, error) {
-	p, err := v.readShowStaffContext(ctx, tx, ref)
+	p, err := v.readShowRoleContext(ctx, tx, ref, ErrShowStaffGrantDenied, true)
 	if err != nil {
 		return ShowOutsiderRoomAccess{}, err
 	}

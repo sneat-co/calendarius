@@ -175,7 +175,7 @@ func TestPreparedMemberStaffRejectsIncompleteProofs(t *testing.T) {
 		require.ErrorIs(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerMember, "host"), ErrShowStaffGrantDenied)
 	}
 	require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		state, err := port.readShowStaffContext(ctx, tx, testShowRef)
+		state, err := port.readShowRoleContext(ctx, tx, testShowRef, ErrShowStaffGrantDenied, true)
 		require.NoError(t, err)
 		_, err = state.prepareStaffUpdate(tx, pricesTestUserID, readerHost, "some-user", " invalid role")
 		require.Error(t, err)

@@ -18,16 +18,17 @@ import (
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
-type showStaffContext struct {
+type showRoleContext struct {
+	denied    error
 	tx        dal.ReadSession
 	ref       ShowEntryRef
 	entry     *dbo4calendarius.HappeningDbo
 	authority *showRoleAuthority
 }
 
-func (v *ShowEntries) readShowStaffContext(ctx context.Context, tx dal.ReadSession, ref ShowEntryRef) (*showStaffContext, error) {
+func (v *ShowEntries) readShowRoleContext(ctx context.Context, tx dal.ReadSession, ref ShowEntryRef, denied error, requireActiveSpace bool) (*showRoleContext, error) {
 	if tx == nil {
-		return nil, ErrShowStaffGrantDenied
+		return nil, denied
 	}
 	if !dal4calendarius.IsRegisteredManagingExtension(v.ext.ID) {
 		return nil, ErrShowExtensionNotRegistered
@@ -43,16 +44,19 @@ func (v *ShowEntries) readShowStaffContext(ctx context.Context, tx dal.ReadSessi
 	if err = tx.Get(ctx, space.Record); err != nil {
 		return nil, err
 	}
-	if space.Data.Status != dbmodels.StatusActive {
-		return nil, ErrShowStaffGrantDenied
+	if requireActiveSpace && space.Data.Status != dbmodels.StatusActive {
+		return nil, denied
 	}
-	return &showStaffContext{tx: tx, ref: ref, entry: entry, authority: &showRoleAuthority{ctx: ctx, tx: tx, spaceID: ref.SpaceID, spaceUserIDs: space.Data.UserIDs, entry: entry.Related}}, nil
+	return &showRoleContext{denied: denied, tx: tx, ref: ref, entry: entry, authority: &showRoleAuthority{ctx: ctx, tx: tx, spaceID: ref.SpaceID, spaceUserIDs: space.Data.UserIDs, entry: entry.Related}}, nil
 }
 
 // identity is stricter than generic membership policy: every participating
 // identity must be unique among actual documents and reciprocal module briefs.
 // It reads no user-role projection and cannot create a contact or membership.
-func (p *showStaffContext) identity(uid string) (*showRoleIdentity, error) {
+func (p *showRoleContext) identity(uid string) (*showRoleIdentity, error) {
+	if uid == "" {
+		return nil, p.denied
+	}
 	a := p.authority
 	if err := a.loadContacts(); err != nil {
 		return nil, err
@@ -61,13 +65,13 @@ func (p *showStaffContext) identity(uid string) (*showRoleIdentity, error) {
 	for candidate, b := range a.contacts {
 		if b != nil && b.UserID == uid {
 			if id != "" {
-				return nil, ErrShowStaffGrantDenied
+				return nil, p.denied
 			}
 			id = candidate
 		}
 	}
 	if id == "" || !core.IsAlphanumericOrUnderscore(id) {
-		return nil, ErrShowStaffGrantDenied
+		return nil, p.denied
 	}
 	key := dal4contactus.NewContactKey(p.ref.SpaceID, id)
 	doc := new(contactDocProjection)
@@ -76,15 +80,15 @@ func (p *showStaffContext) identity(uid string) (*showRoleIdentity, error) {
 	}
 	brief := a.contacts[id]
 	if doc.UserID != uid || doc.Status != dbmodels.StatusActive {
-		return nil, ErrShowStaffGrantDenied
+		return nil, p.denied
 	}
 	member := slices.Contains(a.spaceUserIDs, uid)
 	if member {
 		if !isActiveMember(brief.Roles) || !isActiveMember(doc.Roles) {
-			return nil, ErrShowStaffGrantDenied
+			return nil, p.denied
 		}
 	} else if !nonmemberContactRoles(brief.Roles) || !nonmemberContactRoles(doc.Roles) {
-		return nil, ErrShowStaffGrantDenied
+		return nil, p.denied
 	}
 	contactsParent := coretypes.NewSpaceModuleKey(p.ref.SpaceID, const4contactus.ExtensionID)
 	query := dal.From(dal.NewCollectionRef(const4contactus.ContactsCollection, "c", contactsParent)).NewQuery().WhereField("userID", dal.Equal, uid).Limit(2).SelectIntoRecord(func() record.Record {
@@ -95,7 +99,7 @@ func (p *showStaffContext) identity(uid string) (*showRoleIdentity, error) {
 		return nil, err
 	}
 	if len(rows) != 1 || rows[0].Key().String() != key.String() {
-		return nil, ErrShowStaffGrantDenied
+		return nil, p.denied
 	}
 	return &showRoleIdentity{contactID: id, spaceAdmin: member && isOwnerOrAdmin(brief.Roles) && isOwnerOrAdmin(doc.Roles)}, nil
 }
