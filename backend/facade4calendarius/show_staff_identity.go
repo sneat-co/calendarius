@@ -14,6 +14,7 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	core "github.com/sneat-co/sneat-go-core"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
@@ -85,8 +86,9 @@ func (p *showStaffContext) identity(uid string) (*showRoleIdentity, error) {
 	} else if !nonmemberContactRoles(brief.Roles) || !nonmemberContactRoles(doc.Roles) {
 		return nil, ErrShowStaffGrantDenied
 	}
-	query := dal.From(dal.NewCollectionRef(const4contactus.ContactsCollection, "c", key.Parent())).NewQuery().WhereField("userID", dal.Equal, uid).Limit(2).SelectIntoRecord(func() record.Record {
-		return record.NewRecordWithData(record.NewIncompleteKey(const4contactus.ContactsCollection, reflect.String, key.Parent()), new(contactDocProjection))
+	contactsParent := coretypes.NewSpaceModuleKey(p.ref.SpaceID, const4contactus.ExtensionID)
+	query := dal.From(dal.NewCollectionRef(const4contactus.ContactsCollection, "c", contactsParent)).NewQuery().WhereField("userID", dal.Equal, uid).Limit(2).SelectIntoRecord(func() record.Record {
+		return record.NewRecordWithData(record.NewIncompleteKey(const4contactus.ContactsCollection, reflect.String, contactsParent), new(contactDocProjection))
 	})
 	rows, err := dal.ExecuteQueryAndReadAllToRecords(a.ctx, query, p.tx)
 	if err != nil {
