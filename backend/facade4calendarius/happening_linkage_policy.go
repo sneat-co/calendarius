@@ -47,7 +47,7 @@ import (
 //   - a role key added or rewritten must not be empty or have surrounding
 //     spaces, and must not look like a show role without being one exactly
 //     (case, compatibility forms, invisible characters) (400);
-//   - a show role (host, moderator, caller, speaker) goes only in rolesOfItem
+//   - a show role goes only in rolesOfItem
 //     of a contact link; added anywhere else it is refused (400);
 //   - a show role added, removed or rewritten (a remove and add in one
 //     request is a re-grant) must be allowed by the show-role rule in
@@ -191,7 +191,7 @@ func refuseRoleKey(entry *dbo4calendarius.HappeningDbo, link [3]string, directio
 		return nil
 	}
 	if looksLikeShowRole(role) {
-		return fmt.Errorf("%q looks like a show role but is not one: show roles are exactly host, moderator, caller and speaker", role)
+		return fmt.Errorf("%q looks like a show role but does not match an allowed name: %s", role, strings.Join(dbo4calendarius.HappeningShowRoles, ", "))
 	}
 	return nil
 }

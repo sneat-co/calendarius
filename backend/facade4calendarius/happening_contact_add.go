@@ -41,7 +41,7 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 	if err != nil {
 		return err
 	}
-	// Show roles (host, moderator, caller, speaker) are restricted; see
+	// Show roles are restricted; see
 	// show_role_grants.go. Other roles keep the any-member rule and read
 	// nothing more.
 	var showRoleChanges []showRoleChange

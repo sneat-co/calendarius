@@ -24,7 +24,7 @@ import (
 	"github.com/strongo/strongoapp/with"
 )
 
-// Live-show roles (host, moderator, caller, speaker) live on the WHOLE entry
+// Live-show roles live on the WHOLE entry
 // only (owner, 2026-11-15: "A. Whole entry only"). A slot or a day adjustment
 // may not carry one: every route that writes their related map refuses it
 // (refuseSlotShowRoles). A slot or adjustment that somehow already holds one
@@ -382,7 +382,7 @@ func refuseShowRolesInRelated(related dbo4linkage.RelatedModules) error {
 // or a day adjustment's related map: show roles go on the whole entry only.
 func refuseSlotShowRoles(place string, related dbo4linkage.RelatedModules) error {
 	if err := refuseShowRolesInRelated(related); err != nil {
-		return fmt.Errorf("%w: %s: show roles (host, moderator, caller, speaker) go on the whole entry only: %v",
+		return fmt.Errorf("%w: %s: show roles go on the whole entry only: %v",
 			facade.ErrBadRequest, place, err)
 	}
 	return nil

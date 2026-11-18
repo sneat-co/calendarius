@@ -30,8 +30,7 @@ import (
 // cancelled entry is still the show's entry: its roles count as they stand
 // (a cancel removes none) and its brief says Canceled.
 
-// ShowEntryRoles returns the show roles (host, moderator, caller, speaker;
-// sorted) that userID holds on the show's entry, read as the show-role rules
+// ShowEntryRoles returns the sorted show roles that userID holds on the show's entry, read as the show-role rules
 // read them (show_role_grants.go): the user is resolved to the one contact
 // bound to them by the identity rule there, and that contact's keys on the
 // whole entry are the answer. A user the rule resolves to no contact (not a
