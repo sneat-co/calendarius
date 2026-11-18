@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"slices"
 	"testing"
 
@@ -205,5 +206,25 @@ func TestPreparedMemberStaffAndOutsiderRequireActiveSpace(t *testing.T) {
 			require.ErrorIs(t, err, ErrShowStaffGrantDenied)
 			require.Zero(t, outsider)
 		})
+	}
+}
+
+func TestShowOutsiderRoomAccessRejectsConflictingSpacePrivileges(t *testing.T) {
+	for _, role := range []string{"owner", "admin", "contributor", "member", "excluded", "ex-member"} {
+		for _, surface := range []string{"contact record", "contact directory"} {
+			t.Run(role+"/"+surface, func(t *testing.T) {
+				ctx, db, port := outsiderShow(t)
+				if surface == "contact record" {
+					require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+						return seedContactDoc(ctx, tx, outsiderContact, outsiderUser, "active", role)
+					}))
+				} else {
+					rewriteContacts(t, ctx, db, func(briefs map[string]*briefs4contactus.ContactBrief) { briefs[outsiderContact].Roles = []string{role} }, nil)
+				}
+				result, err := port.ReadShowOutsiderRoomAccess(ctx, db, testShowRef, outsiderUser)
+				require.ErrorIs(t, err, ErrShowStaffGrantDenied)
+				require.Zero(t, result)
+			})
+		}
 	}
 }

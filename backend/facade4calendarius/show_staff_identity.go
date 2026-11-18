@@ -99,6 +99,9 @@ func (p *showStaffContext) identity(uid string) (*showRoleIdentity, error) {
 }
 func nonmemberContactRoles(roles []string) bool {
 	return !slices.Contains(roles, const4contactus.SpaceMemberRoleMember) &&
+		!slices.Contains(roles, const4contactus.SpaceMemberRoleOwner) &&
+		!slices.Contains(roles, const4contactus.SpaceMemberRoleAdmin) &&
+		!slices.Contains(roles, const4contactus.SpaceMemberRoleContributor) &&
 		!slices.Contains(roles, const4contactus.SpaceMemberRoleExcluded) &&
 		!slices.Contains(roles, const4contactus.SpaceMemberRoleExMember)
 }
