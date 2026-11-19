@@ -84,7 +84,7 @@ func expectedMayChange(actor, role string, onNewEntry bool) bool {
 	switch role {
 	case dbo4calendarius.HappeningParticipantRoleModerator, dbo4calendarius.HappeningParticipantRoleFollowUpper:
 		return actor == actorHost
-	case dbo4calendarius.HappeningParticipantRoleCaller, dbo4calendarius.HappeningParticipantRoleSpeaker:
+	case dbo4calendarius.HappeningParticipantRoleCaller, dbo4calendarius.HappeningParticipantRoleSpeaker, dbo4calendarius.HappeningParticipantRoleViewer:
 		return actor == actorHost || actor == actorModerator
 	default:
 		return false
@@ -770,6 +770,8 @@ func TestShowRoleSelfGrant(t *testing.T) {
 		{actorModerator, dbo4calendarius.HappeningParticipantRoleModerator, false},
 		{actorModerator, dbo4calendarius.HappeningParticipantRoleHost, false},
 		{actorModerator, dbo4calendarius.HappeningParticipantRoleSpeaker, true},
+		{actorModerator, dbo4calendarius.HappeningParticipantRoleViewer, true},
+		{actorMember, dbo4calendarius.HappeningParticipantRoleViewer, false},
 		{actorHost, dbo4calendarius.HappeningParticipantRoleModerator, true},
 		{actorAdmin, dbo4calendarius.HappeningParticipantRoleHost, true},
 	} {

@@ -36,7 +36,8 @@ import (
 //	host              the Space's owner or admins
 //	moderator and
 //	follow-upper      the Space's owner or admins, or the entry's host
-//	caller, speaker   the Space's owner or admins, or the entry's host or
+//	caller, speaker,
+//	viewer            the Space's owner or admins, or the entry's host or
 //	                  moderator (the coordinator's proposal; the owner did
 //	                  not object)
 //
@@ -64,8 +65,8 @@ import (
 // guarded here: an AskStage show's schedule and existence are protected by
 // the "managed in AskStage" guard (owner decision 2026-11-15, separate PR).
 //
-// Host and moderator must be held by a member of the Space; caller and
-// speaker may be guests (owner, 2026-11-15: "Hosts and moderators must be
+// Host and moderator must be held by a member of the Space; caller,
+// speaker and viewer may be guests (owner, 2026-11-15: "Hosts and moderators must be
 // members").
 //
 // # Who the acting user is (identity)
