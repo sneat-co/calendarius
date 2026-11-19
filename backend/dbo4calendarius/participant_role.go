@@ -104,6 +104,14 @@ const (
 	// held by a Space member or by a contact who is not a member.
 	HappeningParticipantRoleViewer HappeningParticipantRole = "viewer"
 
+	// HappeningParticipantRoleGuest is an invited guest of a live show: they
+	// may be in the show's call with camera and microphone backstage, and are
+	// on air only when the host puts them on stage and they gave broadcast
+	// consent (the product that reads the role decides both). It may be held
+	// by a Space member or by a contact who is not a member, and it grants no
+	// host or moderator authority (owner decision of 2026-11-19, storage S3).
+	HappeningParticipantRoleGuest HappeningParticipantRole = "guest"
+
 	// HappeningParticipantRoleFollowUpper is a staff assignment for a private
 	// follow-up room on this show. It grants no host or moderator authority.
 	HappeningParticipantRoleFollowUpper HappeningParticipantRole = "follow-upper"
@@ -129,6 +137,7 @@ var HappeningParticipantWellKnownRoles = []HappeningParticipantRole{
 	HappeningParticipantRoleSpeaker,
 	HappeningParticipantRoleViewer,
 	HappeningParticipantRoleFollowUpper,
+	HappeningParticipantRoleGuest,
 }
 
 // HappeningShowRoles are the live-show roles. Adding or removing one is
@@ -142,6 +151,7 @@ var HappeningShowRoles = []HappeningParticipantRole{
 	HappeningParticipantRoleSpeaker,
 	HappeningParticipantRoleViewer,
 	HappeningParticipantRoleFollowUpper,
+	HappeningParticipantRoleGuest,
 }
 
 // IsHappeningShowRole reports whether role is one of HappeningShowRoles.

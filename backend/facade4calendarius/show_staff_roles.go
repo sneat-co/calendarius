@@ -96,6 +96,48 @@ func (v *ShowEntries) PrepareShowStaffRoleInTx(ctx context.Context, tx dal.Readw
 	return p.prepareStaffUpdate(tx, actorUID, targetContactID, targetUID, role)
 }
 
+// PrepareShowGuestInTx gives the guest role on the show entry to the user
+// guestUID, invited by inviterUID, typically when the guest accepts an
+// invitation. Everything is checked again in the caller's transaction, so an
+// inviter who has lost the authority since inviting can no longer admit
+// anyone:
+//
+//   - the entry is a show entry that is not canceled, in an active Space;
+//   - the inviter is one of the Space's users, resolves by the identity rule
+//     and may change the guest role (the viewer rule: the Space's owner or
+//     admins, or the entry's host);
+//   - the guest resolves by the identity rule to exactly one existing active
+//     contact, a member or not. No contact is ever created here.
+//
+// The guest's contact gets the guest role and guestUID joins the entry's
+// users. Both are skipped when already present, so a repeat is a no-op.
+// Inviter and guest may be the same user when that user may change the role.
+// Every refusal is ErrShowStaffGrantDenied.
+func (v *ShowEntries) PrepareShowGuestInTx(ctx context.Context, tx dal.ReadwriteTransaction, ref ShowEntryRef, inviterUID, guestUID string) (*PreparedShowStaffRole, error) {
+	if inviterUID == "" || guestUID == "" {
+		return nil, ErrShowStaffGrantDenied
+	}
+	p, err := v.readShowRoleContext(ctx, tx, ref, ErrShowStaffGrantDenied, true)
+	if err != nil {
+		return nil, err
+	}
+	if p.entry.Status == dbo4calendarius.HappeningStatusCanceled || !slices.Contains(p.authority.spaceUserIDs, inviterUID) {
+		return nil, ErrShowStaffGrantDenied
+	}
+	inviter, err := p.identity(inviterUID)
+	if err != nil {
+		return nil, err
+	}
+	if !p.authority.mayChange(inviter, dbo4calendarius.HappeningParticipantRoleGuest) {
+		return nil, ErrShowStaffGrantDenied
+	}
+	guest, err := p.identity(guestUID)
+	if err != nil {
+		return nil, err
+	}
+	return p.prepareStaffUpdate(tx, inviterUID, guest.contactID, guestUID, dbo4calendarius.HappeningParticipantRoleGuest)
+}
+
 func (p *showRoleContext) prepareStaffUpdate(tx dal.ReadwriteTransaction, actorUID, targetContactID, targetUID, role string) (*PreparedShowStaffRole, error) {
 	var updates []update.Update
 	if roleKey(p.entry.Related, targetContactID, role) == nil {
@@ -141,12 +183,14 @@ func (v *ShowEntries) ShowRoleHolders(ctx context.Context, tx dal.ReadSession, r
 	return holders, nil
 }
 
-// PrepareRemoveShowStaffRoleInTx removes ONE role (only viewer) from one
-// contact of the show entry, under the same authority rule as granting it.
-// The contact's other roles are never touched, and the contact need not exist
-// any more, so a stale viewer key can be cleaned up.
+// PrepareRemoveShowStaffRoleInTx removes ONE role (only viewer or guest) from
+// one contact of the show entry, under the same authority rule as granting it
+// (both: the Space's owner or admins, or the entry's host). The contact's
+// other roles are never touched, and the contact need not exist any more, so
+// a stale viewer or guest key can be cleaned up.
 func (v *ShowEntries) PrepareRemoveShowStaffRoleInTx(ctx context.Context, tx dal.ReadwriteTransaction, ref ShowEntryRef, actorUID, targetContactID, role string) (*PreparedShowStaffRole, error) {
-	if actorUID == "" || !core.IsAlphanumericOrUnderscore(targetContactID) || role != dbo4calendarius.HappeningParticipantRoleViewer {
+	if actorUID == "" || !core.IsAlphanumericOrUnderscore(targetContactID) ||
+		(role != dbo4calendarius.HappeningParticipantRoleViewer && role != dbo4calendarius.HappeningParticipantRoleGuest) {
 		return nil, ErrShowStaffGrantDenied
 	}
 	p, err := v.readShowRoleContext(ctx, tx, ref, ErrShowStaffGrantDenied, false)
