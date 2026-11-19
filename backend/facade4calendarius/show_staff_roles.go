@@ -17,6 +17,16 @@ import (
 	core "github.com/sneat-co/sneat-go-core"
 )
 
+// isStaffGrantRole: the roles AskStage's staff grant port may grant.
+func isStaffGrantRole(role string) bool {
+	switch role {
+	case dbo4calendarius.HappeningParticipantRoleHost, dbo4calendarius.HappeningParticipantRoleModerator,
+		dbo4calendarius.HappeningParticipantRoleFollowUpper, dbo4calendarius.HappeningParticipantRoleViewer:
+		return true
+	}
+	return false
+}
+
 var ErrShowStaffGrantDenied = errors.New("show staff grant denied")
 
 // PreparedShowStaffRole applies its changes once in the original transaction.
@@ -33,7 +43,7 @@ func (p *PreparedShowStaffRole) Apply(ctx context.Context) error {
 // PrepareShowStaffRoleInTx applies Calendar's whole-entry grant policy to
 // existing member contacts. Reads and identity checks use the caller's transaction.
 func (v *ShowEntries) PrepareShowStaffRoleInTx(ctx context.Context, tx dal.ReadwriteTransaction, ref ShowEntryRef, actorUID, targetContactID, role string) (*PreparedShowStaffRole, error) {
-	if actorUID == "" || !core.IsAlphanumericOrUnderscore(targetContactID) || (role != dbo4calendarius.HappeningParticipantRoleHost && role != dbo4calendarius.HappeningParticipantRoleModerator && role != dbo4calendarius.HappeningParticipantRoleFollowUpper) {
+	if actorUID == "" || !core.IsAlphanumericOrUnderscore(targetContactID) || !isStaffGrantRole(role) {
 		return nil, ErrShowStaffGrantDenied
 	}
 	p, err := v.readShowRoleContext(ctx, tx, ref, ErrShowStaffGrantDenied, true)
@@ -51,15 +61,25 @@ func (v *ShowEntries) PrepareShowStaffRoleInTx(ctx context.Context, tx dal.Readw
 		return nil, ErrShowStaffGrantDenied
 	}
 	brief := p.authority.contacts[targetContactID]
-	if brief == nil || brief.UserID == "" || !slices.Contains(p.authority.spaceUserIDs, brief.UserID) {
+	if brief == nil {
 		return nil, ErrShowStaffGrantDenied
 	}
-	_, err = p.identity(brief.UserID)
-	if err != nil {
-		return nil, err
+	targetUID := brief.UserID
+	member := targetUID != "" && slices.Contains(p.authority.spaceUserIDs, targetUID)
+	// Host, moderator and follow-upper are held by Space members only; a
+	// viewer may be a contact who is not a member, like a caller or speaker.
+	if !member && role != dbo4calendarius.HappeningParticipantRoleViewer {
+		return nil, ErrShowStaffGrantDenied
+	}
+	if member {
+		if _, err = p.identity(targetUID); err != nil {
+			return nil, err
+		}
+	} else {
+		targetUID = ""
 	}
 
-	return p.prepareStaffUpdate(tx, actorUID, targetContactID, brief.UserID, role)
+	return p.prepareStaffUpdate(tx, actorUID, targetContactID, targetUID, role)
 }
 
 func (p *showRoleContext) prepareStaffUpdate(tx dal.ReadwriteTransaction, actorUID, targetContactID, targetUID, role string) (*PreparedShowStaffRole, error) {
@@ -71,7 +91,7 @@ func (p *showRoleContext) prepareStaffUpdate(tx dal.ReadwriteTransaction, actorU
 		}
 		updates = append(updates, update.ByFieldPath([]string{"related", dbo4calendarius.ParticipantRolesModuleID, dbo4calendarius.ParticipantRolesCollectionID, targetContactID, "rolesOfItem", role}, roleKey(p.entry.Related, targetContactID, role)))
 	}
-	if !slices.Contains(p.entry.UserIDs, targetUID) {
+	if targetUID != "" && !slices.Contains(p.entry.UserIDs, targetUID) {
 		updates = append(updates, update.ByFieldName("userIDs", append(slices.Clone(p.entry.UserIDs), targetUID)))
 	}
 	updates = append(updates, dbo4linkage.UpdateRelatedIDs(p.ref.SpaceID, &p.entry.WithRelated, &p.entry.WithRelatedIDs)...)
@@ -88,4 +108,57 @@ func preparedStaffUpdate(tx dal.ReadwriteTransaction, key *record.Key, updates [
 		})
 		return err
 	}}
+}
+
+// ShowRoleHolders lists, sorted, the contacts holding role on the show entry,
+// read in the caller's transaction (for example to count viewers against a cap).
+func (v *ShowEntries) ShowRoleHolders(ctx context.Context, tx dal.ReadSession, ref ShowEntryRef, role string) ([]string, error) {
+	p, err := v.readShowRoleContext(ctx, tx, ref, ErrShowStaffGrantDenied, false)
+	if err != nil {
+		return nil, err
+	}
+	var holders []string
+	for contactID, roles := range dbo4calendarius.ShowRolesInRelated(p.entry.Related) {
+		if slices.Contains(roles, role) {
+			holders = append(holders, contactID)
+		}
+	}
+	slices.Sort(holders)
+	return holders, nil
+}
+
+// PrepareRemoveShowStaffRoleInTx removes ONE role (only viewer) from one
+// contact of the show entry, under the same authority rule as granting it.
+// The contact's other roles are never touched, and the contact need not exist
+// any more, so a stale viewer key can be cleaned up.
+func (v *ShowEntries) PrepareRemoveShowStaffRoleInTx(ctx context.Context, tx dal.ReadwriteTransaction, ref ShowEntryRef, actorUID, targetContactID, role string) (*PreparedShowStaffRole, error) {
+	if actorUID == "" || !core.IsAlphanumericOrUnderscore(targetContactID) || role != dbo4calendarius.HappeningParticipantRoleViewer {
+		return nil, ErrShowStaffGrantDenied
+	}
+	p, err := v.readShowRoleContext(ctx, tx, ref, ErrShowStaffGrantDenied, false)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(p.authority.spaceUserIDs, actorUID) {
+		return nil, ErrShowStaffGrantDenied
+	}
+	actor, err := p.identity(actorUID)
+	if err != nil {
+		return nil, err
+	}
+	if !p.authority.mayChange(actor, role) {
+		return nil, ErrShowStaffGrantDenied
+	}
+	var updates []update.Update
+	if roleKey(p.entry.Related, targetContactID, role) != nil {
+		updates, err = p.entry.ProcessDirectedRelatedCommand(time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{
+			ItemRef: facade4contactus.NewContactRefSameSpace(targetContactID),
+			Remove:  &dbo4linkage.RolesCommand{RolesOfItem: []string{role}},
+		})
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, dbo4linkage.UpdateRelatedIDs(p.ref.SpaceID, &p.entry.WithRelated, &p.entry.WithRelatedIDs)...)
+	}
+	return preparedStaffUpdate(tx, dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID), updates), nil
 }

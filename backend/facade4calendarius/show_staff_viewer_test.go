@@ -1,0 +1,117 @@
+// Copyright 2026 Sneat.co
+package facade4calendarius
+
+import (
+	"context"
+	"testing"
+
+	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const viewerRole = dbo4calendarius.HappeningParticipantRoleViewer
+
+func removeViewer(ctx context.Context, db dal.DB, port *ShowEntries, actor, contact, role string) error {
+	return inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		p, err := port.PrepareRemoveShowStaffRoleInTx(ctx, tx, testShowRef, actor, contact, role)
+		if err != nil {
+			return err
+		}
+		return p.Apply(ctx)
+	})
+}
+
+func TestViewerGrantAuthorityAndNonMembers(t *testing.T) {
+	ctx, db, port := newReaderShow(t)
+	addBoundContact(t, ctx, db, outsiderContact, outsiderUser)
+	addBoundContact(t, ctx, db, "unregistered", "")
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerHost, "host"))
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerModerator, "moderator"))
+
+	// "Host adds viewers": a moderator, a plain member and a stranger may not.
+	require.ErrorIs(t, grantMemberStaff(ctx, db, port, readerUser(readerModerator), readerMember, viewerRole), ErrShowStaffGrantDenied)
+	require.ErrorIs(t, grantMemberStaff(ctx, db, port, readerUser(readerMember), readerMember, viewerRole), ErrShowStaffGrantDenied)
+	require.ErrorIs(t, grantMemberStaff(ctx, db, port, "ustranger", readerMember, viewerRole), ErrShowStaffGrantDenied)
+	// A contact that does not exist is refused.
+	require.ErrorIs(t, grantMemberStaff(ctx, db, port, readerUser(readerHost), "nobody", viewerRole), ErrShowStaffGrantDenied)
+
+	// A member, a non-member's contact and a contact with no user may be viewers.
+	for _, contact := range []string{readerMember, outsiderContact, "unregistered"} {
+		require.NoError(t, grantMemberStaff(ctx, db, port, readerUser(readerHost), contact, viewerRole), contact)
+	}
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerCaller, viewerRole)) // owner
+	entry := readShowEntry(t, ctx, db)
+	assert.NotNil(t, roleKey(entry.Related, outsiderContact, viewerRole))
+	assert.NotContains(t, entry.UserIDs, outsiderUser, "a non-member is not added to the entry's users")
+
+	holders, err := port.ShowRoleHolders(ctx, db, testShowRef, viewerRole)
+	require.NoError(t, err)
+	assert.Equal(t, []string{readerCaller, readerMember, outsiderContact, "unregistered"}, holders)
+	none, err := port.ShowRoleHolders(ctx, db, testShowRef, "speaker")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	_, err = port.ShowRoleHolders(ctx, nil, testShowRef, viewerRole)
+	require.ErrorIs(t, err, ErrShowStaffGrantDenied)
+}
+
+func TestRemoveShowStaffRoleDropsOnlyTheViewerKey(t *testing.T) {
+	ctx, db, port := newReaderShow(t)
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerHost, "host"))
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerModerator, "moderator"))
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerMember, "follow-upper"))
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerMember, viewerRole))
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerCaller, viewerRole))
+
+	require.ErrorIs(t, removeViewer(ctx, db, port, readerUser(readerModerator), readerMember, viewerRole), ErrShowStaffGrantDenied)
+	require.ErrorIs(t, removeViewer(ctx, db, port, "ustranger", readerMember, viewerRole), ErrShowStaffGrantDenied)
+	require.ErrorIs(t, removeViewer(ctx, db, port, readerUser(readerHost), readerMember, "host"), ErrShowStaffGrantDenied)
+	require.ErrorIs(t, removeViewer(ctx, db, port, "", readerMember, viewerRole), ErrShowStaffGrantDenied)
+
+	require.NoError(t, removeViewer(ctx, db, port, readerUser(readerHost), readerMember, viewerRole))
+	entry := readShowEntry(t, ctx, db)
+	assert.Nil(t, roleKey(entry.Related, readerMember, viewerRole))
+	assert.NotNil(t, roleKey(entry.Related, readerMember, "follow-upper"), "the other role stays")
+	assert.NotNil(t, roleKey(entry.Related, readerCaller, viewerRole), "another viewer stays")
+
+	// The contact's last role: the link goes with it.
+	require.NoError(t, removeViewer(ctx, db, port, pricesTestUserID, readerCaller, viewerRole))
+	assert.Nil(t, roleKey(readShowEntry(t, ctx, db).Related, readerCaller, viewerRole))
+	// Removing a role the contact does not hold changes nothing.
+	before := readShowEntry(t, ctx, db)
+	require.NoError(t, removeViewer(ctx, db, port, pricesTestUserID, readerCaller, viewerRole))
+	assert.Equal(t, before, readShowEntry(t, ctx, db))
+}
+
+func TestDirectParticipantRoutesRefuseViewerOnManagedShow(t *testing.T) {
+	ctx, db, port := newReaderShow(t)
+	owner := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	err := AddParticipantsToHappening(owner, addParticipantsRequest(contactRefWithRole(readerMember, viewerRole)))
+	require.True(t, isManagedEntryError(err), "%v", err)
+	assert.Nil(t, roleKey(readShowEntry(t, ctx, db).Related, readerMember, viewerRole))
+
+	// Other roles are unaffected by the viewer refusal.
+	require.NoError(t, AddParticipantsToHappening(owner, addParticipantsRequest(contactRefWithRole(readerMember, "caller"))))
+
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerMember, viewerRole))
+	err = RemoveParticipantsFromHappening(owner, removeParticipantsRequest(dbo4linkage.ShortSpaceModuleItemRef{ID: readerMember}))
+	require.True(t, isManagedEntryError(err), "%v", err)
+	assert.NotNil(t, roleKey(readShowEntry(t, ctx, db).Related, readerMember, viewerRole))
+}
+
+func TestRemoveShowStaffRoleNeedsAShowEntryAndAKnownActor(t *testing.T) {
+	ctx, db, port := newReaderShow(t)
+	err := inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		missing := testShowRef
+		missing.ShowID = "nosuchshow"
+		_, err := port.PrepareRemoveShowStaffRoleInTx(ctx, tx, missing, pricesTestUserID, readerMember, viewerRole)
+		return err
+	})
+	require.Error(t, err)
+	// A Space member with no contact has no identity on the show.
+	err = removeViewer(ctx, db, port, readerUser("nocontact"), readerMember, viewerRole)
+	require.Error(t, err)
+}

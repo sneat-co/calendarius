@@ -50,6 +50,9 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 			showRoleChanges = append(showRoleChanges, showRoleChange{contactID: contact.ID, role: role})
 		}
 	}
+	if err = refuseDirectViewerChange(params.Happening.Data, showRoleChanges); err != nil {
+		return err
+	}
 	if err = authorizeShowRoleGrants(ctx, tx, params.Space, params.UserID(),
 		happeningOrBrief(params), showRoleChanges); err != nil {
 		return err
