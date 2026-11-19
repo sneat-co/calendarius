@@ -66,7 +66,7 @@ import (
 // guarded here: an AskStage show's schedule and existence are protected by
 // the "managed in AskStage" guard (owner decision 2026-11-15, separate PR).
 //
-// Host and moderator must be held by a member of the Space; caller,
+// Host, moderator and follow-upper must be held by a member of the Space; caller,
 // speaker and viewer may be guests (owner, 2026-11-15: "Hosts and moderators must be
 // members").
 //
@@ -226,8 +226,10 @@ func (a *showRoleAuthority) mayChange(actor *showRoleIdentity, role dbo4calendar
 	case role == dbo4calendarius.HappeningParticipantRoleModerator || role == dbo4calendarius.HappeningParticipantRoleFollowUpper ||
 		role == dbo4calendarius.HappeningParticipantRoleViewer:
 		return false // owner, admins or the host only ("Host adds viewers": a moderator may not)
-	default:
+	case role == dbo4calendarius.HappeningParticipantRoleCaller || role == dbo4calendarius.HappeningParticipantRoleSpeaker:
 		return a.holds(actor.contactID, dbo4calendarius.HappeningParticipantRoleModerator)
+	default:
+		return false // fail closed: a show role added later needs its own rule
 	}
 }
 

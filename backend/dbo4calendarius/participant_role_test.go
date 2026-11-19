@@ -72,7 +72,7 @@ func TestIsKnownHappeningParticipantRole(t *testing.T) {
 	// default by the request layer, never treated as a valid stored role key.
 	for _, role := range []string{"", "Teacher", "TEACHER", " teacher", "student", "owner", "event-attendee",
 		"Host", "HOST", " host", "event-host", "Moderator", "Caller", "callers", "spectator", "onAir",
-		"Speaker", "SPEAKER", " speaker", "speaker ", "speakers", "speak", "event-speaker"} {
+		"Speaker", "SPEAKER", " speaker", "speaker ", "speakers", "speak", "Viewer", "VIEWER", " viewer", "viewers", "event-speaker"} {
 		if IsKnownHappeningParticipantRole(role) {
 			t.Errorf("IsKnownHappeningParticipantRole(%q) = true, want false", role)
 		}

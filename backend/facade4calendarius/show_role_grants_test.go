@@ -622,12 +622,17 @@ func TestShowRoleRecipientsMustBeMembers(t *testing.T) {
 		}
 		// Not a defect: the owner's rule is "Hosts and moderators must be
 		// members"; callers and speakers may be guests.
-		t.Run(name+"/speaker to a non-member", func(t *testing.T) {
-			ctx, _ := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
-			if err := grant(facade.NewContextWithUserID(ctx, grantsUser(actorOwner)), grantsHeld, speaker); err != nil {
-				t.Fatal(err)
-			}
-		})
+		for _, guestRole := range []string{dbo4calendarius.HappeningParticipantRoleCaller, speaker, dbo4calendarius.HappeningParticipantRoleViewer} {
+			t.Run(name+"/"+guestRole+" to a non-member", func(t *testing.T) {
+				ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
+				if err := grant(facade.NewContextWithUserID(ctx, grantsUser(actorOwner)), grantsHeld, guestRole); err != nil {
+					t.Fatal(err)
+				}
+				if !holds(readHappening(t, ctx, db).Related, grantsHeld, guestRole) && !createdWithRole(t, ctx, db, grantsHeld, guestRole) {
+					t.Error("the allowed grant was not stored")
+				}
+			})
+		}
 	}
 	t.Run("a non-member contact carrying a member's user ID", func(t *testing.T) {
 		ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
@@ -1608,15 +1613,36 @@ func TestSourceLinkedDateTaskRefusesShowRoles(t *testing.T) {
 	}
 }
 
-func TestFollowUpperCannotGrantAnyShowRole(t *testing.T) {
-	for _, role := range dbo4calendarius.HappeningShowRoles {
-		t.Run(role, func(t *testing.T) {
-			ctx, db := grantsWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
-			setEntryRole(t, ctx, db, grantsContactOf[actorMember], dbo4calendarius.HappeningParticipantRoleFollowUpper, grantedRole(grantsUser(actorOwner)))
-			err := AddParticipantsToHappening(facade.NewContextWithUserID(ctx, grantsUser(actorMember)), addParticipantsRequest(contactRefWithRole(grantsTarget, role)))
-			if !errors.Is(err, facade.ErrUnauthorized) {
-				t.Fatalf("follow-upper assigning %q: %v", role, err)
-			}
-		})
+func TestFollowUpperAndViewerCannotGrantAnyShowRole(t *testing.T) {
+	for _, holder := range []string{dbo4calendarius.HappeningParticipantRoleFollowUpper, dbo4calendarius.HappeningParticipantRoleViewer} {
+		for _, role := range dbo4calendarius.HappeningShowRoles {
+			t.Run(holder+"/"+role, func(t *testing.T) {
+				ctx, db := grantsWorld(t, role, grantsOptions{})
+				setEntryRole(t, ctx, db, grantsContactOf[actorMember], holder, grantedRole(grantsUser(actorOwner)))
+				member := facade.NewContextWithUserID(ctx, grantsUser(actorMember))
+				err := AddParticipantsToHappening(member, addParticipantsRequest(contactRefWithRole(grantsTarget, role)))
+				if !errors.Is(err, facade.ErrUnauthorized) {
+					t.Fatalf("%s assigning %q: %v", holder, role, err)
+				}
+				// ... nor remove the role of a contact that holds it.
+				err = RemoveParticipantsFromHappening(member, removeParticipantsRequest(dbo4linkage.ShortSpaceModuleItemRef{ID: grantsHeld}))
+				if !errors.Is(err, facade.ErrUnauthorized) {
+					t.Fatalf("%s removing %q: %v", holder, role, err)
+				}
+				if !holds(readHappening(t, ctx, db).Related, grantsHeld, role) || holds(readHappening(t, ctx, db).Related, grantsTarget, role) {
+					t.Error("storage changed")
+				}
+			})
+		}
+	}
+}
+
+func TestMayChangeFailsClosedForAnUnknownRole(t *testing.T) {
+	authority := &showRoleAuthority{}
+	if authority.mayChange(&showRoleIdentity{}, "future-role") {
+		t.Error("an unknown role must not be grantable by a non-admin")
+	}
+	if authority.mayChange(&showRoleIdentity{spaceAdmin: true}, "future-role") != true {
+		t.Error("an owner or admin may change any show role")
 	}
 }
