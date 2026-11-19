@@ -8,9 +8,9 @@ require (
 	github.com/crediterra/money v0.4.2
 	github.com/dal-go/dalgo v0.102.5
 	github.com/dal-go/record v0.1.5
-	github.com/sneat-co/sneat-core-modules v0.116.1
+	github.com/sneat-co/sneat-core-modules v0.124.0
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.28.0
-	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261118050622-7e9fbfcb598a
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261118170928-a2da971dc86f
 	github.com/sneat-co/sneat-go-core v0.79.2
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/decimal v0.1.5
@@ -18,7 +18,7 @@ require (
 	github.com/strongo/logus v0.4.8
 	github.com/strongo/random v0.0.3
 	github.com/strongo/slice v0.3.15
-	github.com/strongo/strongoapp v0.31.73
+	github.com/strongo/strongoapp v0.31.74
 	github.com/strongo/validation v0.0.18
 	go.uber.org/mock v0.6.0
 	golang.org/x/text v0.43.0
