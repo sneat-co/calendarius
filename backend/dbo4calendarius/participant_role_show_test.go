@@ -10,7 +10,8 @@ import (
 func TestIsHappeningShowRole(t *testing.T) {
 	for _, role := range HappeningParticipantWellKnownRoles {
 		want := role == HappeningParticipantRoleHost || role == HappeningParticipantRoleModerator ||
-			role == HappeningParticipantRoleCaller || role == HappeningParticipantRoleSpeaker || role == HappeningParticipantRoleViewer || role == HappeningParticipantRoleFollowUpper
+			role == HappeningParticipantRoleCaller || role == HappeningParticipantRoleSpeaker || role == HappeningParticipantRoleViewer || role == HappeningParticipantRoleFollowUpper ||
+			role == HappeningParticipantRoleGuest
 		if got := IsHappeningShowRole(role); got != want {
 			t.Errorf("IsHappeningShowRole(%q) = %v, want %v", role, got, want)
 		}

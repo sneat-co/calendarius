@@ -36,8 +36,9 @@ import (
 //
 //	host              the Space's owner or admins
 //	moderator,
-//	follow-upper and
-//	viewer            the Space's owner or admins, or the entry's host
+//	follow-upper,
+//	viewer and
+//	guest             the Space's owner or admins, or the entry's host
 //	caller, speaker   the Space's owner or admins, or the entry's host or
 //	                  moderator (the coordinator's proposal; the owner did
 //	                  not object)
@@ -67,8 +68,8 @@ import (
 // the "managed in AskStage" guard (owner decision 2026-11-15, separate PR).
 //
 // Host, moderator and follow-upper must be held by a member of the Space; caller,
-// speaker and viewer may be guests (owner, 2026-11-15: "Hosts and moderators must be
-// members").
+// speaker, viewer and guest may be held by a contact who is not a member (owner,
+// 2026-11-15: "Hosts and moderators must be members").
 //
 // # Who the acting user is (identity)
 //
@@ -224,8 +225,8 @@ func (a *showRoleAuthority) mayChange(actor *showRoleIdentity, role dbo4calendar
 	case a.holds(actor.contactID, dbo4calendarius.HappeningParticipantRoleHost):
 		return true
 	case role == dbo4calendarius.HappeningParticipantRoleModerator || role == dbo4calendarius.HappeningParticipantRoleFollowUpper ||
-		role == dbo4calendarius.HappeningParticipantRoleViewer:
-		return false // owner, admins or the host only ("Host adds viewers": a moderator may not)
+		role == dbo4calendarius.HappeningParticipantRoleViewer || role == dbo4calendarius.HappeningParticipantRoleGuest:
+		return false // owner, admins or the host only ("Host adds viewers": a moderator may not; a guest is invited like a viewer)
 	case role == dbo4calendarius.HappeningParticipantRoleCaller || role == dbo4calendarius.HappeningParticipantRoleSpeaker:
 		return a.holds(actor.contactID, dbo4calendarius.HappeningParticipantRoleModerator)
 	default:
@@ -238,7 +239,7 @@ func whoMayChange(role dbo4calendarius.HappeningParticipantRole) string {
 	case dbo4calendarius.HappeningParticipantRoleHost:
 		return "the Space's owner or admins"
 	case dbo4calendarius.HappeningParticipantRoleModerator, dbo4calendarius.HappeningParticipantRoleFollowUpper,
-		dbo4calendarius.HappeningParticipantRoleViewer:
+		dbo4calendarius.HappeningParticipantRoleViewer, dbo4calendarius.HappeningParticipantRoleGuest:
 		return "the Space's owner or admins, or the entry's host"
 	default:
 		return "the Space's owner or admins, or the entry's host or moderator"
@@ -409,11 +410,13 @@ func refuseShowRoleRefs(refs []calendariusmodels.SourceLinkedDateTaskRelatedRef)
 
 // refuseDirectViewerChange: on a show entry managed by a registered extension
 // (AskStage), the calendar's own add_participants and remove_participants may
-// not add or remove the viewer role: it changes only through the extension's
-// staff-grant port, which enforces the viewer caps and the text-show refusal.
+// not add or remove the viewer or guest role: viewer changes only through the
+// extension's staff-grant port, which enforces the viewer caps and the
+// text-show refusal, and guest only through its invitation flow
+// (PrepareShowGuestInTx).
 func refuseDirectViewerChange(entry *dbo4calendarius.HappeningDbo, changes []showRoleChange) error {
 	for _, change := range changes {
-		if change.role == dbo4calendarius.HappeningParticipantRoleViewer {
+		if change.role == dbo4calendarius.HappeningParticipantRoleViewer || change.role == dbo4calendarius.HappeningParticipantRoleGuest {
 			return dal4calendarius.GuardManagedEntry(entry)
 		}
 	}

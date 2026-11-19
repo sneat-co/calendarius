@@ -82,7 +82,8 @@ func expectedMayChange(actor, role string, onNewEntry bool) bool {
 		return false
 	}
 	switch role {
-	case dbo4calendarius.HappeningParticipantRoleModerator, dbo4calendarius.HappeningParticipantRoleFollowUpper, dbo4calendarius.HappeningParticipantRoleViewer:
+	case dbo4calendarius.HappeningParticipantRoleModerator, dbo4calendarius.HappeningParticipantRoleFollowUpper, dbo4calendarius.HappeningParticipantRoleViewer,
+		dbo4calendarius.HappeningParticipantRoleGuest:
 		return actor == actorHost
 	case dbo4calendarius.HappeningParticipantRoleCaller, dbo4calendarius.HappeningParticipantRoleSpeaker:
 		return actor == actorHost || actor == actorModerator
