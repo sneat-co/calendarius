@@ -27,6 +27,17 @@ func isStaffGrantRole(role string) bool {
 	return false
 }
 
+// processDirectedRelatedCommand and processRelatedCommand are seams over the
+// linkage model's command processing, so tests can make it fail.
+var (
+	processDirectedRelatedCommand = func(w *dbo4linkage.WithRelated, now time.Time, userID string, command dbo4linkage.RelationshipItemRolesCommand) ([]update.Update, error) {
+		return w.ProcessDirectedRelatedCommand(now, userID, command)
+	}
+	processRelatedCommand = func(w *dbo4linkage.WithRelated, now time.Time, userID string, command dbo4linkage.RelationshipItemRolesCommand) ([]update.Update, error) {
+		return w.ProcessRelatedCommand(now, userID, command)
+	}
+)
+
 var ErrShowStaffGrantDenied = errors.New("show staff grant denied")
 
 // PreparedShowStaffRole applies its changes once in the original transaction.
@@ -85,7 +96,7 @@ func (v *ShowEntries) PrepareShowStaffRoleInTx(ctx context.Context, tx dal.Readw
 func (p *showRoleContext) prepareStaffUpdate(tx dal.ReadwriteTransaction, actorUID, targetContactID, targetUID, role string) (*PreparedShowStaffRole, error) {
 	var updates []update.Update
 	if roleKey(p.entry.Related, targetContactID, role) == nil {
-		_, err := p.entry.ProcessDirectedRelatedCommand(time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{ItemRef: facade4contactus.NewContactRefSameSpace(targetContactID), Add: &dbo4linkage.RolesCommand{RolesOfItem: []string{role}}})
+		_, err := processDirectedRelatedCommand(&p.entry.WithRelated, time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{ItemRef: facade4contactus.NewContactRefSameSpace(targetContactID), Add: &dbo4linkage.RolesCommand{RolesOfItem: []string{role}}})
 		if err != nil {
 			return nil, err
 		}
@@ -151,12 +162,13 @@ func (v *ShowEntries) PrepareRemoveShowStaffRoleInTx(ctx context.Context, tx dal
 	}
 	var updates []update.Update
 	if roleKey(p.entry.Related, targetContactID, role) != nil {
-		// The command is built from a validated contact ID and the viewer role,
-		// so it cannot fail validation (the add path ignores it the same way).
-		updates, _ = p.entry.ProcessDirectedRelatedCommand(time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{
+		updates, err = processDirectedRelatedCommand(&p.entry.WithRelated, time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{
 			ItemRef: facade4contactus.NewContactRefSameSpace(targetContactID),
 			Remove:  &dbo4linkage.RolesCommand{RolesOfItem: []string{role}},
 		})
+		if err != nil {
+			return nil, err
+		}
 		updates = append(updates, dbo4linkage.UpdateRelatedIDs(p.ref.SpaceID, &p.entry.WithRelated, &p.entry.WithRelatedIDs)...)
 	}
 	return preparedStaffUpdate(tx, dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID), updates), nil

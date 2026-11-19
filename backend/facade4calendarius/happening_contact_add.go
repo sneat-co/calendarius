@@ -73,7 +73,10 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 	case dbo4calendarius.HappeningTypeSingle:
 		break // No special processing needed
 	case dbo4calendarius.HappeningTypeRecurring:
-		updates := addContactsToHappeningBriefInSpaceDbo(params.Started, params.UserID(), params.SpaceModuleEntry, params.Happening, request.Contacts)
+		updates, err := addContactsToHappeningBriefInSpaceDbo(params.Started, params.UserID(), params.SpaceModuleEntry, params.Happening, request.Contacts)
+		if err != nil {
+			return err
+		}
 		params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, updates...)
 		params.SpaceModuleEntry.Record.MarkAsChanged()
 	default:
@@ -87,7 +90,8 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 		contactRef := facade4contactus.NewContactRefSameSpace(contactShortRef.ID)
 		// APPEND: assigning here would keep only the last contact's updates, so
 		// adding several participants at once silently linked just one of them.
-		contactUpdates, _ := params.Happening.Data.ProcessRelatedCommand(
+		contactUpdates, err := processRelatedCommand(
+			&params.Happening.Data.WithRelated,
 			params.Started,
 			params.UserID(),
 			dbo4linkage.RelationshipItemRolesCommand{
@@ -104,6 +108,9 @@ func addParticipantToHappeningTxWorker(ctx context.Context, tx dal.ReadwriteTran
 				},
 			},
 		)
+		if err != nil {
+			return err
+		}
 		updates = append(updates, contactUpdates...)
 	}
 	// Rebuild the denormalized search index once after every relationship has
@@ -128,9 +135,9 @@ func addContactsToHappeningBriefInSpaceDbo(
 	calendariusSpace dal4calendarius.CalendariusSpaceEntry,
 	happening dbo4calendarius.HappeningEntry,
 	contactRefs []dto4calendarius.HappeningContactRef,
-) (updates []update.Update) {
+) (updates []update.Update, err error) {
 	if len(contactRefs) == 0 {
-		return nil
+		return nil, nil
 	}
 	happeningBriefPointer := calendariusSpace.Data.GetRecurringHappeningBrief(happening.ID)
 	if happeningBriefPointer == nil {
@@ -143,7 +150,8 @@ func addContactsToHappeningBriefInSpaceDbo(
 		contactRef := facade4contactus.NewContactRefSameSpace(contactShortRef.ID)
 
 		// APPEND: the previous code both overwrote the accumulated updates.
-		contactUpdates, _ := happeningBriefPointer.ProcessRelatedCommand(
+		contactUpdates, err := processRelatedCommand(
+			&happeningBriefPointer.WithRelated,
 			now,
 			userID,
 			dbo4linkage.RelationshipItemRolesCommand{
@@ -155,6 +163,9 @@ func addContactsToHappeningBriefInSpaceDbo(
 					RolesOfItem: []string{contactShortRef.RoleOrDefault()},
 				},
 			})
+		if err != nil {
+			return nil, err
+		}
 		updates = append(updates, contactUpdates...)
 	}
 
@@ -166,5 +177,5 @@ func addContactsToHappeningBriefInSpaceDbo(
 		calendariusSpace.Data.RecurringHappenings = make(map[string]*dbo4calendarius.CalendarHappeningBrief)
 	}
 	calendariusSpace.Data.RecurringHappenings[happening.ID] = happeningBriefPointer
-	return updates
+	return updates, nil
 }

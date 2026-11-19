@@ -3,13 +3,17 @@ package facade4calendarius
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -121,4 +125,53 @@ func TestRemoveShowStaffRoleNeedsAShowEntryAndAKnownActor(t *testing.T) {
 	// A Space member with no contact has no identity on the show.
 	err = removeViewer(ctx, db, port, readerUser("nocontact"), readerMember, viewerRole)
 	require.Error(t, err)
+}
+
+// failNthCommand makes the nth call of the linkage command seams fail.
+func failNthCommand(t *testing.T, n int, failure error) {
+	t.Helper()
+	oldDirected, oldPlain := processDirectedRelatedCommand, processRelatedCommand
+	t.Cleanup(func() { processDirectedRelatedCommand, processRelatedCommand = oldDirected, oldPlain })
+	calls := 0
+	processDirectedRelatedCommand = func(w *dbo4linkage.WithRelated, now time.Time, uid string, c dbo4linkage.RelationshipItemRolesCommand) ([]update.Update, error) {
+		if calls++; calls == n {
+			return nil, failure
+		}
+		return oldDirected(w, now, uid, c)
+	}
+	processRelatedCommand = func(w *dbo4linkage.WithRelated, now time.Time, uid string, c dbo4linkage.RelationshipItemRolesCommand) ([]update.Update, error) {
+		if calls++; calls == n {
+			return nil, failure
+		}
+		return oldPlain(w, now, uid, c)
+	}
+}
+
+func TestStaffRolePortSurfacesLinkageCommandFailures(t *testing.T) {
+	failure := errors.New("linkage command failed")
+	t.Run("grant", func(t *testing.T) {
+		ctx, db, port := newReaderShow(t)
+		failNthCommand(t, 1, failure)
+		require.ErrorIs(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerMember, viewerRole), failure)
+	})
+	t.Run("remove", func(t *testing.T) {
+		ctx, db, port := newReaderShow(t)
+		require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerMember, viewerRole))
+		failNthCommand(t, 1, failure)
+		require.ErrorIs(t, removeViewer(ctx, db, port, pricesTestUserID, readerMember, viewerRole), failure)
+	})
+}
+
+func TestAddParticipantsSurfacesLinkageCommandFailures(t *testing.T) {
+	failure := errors.New("linkage command failed")
+	// Call 1 is the happening record, call 2 the recurring brief.
+	for _, n := range []int{1, 2} {
+		ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+		seedSpaceForPrices(t, ctx, db)
+		seedContacts(t, ctx, db, pricesTestContactID)
+		seedRecurringHappeningNoParticipants(t, ctx, db)
+		failNthCommand(t, n, failure)
+		err := AddParticipantsToHappening(facade.NewContextWithUserID(ctx, pricesTestUserID), addParticipantsRequest(contactRefWithRole(pricesTestContactID, "participant")))
+		require.ErrorIs(t, err, failure, "call %d", n)
+	}
 }
