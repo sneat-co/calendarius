@@ -62,6 +62,8 @@ github.com/sneat-co/sneat-core-modules v0.116.1/go.mod h1:U66jp6Vzjkp0dZpbsedUx8
 github.com/sneat-co/sneat-core-modules v0.120.6/go.mod h1:9zeXy28CKxukyPhbxFGC2aAcTbBL9jfnNbI6An3jVUQ=
 github.com/sneat-co/sneat-core-modules v0.120.9/go.mod h1:TgzpfoPP6cd6X2Vm2vlbC910dNCqBz2d1xjVeiYyJUQ=
 github.com/sneat-co/sneat-core-modules v0.121.0/go.mod h1:TgzpfoPP6cd6X2Vm2vlbC910dNCqBz2d1xjVeiYyJUQ=
+github.com/sneat-co/sneat-core-modules v0.124.0 h1:rbiBb9E8Slej0+A3DxlrKJf2wxdrDihpKxCb20HqCio=
+github.com/sneat-co/sneat-core-modules v0.124.0/go.mod h1:TgzpfoPP6cd6X2Vm2vlbC910dNCqBz2d1xjVeiYyJUQ=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.28.0 h1:4mMCFWqu8Ettkb4FfUMfouHr/dPM3jaE+Gmrf/1q2MQ=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.28.0/go.mod h1:yE5S8JhFE5tx2iu29TiVUfeni1ZL8bNNEsHhilfENK8=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261102200843-5369c566c639 h1:aPM02qzqhkTMnqo4fmtCM2cAGD7EdK2oGXGVl4vv1Uo=
@@ -70,6 +72,8 @@ github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261115060709-e43f
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261115060709-e43f72be49fe/go.mod h1:Z8iFADDHwGde1WA7A5r6plEqrVoY2CtxSaMk8WNiMO8=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261118050622-7e9fbfcb598a h1:HDqZxLuJSLVb4I1ZEsZH/3+W9jJfVCaN4vLfEVQ1Or0=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261118050622-7e9fbfcb598a/go.mod h1:0QbH5joRBHWtVnSGaumUcSafQRuM8NIYzsnewVI4Q+U=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261118170928-a2da971dc86f h1:G/53Izr4Dq0TX34uWlIVUkJZpZbEQDA6+aLKg8EAf9E=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261118170928-a2da971dc86f/go.mod h1:cAuo+QXwmQQF16ySOeXyN9FYn3frF9BCIwoNegW3lXo=
 github.com/sneat-co/sneat-ext-contracts/media v0.1.2 h1:xskxD0M5c3yiA/GPr12he3XJDbYogjOuB7yB0GDc1FI=
 github.com/sneat-co/sneat-ext-contracts/media v0.1.2/go.mod h1:h9Oe1tfafplZzHu8JhDNmyHkKKiYSP77qKPH6TAFj9k=
 github.com/sneat-co/sneat-go-core v0.77.3 h1:tGSYuRmlgVblTbpSlPoldmqZeei9ZvUhnlu5fOm+L2k=
@@ -100,6 +104,8 @@ github.com/strongo/strongoapp v0.31.72 h1:cQ2OCJAL+hxslzvpVFSDwwlpOtOVAU335K/QQj
 github.com/strongo/strongoapp v0.31.72/go.mod h1:zxq/gbjJcSigIJXTjI6Trq1Ct2SgZl8Y44k6LZwwez8=
 github.com/strongo/strongoapp v0.31.73 h1:jGGOtAsWIQRI0E4/1JvJSTMR6IY530H3AZ/h4xQ1fBw=
 github.com/strongo/strongoapp v0.31.73/go.mod h1:0Ltjf42dz/iiOCu6fy0+NhElC4vP6WUWkf8NXTpZWms=
+github.com/strongo/strongoapp v0.31.74 h1:sDC4AdcE0cPlTrwUMCACaA9UmjwEghddz4GJMaOxkag=
+github.com/strongo/strongoapp v0.31.74/go.mod h1:y+O27BZplOl2wUd0778tM9NxJyqz6BsaCi51IBrUO1I=
 github.com/strongo/validation v0.0.17 h1:xIYI58B+82ai7vBJc4wKpj2KLDFC9L/PpkzmSZHHRzU=
 github.com/strongo/validation v0.0.17/go.mod h1:95QitYgp3A+Yq5p5dpylCgFi6nglCIkUcF8pC7Xh3qw=
 github.com/strongo/validation v0.0.18 h1:RlSCPsgAYaNU+jl4XDhbaQQn4fNoyNGIUd/fh5EcfXM=
