@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
@@ -198,7 +200,7 @@ func TestStaffRolePortSurfacesLinkageCommandFailures(t *testing.T) {
 
 func TestAddParticipantsSurfacesLinkageCommandFailures(t *testing.T) {
 	failure := errors.New("linkage command failed")
-	// Call 1 is the happening record, call 2 the recurring brief.
+	// Call 1 is the recurring brief, call 2 the happening record.
 	for _, n := range []int{1, 2} {
 		ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
 		seedSpaceForPrices(t, ctx, db)
@@ -208,4 +210,66 @@ func TestAddParticipantsSurfacesLinkageCommandFailures(t *testing.T) {
 		err := AddParticipantsToHappening(facade.NewContextWithUserID(ctx, pricesTestUserID), addParticipantsRequest(contactRefWithRole(pricesTestContactID, "participant")))
 		require.ErrorIs(t, err, failure, "call %d", n)
 	}
+}
+
+func TestRemovingAViewerRevokesAccessWhenNoRoleIsLeft(t *testing.T) {
+	grantOutsider := func(t *testing.T) (context.Context, dal.DB, *ShowEntries) {
+		ctx, db, port := newReaderShow(t)
+		addBoundContact(t, ctx, db, outsiderContact, outsiderUser)
+		require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, outsiderContact, viewerRole))
+		return ctx, db, port
+	}
+	t.Run("the link survives as an association with no role", func(t *testing.T) {
+		ctx, db, port := grantOutsider(t)
+		rewriteShowEntry(t, ctx, db, func(e *dbo4calendarius.HappeningDbo) {
+			e.Related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][outsiderContact].Associated = true
+		})
+		require.NoError(t, removeViewer(ctx, db, port, pricesTestUserID, outsiderContact, viewerRole))
+		assert.NotContains(t, readShowEntry(t, ctx, db).UserIDs, outsiderUser)
+	})
+	t.Run("the contact's brief is gone: the contact document names the user", func(t *testing.T) {
+		ctx, db, port := grantOutsider(t)
+		rewriteContacts(t, ctx, db, func(b map[string]*briefs4contactus.ContactBrief) { delete(b, outsiderContact) }, nil)
+		require.NoError(t, removeViewer(ctx, db, port, pricesTestUserID, outsiderContact, viewerRole))
+		assert.NotContains(t, readShowEntry(t, ctx, db).UserIDs, outsiderUser)
+	})
+	t.Run("neither brief nor document: nothing to revoke", func(t *testing.T) {
+		ctx, db, port := grantOutsider(t)
+		rewriteContacts(t, ctx, db, func(b map[string]*briefs4contactus.ContactBrief) { delete(b, outsiderContact) },
+			func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return tx.Delete(ctx, dal4contactus.NewContactKey(testShowRef.SpaceID, outsiderContact))
+			})
+		require.NoError(t, removeViewer(ctx, db, port, pricesTestUserID, outsiderContact, viewerRole))
+		entry := readShowEntry(t, ctx, db)
+		assert.Nil(t, roleKey(entry.Related, outsiderContact, viewerRole))
+		assert.Contains(t, entry.UserIDs, outsiderUser, "the user cannot be identified, so it is left")
+	})
+}
+
+// contactReadFails fails the read of one contact document.
+type contactReadFails struct {
+	dal.ReadwriteTransaction
+	contactID string
+	err       error
+}
+
+func (x *contactReadFails) Get(ctx context.Context, r record.Record) error {
+	if r.Key().ID == x.contactID {
+		return x.err
+	}
+	return x.ReadwriteTransaction.Get(ctx, r)
+}
+
+func TestRemovingAViewerSurfacesAContactReadFailure(t *testing.T) {
+	ctx, db, port := newReaderShow(t)
+	addBoundContact(t, ctx, db, outsiderContact, outsiderUser)
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, outsiderContact, viewerRole))
+	rewriteContacts(t, ctx, db, func(b map[string]*briefs4contactus.ContactBrief) { delete(b, outsiderContact) }, nil)
+	failure := errors.New("contact read failed")
+	err := inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_, err := port.PrepareRemoveShowStaffRoleInTx(ctx, &contactReadFails{ReadwriteTransaction: tx, contactID: outsiderContact, err: failure},
+			testShowRef, pricesTestUserID, outsiderContact, viewerRole)
+		return err
+	})
+	require.ErrorIs(t, err, failure)
 }

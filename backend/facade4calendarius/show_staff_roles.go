@@ -13,6 +13,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/facade4contactus"
 	core "github.com/sneat-co/sneat-go-core"
 )
@@ -173,15 +174,36 @@ func (v *ShowEntries) PrepareRemoveShowStaffRoleInTx(ctx context.Context, tx dal
 		}
 		updates = append(updates, dbo4linkage.UpdateRelatedIDs(p.ref.SpaceID, &p.entry.WithRelated, &p.entry.WithRelatedIDs)...)
 		// A non-member's access came with the role: when the contact holds no
-		// role on the entry any more, their user leaves the entry's users too.
-		// A Space member keeps it (members reach the entry as members).
-		brief := p.authority.contacts[targetContactID]
-		if brief != nil && brief.UserID != "" && !slices.Contains(p.authority.spaceUserIDs, brief.UserID) &&
-			p.entry.Related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][targetContactID] == nil &&
-			slices.Contains(p.entry.UserIDs, brief.UserID) {
-			p.entry.UserIDs = slices.DeleteFunc(slices.Clone(p.entry.UserIDs), func(uid string) bool { return uid == brief.UserID })
+		// role on the entry any more (whether or not the link itself survives,
+		// for example as an association), their user leaves the entry's users
+		// too. A Space member keeps it (members reach the entry as members).
+		uid, err := p.contactUserID(targetContactID)
+		if err != nil {
+			return nil, err
+		}
+		item := p.entry.Related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][targetContactID]
+		if uid != "" && (item == nil || len(item.RolesOfItem) == 0) &&
+			!slices.Contains(p.authority.spaceUserIDs, uid) && slices.Contains(p.entry.UserIDs, uid) {
+			p.entry.UserIDs = slices.DeleteFunc(slices.Clone(p.entry.UserIDs), func(id string) bool { return id == uid })
 			updates = append(updates, update.ByFieldName("userIDs", p.entry.UserIDs))
 		}
 	}
 	return preparedStaffUpdate(tx, dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID), updates), nil
+}
+
+// contactUserID is the user a contact is bound to: from its brief, or, when
+// the brief is gone (archived), from the contact document. A contact with
+// neither has no user to revoke.
+func (p *showRoleContext) contactUserID(contactID string) (string, error) {
+	if brief := p.authority.contacts[contactID]; brief != nil {
+		return brief.UserID, nil
+	}
+	doc := new(contactDocProjection)
+	if err := p.tx.Get(p.authority.ctx, record.NewRecordWithData(dal4contactus.NewContactKey(p.ref.SpaceID, contactID), doc)); err != nil {
+		if record.IsNotFound(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	return doc.UserID, nil
 }
