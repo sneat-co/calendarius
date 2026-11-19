@@ -709,7 +709,13 @@ func TestShowEntryRefusesMemberLinkageWrites(t *testing.T) {
 				Add:     &command,
 			}}},
 		})
-		assert.True(t, isManagedEntryError(err), "%q: want the managed-entry refusal, got %v", command.RolesOfItem, err)
+		if command.RolesOfItem[0] == "" {
+			// Core linkage validation refuses an empty role before the calendar
+			// policy runs; any refusal is acceptable as long as nothing is stored.
+			assert.Error(t, err, "%q: an empty role must be refused", command.RolesOfItem)
+		} else {
+			assert.True(t, isManagedEntryError(err), "%q: want the managed-entry refusal, got %v", command.RolesOfItem, err)
+		}
 		assert.Equal(t, before, readShowEntry(t, ctx, db), "nothing stored")
 	}
 }

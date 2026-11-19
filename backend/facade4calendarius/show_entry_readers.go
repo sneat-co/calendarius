@@ -77,7 +77,11 @@ func (v *ShowEntries) ShowEntryBrief(ctx context.Context, getter dal.ReadSession
 	if err != nil || entry == nil {
 		return nil, err
 	}
-	if err = entry.HappeningBase.Validate(); err != nil {
+	return showBrief(ref, entry)
+}
+
+func showBrief(ref ShowEntryRef, entry *dbo4calendarius.HappeningDbo) (*calendariusmodels.HappeningBrief, error) {
+	if err := entry.HappeningBase.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: show entry %q: %v", contract4calendarius.ErrEventHappeningCorrupt, ref.ShowID, err)
 	}
 	// The event rules in Validate have projected the plan, so this cannot fail.
@@ -95,10 +99,54 @@ func (v *ShowEntries) ShowEntryBrief(ctx context.Context, getter dal.ReadSession
 	}, nil
 }
 
+// ShowEntryForPayment reads the original event in the caller's transaction.
+// Only an absent document or a valid tombstone belonging to this extension
+// proves deletion. An unrelated event or unusable record cannot authorize a refund.
+func (v *ShowEntries) ShowEntryForPayment(ctx context.Context, getter dal.ReadSession, ref ShowEntryRef) (*calendariusmodels.HappeningBrief, error) {
+	data, err := fetchShowEntry(ctx, getter, ref)
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		return nil, ErrShowEntryNotFound
+	}
+	if !v.ownsShowEntry(data) {
+		return nil, fmt.Errorf("%w: original show marker or event type differs", contract4calendarius.ErrEventHappeningCorrupt)
+	}
+	for id := range data.Ext {
+		if id != v.ext.ID && dal4calendarius.HasShowMarker(data, id) {
+			return nil, fmt.Errorf("%w: competing show markers", contract4calendarius.ErrEventHappeningCorrupt)
+		}
+	}
+	brief, err := showBrief(ref, data)
+	if err != nil {
+		return nil, err
+	}
+	if data.Status == dbo4calendarius.HappeningStatusDeleted {
+		return nil, ErrShowEntryNotFound
+	}
+	return brief, nil
+}
+
+func (v *ShowEntries) ownsShowEntry(entry *dbo4calendarius.HappeningDbo) bool {
+	return entry.Kind == dbo4calendarius.HappeningKindEvent && entry.Type == dbo4calendarius.HappeningTypeSingle && dal4calendarius.HasShowMarker(entry, v.ext.ID)
+}
+
 // readMarkedShowEntry reads the entry, or returns nil when there is no show
 // entry of this extension: only a single event, the one shape the port
 // writes, carrying the marker and not deleted, is one.
 func (v *ShowEntries) readMarkedShowEntry(ctx context.Context, getter dal.ReadSession, ref ShowEntryRef) (*dbo4calendarius.HappeningDbo, error) {
+	data, err := fetchShowEntry(ctx, getter, ref)
+	if err != nil || data == nil {
+		return nil, err
+	}
+	if data.Status == dbo4calendarius.HappeningStatusDeleted || !v.ownsShowEntry(data) {
+		return nil, nil
+	}
+	return data, nil
+}
+
+func fetchShowEntry(ctx context.Context, getter dal.ReadSession, ref ShowEntryRef) (*dbo4calendarius.HappeningDbo, error) {
 	if getter == nil {
 		return nil, errors.New("read session is required")
 	}
@@ -115,10 +163,5 @@ func (v *ShowEntries) readMarkedShowEntry(ctx context.Context, getter dal.ReadSe
 		}
 		return nil, fmt.Errorf("failed to read show entry: %w", err)
 	}
-	data := entry.Data
-	if data.Kind != dbo4calendarius.HappeningKindEvent || data.Type != dbo4calendarius.HappeningTypeSingle ||
-		data.Status == dbo4calendarius.HappeningStatusDeleted || !dal4calendarius.HasShowMarker(data, v.ext.ID) {
-		return nil, nil
-	}
-	return data, nil
+	return entry.Data, nil
 }
