@@ -82,12 +82,14 @@ func (v *ShowEntries) PrepareShowStaffRoleInTx(ctx context.Context, tx dal.Readw
 	if !member && role != dbo4calendarius.HappeningParticipantRoleViewer {
 		return nil, ErrShowStaffGrantDenied
 	}
-	if member {
+	// Like a caller (PrepareShowCallerInTx), a contact with a user, member or
+	// not, must resolve to exactly that user and is added to the entry's users,
+	// which is what lets ReadShowCallerAccess admit them. A contact with no
+	// user cannot sign in and gets only the role.
+	if targetUID != "" {
 		if _, err = p.identity(targetUID); err != nil {
 			return nil, err
 		}
-	} else {
-		targetUID = ""
 	}
 
 	return p.prepareStaffUpdate(tx, actorUID, targetContactID, targetUID, role)
@@ -170,6 +172,16 @@ func (v *ShowEntries) PrepareRemoveShowStaffRoleInTx(ctx context.Context, tx dal
 			return nil, err
 		}
 		updates = append(updates, dbo4linkage.UpdateRelatedIDs(p.ref.SpaceID, &p.entry.WithRelated, &p.entry.WithRelatedIDs)...)
+		// A non-member's access came with the role: when the contact holds no
+		// role on the entry any more, their user leaves the entry's users too.
+		// A Space member keeps it (members reach the entry as members).
+		brief := p.authority.contacts[targetContactID]
+		if brief != nil && brief.UserID != "" && !slices.Contains(p.authority.spaceUserIDs, brief.UserID) &&
+			p.entry.Related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][targetContactID] == nil &&
+			slices.Contains(p.entry.UserIDs, brief.UserID) {
+			p.entry.UserIDs = slices.DeleteFunc(slices.Clone(p.entry.UserIDs), func(uid string) bool { return uid == brief.UserID })
+			updates = append(updates, update.ByFieldName("userIDs", p.entry.UserIDs))
+		}
 	}
 	return preparedStaffUpdate(tx, dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID), updates), nil
 }

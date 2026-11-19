@@ -51,7 +51,11 @@ func TestViewerGrantAuthorityAndNonMembers(t *testing.T) {
 	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerCaller, viewerRole)) // owner
 	entry := readShowEntry(t, ctx, db)
 	assert.NotNil(t, roleKey(entry.Related, outsiderContact, viewerRole))
-	assert.NotContains(t, entry.UserIDs, outsiderUser, "a non-member is not added to the entry's users")
+	assert.Contains(t, entry.UserIDs, outsiderUser, "a non-member with a user is added to the entry's users, like a caller")
+	access, err := port.ReadShowCallerAccess(ctx, db, testShowRef, outsiderUser)
+	require.NoError(t, err)
+	assert.Equal(t, []string{viewerRole}, access.Roles)
+	assert.Equal(t, outsiderContact, access.ContactID)
 
 	holders, err := port.ShowRoleHolders(ctx, db, testShowRef, viewerRole)
 	require.NoError(t, err)
@@ -89,6 +93,36 @@ func TestRemoveShowStaffRoleDropsOnlyTheViewerKey(t *testing.T) {
 	before := readShowEntry(t, ctx, db)
 	require.NoError(t, removeViewer(ctx, db, port, pricesTestUserID, readerCaller, viewerRole))
 	assert.Equal(t, before, readShowEntry(t, ctx, db))
+}
+
+func TestRemovingANonMembersViewerRoleRevokesTheirAccess(t *testing.T) {
+	ctx, db, port := newReaderShow(t)
+	addBoundContact(t, ctx, db, outsiderContact, outsiderUser)
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, outsiderContact, viewerRole))
+	require.Contains(t, readShowEntry(t, ctx, db).UserIDs, outsiderUser)
+
+	// Another role on the entry keeps the access: only the viewer key goes.
+	require.NoError(t, AddParticipantsToHappening(facade.NewContextWithUserID(ctx, pricesTestUserID),
+		addParticipantsRequest(contactRefWithRole(outsiderContact, "caller"))))
+	require.NoError(t, removeViewer(ctx, db, port, pricesTestUserID, outsiderContact, viewerRole))
+	entry := readShowEntry(t, ctx, db)
+	assert.Contains(t, entry.UserIDs, outsiderUser)
+	assert.NotNil(t, roleKey(entry.Related, outsiderContact, "caller"))
+
+	// Without another role, the user leaves the entry too.
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, outsiderContact, viewerRole))
+	rewriteShowEntry(t, ctx, db, func(e *dbo4calendarius.HappeningDbo) {
+		delete(e.Related[dbo4calendarius.ParticipantRolesModuleID][dbo4calendarius.ParticipantRolesCollectionID][outsiderContact].RolesOfItem, "caller")
+	})
+	require.NoError(t, removeViewer(ctx, db, port, pricesTestUserID, outsiderContact, viewerRole))
+	assert.NotContains(t, readShowEntry(t, ctx, db).UserIDs, outsiderUser)
+	_, err := port.ReadShowCallerAccess(ctx, db, testShowRef, outsiderUser)
+	require.ErrorIs(t, err, ErrShowCallerDenied)
+
+	// A Space member keeps their place on the entry.
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerMember, viewerRole))
+	require.NoError(t, removeViewer(ctx, db, port, pricesTestUserID, readerMember, viewerRole))
+	assert.Contains(t, readShowEntry(t, ctx, db).UserIDs, readerUser(readerMember))
 }
 
 func TestDirectParticipantRoutesRefuseViewerOnManagedShow(t *testing.T) {
