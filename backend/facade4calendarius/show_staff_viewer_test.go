@@ -8,6 +8,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,6 +112,12 @@ func TestRemoveShowStaffRoleNeedsAShowEntryAndAKnownActor(t *testing.T) {
 		return err
 	})
 	require.Error(t, err)
+	// A host whose contact document is gone: the identity read fails.
+	require.NoError(t, grantMemberStaff(ctx, db, port, pricesTestUserID, readerHost, "host"))
+	require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Delete(ctx, dal4contactus.NewContactKey(testShowRef.SpaceID, readerHost))
+	}))
+	require.Error(t, removeViewer(ctx, db, port, readerUser(readerHost), readerMember, viewerRole))
 	// A Space member with no contact has no identity on the show.
 	err = removeViewer(ctx, db, port, readerUser("nocontact"), readerMember, viewerRole)
 	require.Error(t, err)

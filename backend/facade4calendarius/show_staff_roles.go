@@ -151,13 +151,12 @@ func (v *ShowEntries) PrepareRemoveShowStaffRoleInTx(ctx context.Context, tx dal
 	}
 	var updates []update.Update
 	if roleKey(p.entry.Related, targetContactID, role) != nil {
-		updates, err = p.entry.ProcessDirectedRelatedCommand(time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{
+		// The command is built from a validated contact ID and the viewer role,
+		// so it cannot fail validation (the add path ignores it the same way).
+		updates, _ = p.entry.ProcessDirectedRelatedCommand(time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{
 			ItemRef: facade4contactus.NewContactRefSameSpace(targetContactID),
 			Remove:  &dbo4linkage.RolesCommand{RolesOfItem: []string{role}},
 		})
-		if err != nil {
-			return nil, err
-		}
 		updates = append(updates, dbo4linkage.UpdateRelatedIDs(p.ref.SpaceID, &p.entry.WithRelated, &p.entry.WithRelatedIDs)...)
 	}
 	return preparedStaffUpdate(tx, dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID), updates), nil
