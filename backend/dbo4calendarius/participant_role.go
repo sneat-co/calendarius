@@ -99,6 +99,11 @@ const (
 	// them from the call revokes it.
 	HappeningParticipantRoleSpeaker HappeningParticipantRole = "speaker"
 
+	// HappeningParticipantRoleViewer is a view-only person in a live show's
+	// call: they watch it but may not speak. Like caller and speaker, it may be
+	// held by a Space member or by a contact who is not a member.
+	HappeningParticipantRoleViewer HappeningParticipantRole = "viewer"
+
 	// HappeningParticipantRoleFollowUpper is a staff assignment for a private
 	// follow-up room on this show. It grants no host or moderator authority.
 	HappeningParticipantRoleFollowUpper HappeningParticipantRole = "follow-upper"
@@ -122,6 +127,7 @@ var HappeningParticipantWellKnownRoles = []HappeningParticipantRole{
 	HappeningParticipantRoleModerator,
 	HappeningParticipantRoleCaller,
 	HappeningParticipantRoleSpeaker,
+	HappeningParticipantRoleViewer,
 	HappeningParticipantRoleFollowUpper,
 }
 
@@ -134,6 +140,7 @@ var HappeningShowRoles = []HappeningParticipantRole{
 	HappeningParticipantRoleModerator,
 	HappeningParticipantRoleCaller,
 	HappeningParticipantRoleSpeaker,
+	HappeningParticipantRoleViewer,
 	HappeningParticipantRoleFollowUpper,
 }
 

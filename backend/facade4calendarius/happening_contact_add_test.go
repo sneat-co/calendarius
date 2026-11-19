@@ -381,6 +381,6 @@ func TestAddContactsToHappeningBriefInSpaceDbo_Empty(t *testing.T) {
 	space := dal4calendarius.NewCalendariusSpaceEntry(pricesTestSpaceID)
 	happening := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID)
 
-	updates := addContactsToHappeningBriefInSpaceDbo(time.Now(), "u1", space, happening, nil)
+	updates, _ := addContactsToHappeningBriefInSpaceDbo(time.Now(), "u1", space, happening, nil)
 	assert.Nil(t, updates)
 }

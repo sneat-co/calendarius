@@ -67,6 +67,9 @@ func removeParticipantsFromHappeningTxWorker(ctx context.Context, tx dal.Readwri
 			showRoleChanges = append(showRoleChanges, showRoleChange{contactID: contact.ID, role: role, removed: true})
 		}
 	}
+	if err = refuseDirectViewerChange(params.Happening.Data, showRoleChanges); err != nil {
+		return err
+	}
 	if err = authorizeShowRoleChanges(ctx, tx, params.Space, params.UserID(),
 		entry, showRoleChanges); err != nil {
 		return fmt.Errorf("%w; remove_participants removes every role of a contact", err)

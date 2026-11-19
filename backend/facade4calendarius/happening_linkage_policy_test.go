@@ -485,4 +485,8 @@ func TestGenericLinkageHostGrantNeedsAMember(t *testing.T) {
 	source, command = linkageDirections[0].request(pricesTestHappeningID, "cguest", dbo4calendarius.HappeningParticipantRoleCaller, false)
 	require.NoError(t, linkageRoutes[0].run(linkageAs(t, ctx, actorOwner), source, command))
 	assert.True(t, entryHolds(t, ctx, db, "cguest", dbo4calendarius.HappeningParticipantRoleCaller))
+	// ... and a viewer.
+	source, command = linkageDirections[0].request(pricesTestHappeningID, "cguest", dbo4calendarius.HappeningParticipantRoleViewer, false)
+	require.NoError(t, linkageRoutes[0].run(linkageAs(t, ctx, actorOwner), source, command))
+	assert.True(t, entryHolds(t, ctx, db, "cguest", dbo4calendarius.HappeningParticipantRoleViewer))
 }
