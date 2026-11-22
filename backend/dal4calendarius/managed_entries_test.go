@@ -18,34 +18,34 @@ import (
 	"github.com/strongo/validation"
 )
 
-var testManagingExt = ManagingExtension{ID: "askstage", Title: "AskStage"}
+var testManagingExt = ManagingExtension{ID: "askmic", Title: "AskMic"}
 
 func showMarker() map[string]any { return map[string]any{"kind": ManagedShowKind} }
 
 func TestRegisterManagingExtension(t *testing.T) {
-	assert.Panics(t, func() { RegisterManagingExtension(ManagingExtension{Title: "AskStage"}) })
-	assert.Panics(t, func() { RegisterManagingExtension(ManagingExtension{ID: "askstage"}) })
+	assert.Panics(t, func() { RegisterManagingExtension(ManagingExtension{Title: "AskMic"}) })
+	assert.Panics(t, func() { RegisterManagingExtension(ManagingExtension{ID: "askmic"}) })
 
 	entry := &dbo4calendarius.HappeningDbo{}
-	entry.Ext = map[coretypes.ExtID]any{"askstage": showMarker()}
+	entry.Ext = map[coretypes.ExtID]any{"askmic": showMarker()}
 	assert.NoError(t, GuardManagedEntry(entry), "nothing registered: the guard is inactive")
 
-	assert.False(t, IsRegisteredManagingExtension("askstage"))
+	assert.False(t, IsRegisteredManagingExtension("askmic"))
 	registerManagingExtensionForTest(t, testManagingExt)
-	assert.True(t, IsRegisteredManagingExtension("askstage"))
+	assert.True(t, IsRegisteredManagingExtension("askmic"))
 	assert.False(t, IsRegisteredManagingExtension("eventus"))
 	err := GuardManagedEntry(entry)
 	var managed *ManagedEntryError
 	require.ErrorAs(t, err, &managed)
 	assert.Equal(t, testManagingExt, managed.Extension)
-	assert.Equal(t, "This show is managed in AskStage", err.Error())
+	assert.Equal(t, "This show is managed in AskMic", err.Error())
 	assert.ErrorIs(t, err, facade.ErrBadRequest)
 
 	assert.NotPanics(t, func() { RegisterManagingExtension(testManagingExt) }, "the same extension again is a no-op")
-	assert.True(t, IsRegisteredManagingExtension("askstage"))
-	assert.Panics(t, func() { RegisterManagingExtension(ManagingExtension{ID: "askstage", Title: "Other"}) },
+	assert.True(t, IsRegisteredManagingExtension("askmic"))
+	assert.Panics(t, func() { RegisterManagingExtension(ManagingExtension{ID: "askmic", Title: "Other"}) },
 		"the same ID with another title")
-	assert.Equal(t, "This show is managed in AskStage", GuardManagedEntry(entry).Error(), "the first registration stands")
+	assert.Equal(t, "This show is managed in AskMic", GuardManagedEntry(entry).Error(), "the first registration stands")
 }
 
 func TestHasShowMarker(t *testing.T) {
@@ -55,16 +55,16 @@ func TestHasShowMarker(t *testing.T) {
 	}{
 		"no ext":            {nil, false},
 		"other extension":   {map[coretypes.ExtID]any{"eventus": showMarker()}, false},
-		"not an object":     {map[coretypes.ExtID]any{"askstage": "show"}, false},
-		"another kind":      {map[coretypes.ExtID]any{"askstage": map[string]any{"kind": "room"}}, false},
-		"no kind":           {map[coretypes.ExtID]any{"askstage": map[string]any{}}, false},
-		"the show marker":   {map[coretypes.ExtID]any{"askstage": showMarker()}, true},
-		"marker and others": {map[coretypes.ExtID]any{"askstage": showMarker(), "eventus": map[string]any{}}, true},
+		"not an object":     {map[coretypes.ExtID]any{"askmic": "show"}, false},
+		"another kind":      {map[coretypes.ExtID]any{"askmic": map[string]any{"kind": "room"}}, false},
+		"no kind":           {map[coretypes.ExtID]any{"askmic": map[string]any{}}, false},
+		"the show marker":   {map[coretypes.ExtID]any{"askmic": showMarker()}, true},
+		"marker and others": {map[coretypes.ExtID]any{"askmic": showMarker(), "eventus": map[string]any{}}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			entry := &dbo4calendarius.HappeningDbo{}
 			entry.Ext = tc.ext
-			assert.Equal(t, tc.want, HasShowMarker(entry, "askstage"))
+			assert.Equal(t, tc.want, HasShowMarker(entry, "askmic"))
 		})
 	}
 }
@@ -72,7 +72,7 @@ func TestHasShowMarker(t *testing.T) {
 func TestGuardManagedEntry_OtherRegisteredExtensionDoesNotGuard(t *testing.T) {
 	registerManagingExtensionForTest(t, ManagingExtension{ID: "other", Title: "Other"})
 	entry := &dbo4calendarius.HappeningDbo{}
-	entry.Ext = map[coretypes.ExtID]any{"askstage": showMarker()}
+	entry.Ext = map[coretypes.ExtID]any{"askmic": showMarker()}
 	assert.NoError(t, GuardManagedEntry(entry))
 }
 
@@ -82,7 +82,7 @@ func seedMarkedEvent(t *testing.T, db dal.DB, spaceID coretypes.SpaceID, userID,
 	seedHappening(t, db, spaceID, userID, happeningID, dbo4calendarius.HappeningKindEvent, dbo4calendarius.HappeningTypeSingle)
 	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return tx.Update(ctx, dbo4calendarius.NewHappeningKey(spaceID, happeningID), []update.Update{
-			update.ByFieldName("ext", map[string]any{"askstage": showMarker()}),
+			update.ByFieldName("ext", map[string]any{"askmic": showMarker()}),
 		})
 	}))
 }
@@ -117,7 +117,7 @@ func TestRunHappeningSpaceWorker_ManagedEntryGuard(t *testing.T) {
 	})
 	var managed *ManagedEntryError
 	require.ErrorAs(t, err, &managed)
-	assert.Contains(t, err.Error(), "This show is managed in AskStage")
+	assert.Contains(t, err.Error(), "This show is managed in AskMic")
 	assert.True(t, validation.IsBadRequestError(err) || errors.Is(err, facade.ErrBadRequest))
 	assert.False(t, called, "the guard refuses before the route's worker runs")
 	assert.Equal(t, "Test Happening", readTitle())
@@ -158,11 +158,11 @@ func TestRunHappeningSpaceWorkerTx(t *testing.T) {
 }
 
 func TestRefuseManagedExtKeys(t *testing.T) {
-	assert.NoError(t, RefuseManagedExtKeys(map[string]int{"askstage": 1}), "nothing registered")
+	assert.NoError(t, RefuseManagedExtKeys(map[string]int{"askmic": 1}), "nothing registered")
 	registerManagingExtensionForTest(t, testManagingExt)
 	assert.NoError(t, RefuseManagedExtKeys[string, int](nil))
 	assert.NoError(t, RefuseManagedExtKeys(map[string]int{"eventus": 1}))
-	err := RefuseManagedExtKeys(map[coretypes.ExtID]any{"eventus": 1, "askstage": 2})
+	err := RefuseManagedExtKeys(map[coretypes.ExtID]any{"eventus": 1, "askmic": 2})
 	var managed *ManagedEntryError
 	require.ErrorAs(t, err, &managed)
 	assert.Equal(t, testManagingExt, managed.Extension)

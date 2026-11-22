@@ -287,7 +287,7 @@ func TestGenericLinkageManagedShowEntry(t *testing.T) {
 					err := route.run(linkageAs(t, ctx, actorOwner), source, command)
 					var managed *dal4calendarius.ManagedEntryError
 					require.ErrorAs(t, err, &managed)
-					assert.Equal(t, "This show is managed in AskStage", managed.Error())
+					assert.Equal(t, "This show is managed in AskMic", managed.Error())
 					entry := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, showID)
 					require.NoError(t, db.Get(ctx, entry.Record))
 					assert.False(t, holds(entry.Data.Related, grantsTarget, role), "stored on a managed entry")

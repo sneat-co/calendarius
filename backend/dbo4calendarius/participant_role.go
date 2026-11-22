@@ -68,7 +68,7 @@ const (
 	HappeningParticipantRoleAssistant HappeningParticipantRole = "assistant"
 
 	// The roles below are for a happening that is a live show with a
-	// video room (AskStage). Each is an ordinary role key on the same
+	// video room (AskMic). Each is an ordinary role key on the same
 	// `related.contactus.contacts.{id}.rolesOfItem` map, so adding them changes
 	// no field, path or index. Calendarius only accepts and stores them; what a
 	// role ALLOWS (running the show, moderating questions, being called in) is
