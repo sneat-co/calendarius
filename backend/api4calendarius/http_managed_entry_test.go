@@ -23,7 +23,7 @@ import (
 func managedRefusal() error {
 	// Wrapped as the space worker wraps a worker's error.
 	return fmt.Errorf("failed in RunReadwriteTransactionWithDB(): %w",
-		&dal4calendarius.ManagedEntryError{Extension: dal4calendarius.ManagingExtension{ID: "askstage", Title: "AskStage"}})
+		&dal4calendarius.ManagedEntryError{Extension: dal4calendarius.ManagingExtension{ID: "askmic", Title: "AskMic"}})
 }
 
 func assertManagedEntryResponse(t *testing.T, w *httptest.ResponseRecorder) {
@@ -37,7 +37,7 @@ func assertManagedEntryResponse(t *testing.T, w *httptest.ResponseRecorder) {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Error.Code != "managed_entry" || body.Error.Message != "This show is managed in AskStage" {
+	if body.Error.Code != "managed_entry" || body.Error.Message != "This show is managed in AskMic" {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }
@@ -48,7 +48,7 @@ func userCtxFailingWith(err error) facade.ContextWithUser {
 }
 
 func TestManagedEntryMessage(t *testing.T) {
-	if got := managedEntryMessage(managedRefusal()); got != "This show is managed in AskStage" {
+	if got := managedEntryMessage(managedRefusal()); got != "This show is managed in AskMic" {
 		t.Fatalf("got %q", got)
 	}
 	if got := managedEntryMessage(fmt.Errorf("other")); got != "" {

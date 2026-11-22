@@ -25,7 +25,7 @@ import (
 )
 
 var (
-	testShowExt   = dal4calendarius.ManagingExtension{ID: "askstage", Title: "AskStage"}
+	testShowExt   = dal4calendarius.ManagingExtension{ID: "askmic", Title: "AskMic"}
 	testShowRef   = ShowEntryRef{SpaceID: pricesTestSpaceID, ShowID: pricesTestHappeningID}
 	testShowSched = ShowEntrySchedule{Date: "2026-11-21", Time: "18:00", TimeZone: "Europe/Dublin", UTCOffset: "+00:00", DurationMinutes: 60}
 )
@@ -37,7 +37,7 @@ const testShowTitle = "AMA: home studios"
 const unregisteredShowExtID coretypes.ExtID = "otherext"
 
 // newShowDB is a strict (Firestore-like) in-memory database with the Space
-// seeded and AskStage registered as a managing extension. Registration lasts
+// seeded and AskMic registered as a managing extension. Registration lasts
 // for the process, as in production, so it stays for the package's tests.
 func newShowDB(t *testing.T) (context.Context, dal.DB) {
 	t.Helper()
@@ -86,8 +86,8 @@ func readShowEntry(t *testing.T, ctx context.Context, db dal.DB) *dbo4calendariu
 }
 
 func TestNewShowEntriesRequiresExtension(t *testing.T) {
-	assert.Panics(t, func() { NewShowEntries(dal4calendarius.ManagingExtension{Title: "AskStage"}) })
-	assert.Panics(t, func() { NewShowEntries(dal4calendarius.ManagingExtension{ID: "askstage"}) })
+	assert.Panics(t, func() { NewShowEntries(dal4calendarius.ManagingExtension{Title: "AskMic"}) })
+	assert.Panics(t, func() { NewShowEntries(dal4calendarius.ManagingExtension{ID: "askmic"}) })
 }
 
 func TestCreateShowEntryStoresTheApprovedRecord(t *testing.T) {
@@ -115,7 +115,7 @@ func TestCreateShowEntryStoresTheApprovedRecord(t *testing.T) {
 	assert.Equal(t, "Europe/Dublin", slot.TimeZone)
 	assert.Equal(t, "+00:00", slot.UTCOffset)
 	assert.Equal(t, 60, slot.DurationInMinutes)
-	assert.Equal(t, map[coretypes.ExtID]any{"askstage": map[string]any{"kind": "show"}}, entry.Ext)
+	assert.Equal(t, map[coretypes.ExtID]any{"askmic": map[string]any{"kind": "show"}}, entry.Ext)
 	assert.Empty(t, entry.Prices)
 }
 
@@ -277,8 +277,8 @@ func TestCancelShowEntryBySystem(t *testing.T) {
 	entry := readShowEntry(t, ctx, db)
 	assert.Equal(t, dbo4calendarius.HappeningStatusCanceled, entry.Status)
 	require.NotNil(t, entry.Cancellation)
-	assert.Equal(t, "askstage", entry.Cancellation.By.UID)
-	assert.Equal(t, "AskStage", entry.Cancellation.By.Title)
+	assert.Equal(t, "askmic", entry.Cancellation.By.UID)
+	assert.Equal(t, "AskMic", entry.Cancellation.By.Title)
 	assert.Equal(t, "no_start", entry.Cancellation.Reason)
 	assert.False(t, entry.Cancellation.At.IsZero())
 	assert.Equal(t, int64(2), entry.Version, "the system cancel still bumps the event version")
@@ -474,7 +474,7 @@ func TestShowEntryOperationsAreAtomicWithTheCaller(t *testing.T) {
 	}
 }
 
-// --- The "managed in AskStage" guard on the calendar's own routes ---
+// --- The "managed in AskMic" guard on the calendar's own routes ---
 
 func showHappeningRequest() dto4calendarius.HappeningRequest {
 	return dto4calendarius.HappeningRequest{
@@ -589,7 +589,7 @@ func TestManagedShowEntryGuardOnCalendarRoutes(t *testing.T) {
 			before := readShowEntry(t, ctx, db)
 			err := route.call(ctx, db)
 			require.True(t, isManagedEntryError(err), "want the managed-entry refusal, got %v", err)
-			assert.Contains(t, err.Error(), "This show is managed in AskStage")
+			assert.Contains(t, err.Error(), "This show is managed in AskMic")
 			assert.True(t, httpserver.IsBadRequestError(err), "maps to HTTP 400")
 			assert.Equal(t, before, readShowEntry(t, ctx, db), "nothing written")
 		})
