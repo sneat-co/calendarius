@@ -33,7 +33,7 @@ func registerShowExt(t *testing.T) {
 func assertManagedKeyRefused(t *testing.T, err error) {
 	t.Helper()
 	require.True(t, isManagedEntryError(err), "want the managed-key refusal, got %v", err)
-	assert.Contains(t, err.Error(), "This show is managed in AskMic")
+	assert.Contains(t, err.Error(), "This show is managed in AMAStage")
 	assert.True(t, httpserver.IsBadRequestError(err), "maps to HTTP 400")
 }
 
@@ -56,7 +56,7 @@ func TestCreateHappeningRefusesAManagedExtKey(t *testing.T) {
 	// Refused before any database access: this context has no database at
 	// all, so reaching a read or a write would fail differently.
 	noDB := facade.NewContextWithUserID(context.Background(), pricesTestUserID)
-	_, err := CreateHappening(noDB, createHappeningRequestWithExt(map[coretypes.ExtID]any{"askmic": map[string]any{"kind": "show"}}))
+	_, err := CreateHappening(noDB, createHappeningRequestWithExt(map[coretypes.ExtID]any{"amastage": map[string]any{"kind": "show"}}))
 	assertManagedKeyRefused(t, err)
 
 	created, err := CreateHappening(userCtx, createHappeningRequestWithExt(map[coretypes.ExtID]any{"eventus": map[string]any{"kind": "show"}}))
@@ -72,7 +72,7 @@ func TestCreateRecurringHappeningRefusesAManagedExtKey(t *testing.T) {
 	f, db := newRecurringScheduleTestFacade(t)
 
 	request := facade4calendariustest.ConformanceRecurringRequest("managed-key")
-	request.Extensions = map[string]json.RawMessage{"askmic": json.RawMessage(`{"kind":"show"}`)}
+	request.Extensions = map[string]json.RawMessage{"amastage": json.RawMessage(`{"kind":"show"}`)}
 	_, err := f.CreateRecurringHappening(ctx, rsUser, rsSpace, request)
 	assertManagedKeyRefused(t, err)
 	refused := dbo4calendarius.NewHappeningEntry(rsSpace, recurringScheduleHappeningID(rsSpace, request.RequestID))
@@ -94,10 +94,10 @@ func TestSetExtensionDataRefusesAManagedExtKey(t *testing.T) {
 	require.NoError(t, err)
 	recurring := NewRecurringFacade(db)
 
-	assertManagedKeyRefused(t, recurring.SetExtensionData(ctx, rsSpace, created.HappeningID, "askmic", json.RawMessage(`{"kind":"show"}`)))
+	assertManagedKeyRefused(t, recurring.SetExtensionData(ctx, rsSpace, created.HappeningID, "amastage", json.RawMessage(`{"kind":"show"}`)))
 	stored := dbo4calendarius.NewHappeningEntry(rsSpace, created.HappeningID)
 	require.NoError(t, db.Get(ctx, stored.Record))
-	assert.NotContains(t, stored.Data.Ext, coretypes.ExtID("askmic"), "nothing written")
+	assert.NotContains(t, stored.Data.Ext, coretypes.ExtID("amastage"), "nothing written")
 
 	require.NoError(t, recurring.SetExtensionData(ctx, rsSpace, created.HappeningID, "eventus", json.RawMessage(`{"v":1}`)),
 		"an unregistered extension's key behaves as today")
@@ -112,7 +112,7 @@ func TestCreateScheduledResponsibilityRefusesAManagedExtKey(t *testing.T) {
 		RequestID: "managed-key",
 		Spec:      responsibilitySpec(),
 		HappeningFields: &calendariusmodels.ResponsibilityHappeningFields{
-			Ext: map[string]json.RawMessage{"askmic": json.RawMessage(`{"kind":"show"}`)},
+			Ext: map[string]json.RawMessage{"amastage": json.RawMessage(`{"kind":"show"}`)},
 		},
 	}
 	_, err := f.CreateScheduledResponsibility(ctx, "alice", string(responsibilityTestSpace), request)

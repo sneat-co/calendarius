@@ -16,13 +16,13 @@ import (
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
-// The show entry port lets another extension (AskMic) keep a show's
+// The show entry port lets another extension (AMAStage) keep a show's
 // calendar entry, happenings/{showID}, in step with the show INSIDE its own
 // transaction: the caller does its reads, calls one operation (which reads,
 // then writes the entry), then does its own writes. One operation per
 // transaction: each reads the entry, so a second would read after a write.
 //
-// AskMic declares its own port interface; the host wiring adapts it to
+// AMAStage declares its own port interface; the host wiring adapts it to
 // ShowEntries, as for its other calendar ports, so no contracts change is
 // needed.
 
