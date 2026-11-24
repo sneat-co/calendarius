@@ -266,7 +266,7 @@ func TestHappeningSlotDateRequestRefusesUnknownRole(t *testing.T) {
 	}
 }
 
-// showRoles are the live-show roles (AMAStage) added after the original four.
+// showRoles are the live-show roles (QnAStage) added after the original four.
 var showRoles = []string{
 	dbo4calendarius.HappeningParticipantRoleHost,
 	dbo4calendarius.HappeningParticipantRoleModerator,

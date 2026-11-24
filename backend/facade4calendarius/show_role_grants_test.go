@@ -97,8 +97,8 @@ func byRuleOnNew(actor, role string) bool { return expectedMayChange(actor, role
 func adminsOnly(actor, _ string) bool     { return actor == actorOwner || actor == actorAdmin }
 
 // anyMember: a route show roles do not reach: cancelling, revoking,
-// rescheduling or adjusting a show is main's behaviour (AMAStage shows are
-// protected by the "managed in AMAStage" guard, separate PR).
+// rescheduling or adjusting a show is main's behaviour (QnAStage shows are
+// protected by the "managed in QnAStage" guard, separate PR).
 func anyMember(actor, _ string) bool { return actor != actorOutsider }
 func grantedRole(by string) *dbo4linkage.RelationshipRole {
 	return &dbo4linkage.RelationshipRole{CreatedField: with.CreatedField{Created: with.Created{By: by, At: "2020-01-01T00:00:00Z"}}}

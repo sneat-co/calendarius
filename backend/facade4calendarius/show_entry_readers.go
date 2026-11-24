@@ -16,9 +16,9 @@ import (
 )
 
 // The show entry readers answer the two read questions a managing extension
-// (AMAStage) asks about a show's entry, happenings/{showID}: which show roles
+// (QnAStage) asks about a show's entry, happenings/{showID}: which show roles
 // a user holds on it, and its brief. They write nothing. getter is any read
-// session: the database itself (AMAStage reads outside its transactions) or
+// session: the database itself (QnAStage reads outside its transactions) or
 // a transaction.
 //
 // Only a single event that carries this extension's show marker counts. A
