@@ -11,7 +11,7 @@ import (
 const managedEntryCode = "managed_entry"
 
 // managedEntryMessage returns the refusal's own message ("This show is
-// managed in AMAStage") when err is a managed-entry refusal, else "".
+// managed in QnAStage") when err is a managed-entry refusal, else "".
 func managedEntryMessage(err error) string {
 	var managed *dal4calendarius.ManagedEntryError
 	if errors.As(err, &managed) {

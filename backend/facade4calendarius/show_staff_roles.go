@@ -18,7 +18,7 @@ import (
 	core "github.com/sneat-co/sneat-go-core"
 )
 
-// isStaffGrantRole: the roles AMAStage's staff grant port may grant.
+// isStaffGrantRole: the roles QnAStage's staff grant port may grant.
 func isStaffGrantRole(role string) bool {
 	switch role {
 	case dbo4calendarius.HappeningParticipantRoleHost, dbo4calendarius.HappeningParticipantRoleModerator,

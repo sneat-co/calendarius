@@ -64,8 +64,8 @@ import (
 // Deleting the entry, or its last slot (which marks the entry deleted),
 // removes every role on it, so it needs the right to remove each show role
 // on it. Ending, restarting or moving a show is not a role change and is not
-// guarded here: an AMAStage show's schedule and existence are protected by
-// the "managed in AMAStage" guard (owner decision 2026-11-15, separate PR).
+// guarded here: an QnAStage show's schedule and existence are protected by
+// the "managed in QnAStage" guard (owner decision 2026-11-15, separate PR).
 //
 // Host, moderator and follow-upper must be held by a member of the Space; caller,
 // speaker, viewer and guest may be held by a contact who is not a member (owner,
@@ -409,7 +409,7 @@ func refuseShowRoleRefs(refs []calendariusmodels.SourceLinkedDateTaskRelatedRef)
 }
 
 // refuseDirectViewerChange: on a show entry managed by a registered extension
-// (AMAStage), the calendar's own add_participants and remove_participants may
+// (QnAStage), the calendar's own add_participants and remove_participants may
 // not add or remove the viewer or guest role: viewer changes only through the
 // extension's staff-grant port, which enforces the viewer caps and the
 // text-show refusal, and guest only through its invitation flow
