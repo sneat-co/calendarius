@@ -84,6 +84,28 @@ func RunHappeningSpaceWorkerTx(
 		new(dbo4calendarius.CalendariusSpaceDbo), happeningSpaceWorker(request, happeningWorker, nil, options))
 }
 
+// RunHappeningSpaceWorkerTxWithWriteAuthorization is RunHappeningSpaceWorkerTx
+// for an explicitly authorized owning service: authorize runs in the caller's
+// transaction, before the entry is read, on every attempt, in place of the
+// ordinary gated-home refusal. A nil authorize is refused.
+func RunHappeningSpaceWorkerTxWithWriteAuthorization(
+	ctx facade.ContextWithUser,
+	tx dal.ReadwriteTransaction,
+	request dto4calendarius.HappeningRequest,
+	authorize func(context.Context, dal.ReadwriteTransaction) error,
+	happeningWorker HappeningWorker,
+	options ...HappeningWorkerOption,
+) (err error) {
+	if authorize == nil {
+		return facade.ErrUnauthorized
+	}
+	if err = request.Validate(); err != nil {
+		return validation.NewBadRequestError(err)
+	}
+	return dal4spaceus.RunModuleSpaceWorkerTx(ctx, tx, request.SpaceID, const4calendarius.ExtensionID,
+		new(dbo4calendarius.CalendariusSpaceDbo), happeningSpaceWorker(request, happeningWorker, authorize, options))
+}
+
 func happeningSpaceWorker(
 	request dto4calendarius.HappeningRequest,
 	happeningWorker HappeningWorker,

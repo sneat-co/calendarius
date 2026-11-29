@@ -179,15 +179,21 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 		if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
 			return err
 		}
-		if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(txCtx, tx, coretypes.SpaceID(request.OwnerSpaceID)); err != nil {
-			return err
-		}
 		agreement := new(dbo4calendarius.FinancialAgreementDbo)
 		agreementRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(coretypes.SpaceID(request.OwnerSpaceID), request.AgreementID), agreement)
 		operation := new(dbo4calendarius.FinancialAgreementOperationDbo)
 		operationRecord := dbo4calendarius.NewFinancialAgreementOperationRecord(coretypes.SpaceID(request.OwnerSpaceID), request.AgreementID, request.OperationID, operation)
 		if err := tx.GetMulti(txCtx, []dalrecord.Record{agreementRecord, operationRecord}); err != nil {
 			return err
+		}
+		// The owner Space's gate is revealed only to a caller who is already a
+		// named party of an existing agreement; anyone else gets the ordinary
+		// not-found / party-conflict answers whatever the owner Space is. The
+		// gate still precedes replay and every effect.
+		if agreementRecord.Exists() && agreement.OwnerSpaceID == request.OwnerSpaceID && request.Party.SpaceID != "" && financialAgreementHasExactParty(*agreement, request.Party) {
+			if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(txCtx, tx, coretypes.SpaceID(request.OwnerSpaceID)); err != nil {
+				return err
+			}
 		}
 		fingerprint := confirmationFingerprint(request, revoke)
 		if operationRecord.Exists() {

@@ -72,7 +72,24 @@ var _ ShowEntryPort = (*ShowEntries)(nil)
 
 // ShowEntries implements ShowEntryPort for one managing extension.
 type ShowEntries struct {
-	ext dal4calendarius.ManagingExtension
+	ext       dal4calendarius.ManagingExtension
+	authorize ShowWriteAuthorizer
+}
+
+// ShowWriteAuthorizer is a trusted composition port supplied by whoever
+// constructs ShowEntries (the product adapter). It runs in the caller's exact
+// transaction, before replay or effects on every attempt, and only when the
+// show's home is product-gated; it may read the product's current authority
+// but must not write. Returning nil allows the write. Calendarius holds no
+// product knowledge: without a callback, show writes in gated homes are refused.
+type ShowWriteAuthorizer func(ctx context.Context, tx dal.ReadwriteTransaction, actorUserID string, ref ShowEntryRef) error
+
+// WithWriteAuthorization returns the port with the explicit gated-home write
+// authority installed. A nil callback leaves gated homes refused.
+func (v *ShowEntries) WithWriteAuthorization(authorize ShowWriteAuthorizer) *ShowEntries {
+	copied := *v
+	copied.authorize = authorize
+	return &copied
 }
 
 // NewShowEntries returns the port for ext. The host also registers ext with
@@ -180,7 +197,18 @@ func (v *ShowEntries) run(ctx context.Context, tx dal.ReadwriteTransaction, acto
 		return errors.New("transaction and actorUserID are required")
 	}
 	userCtx := facade.NewContextWithUser(ctx, facade.NewUserContext(actorUserID))
-	return dal4calendarius.RunHappeningSpaceWorkerTx(userCtx, tx, showEntryRequest(ref), worker, dal4calendarius.AllowManagedEntry)
+	if v.authorize == nil {
+		return dal4calendarius.RunHappeningSpaceWorkerTx(userCtx, tx, showEntryRequest(ref), worker, dal4calendarius.AllowManagedEntry)
+	}
+	authorize := func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		// Ungated homes behave as before; only a gated home asks the product.
+		err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(ctx, tx, ref.SpaceID)
+		if !errors.Is(err, facade.ErrUnauthorized) {
+			return err
+		}
+		return v.authorize(ctx, tx, actorUserID, ref)
+	}
+	return dal4calendarius.RunHappeningSpaceWorkerTxWithWriteAuthorization(userCtx, tx, showEntryRequest(ref), authorize, worker, dal4calendarius.AllowManagedEntry)
 }
 
 // onShowEntry runs worker only on an existing entry that carries this

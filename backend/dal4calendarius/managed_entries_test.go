@@ -9,6 +9,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -155,6 +156,45 @@ func TestRunHappeningSpaceWorkerTx(t *testing.T) {
 	require.NoError(t, db.Get(context.Background(), entry.Record))
 	assert.Equal(t, "Renamed", entry.Data.Title)
 	assert.Equal(t, int64(2), entry.Data.Version)
+}
+
+func TestRunHappeningSpaceWorkerTxWithWriteAuthorization(t *testing.T) {
+	const (
+		spaceID     = coretypes.SpaceID("space_auth_tx")
+		userID      = "user_auth_tx"
+		happeningID = "show1"
+	)
+	db := sneatcoretesting.NewMemoryDB()
+	seedMarkedEvent(t, db, spaceID, userID, happeningID)
+	registerManagingExtensionForTest(t, testManagingExt)
+	ctx := facade.NewContextWithUserID(context.Background(), userID)
+	req := dto4calendarius.HappeningRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: spaceID}, HappeningID: happeningID}
+	gate := func(value string) {
+		space := dbo4spaceus.NewSpaceEntry(spaceID)
+		require.NoError(t, db.Get(ctx, space.Record))
+		space.Data.InviteGate = value
+		require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Set(ctx, space.Record) }))
+	}
+	run := func(req dto4calendarius.HappeningRequest, authorize func(context.Context, dal.ReadwriteTransaction) error) error {
+		return db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			return RunHappeningSpaceWorkerTxWithWriteAuthorization(facade.NewContextWithUserID(txCtx, userID), tx, req, authorize, renameWorker, AllowManagedEntry)
+		})
+	}
+	allow := func(context.Context, dal.ReadwriteTransaction) error { return nil }
+	assert.ErrorIs(t, run(req, nil), facade.ErrUnauthorized)
+	assert.True(t, validation.IsBadRequestError(run(dto4calendarius.HappeningRequest{}, allow)))
+	gate("example.product")
+	// The ordinary Tx variant refuses the gated home; the authorized one runs.
+	err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		return RunHappeningSpaceWorkerTx(facade.NewContextWithUserID(txCtx, userID), tx, req, renameWorker, AllowManagedEntry)
+	})
+	assert.ErrorIs(t, err, facade.ErrUnauthorized)
+	deny := errors.New("denied")
+	assert.ErrorIs(t, run(req, func(context.Context, dal.ReadwriteTransaction) error { return deny }), deny)
+	require.NoError(t, run(req, allow))
+	entry := dbo4calendarius.NewHappeningEntry(spaceID, happeningID)
+	require.NoError(t, db.Get(context.Background(), entry.Record))
+	assert.Equal(t, "Renamed", entry.Data.Title)
 }
 
 func TestRefuseManagedExtKeys(t *testing.T) {
