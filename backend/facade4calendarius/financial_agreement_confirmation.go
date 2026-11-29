@@ -167,6 +167,28 @@ func (s *FinancialAgreementService) Revoke(ctx context.Context, userID string, r
 	return s.mutateConfirmation(ctx, userID, calendariusmodels.ConfirmFinancialAgreementRequest{ReportingSpaceID: request.ReportingSpaceID, OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID, ExpectedRevision: request.ExpectedRevision, TermsRevision: request.TermsRevision, OperationID: request.OperationID, Party: request.Party}, true)
 }
 
+// callerHoldsParty reports whether userID holds request.Party on agreement by
+// the same rules the confirmation applies below. Any failure to establish it
+// (including a resolver error) is "no": the caller then gets the ordinary
+// answer from the checks below, never a gate answer.
+func (s *FinancialAgreementService) callerHoldsParty(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, userID string, request calendariusmodels.ConfirmFinancialAgreementRequest, agreement *dbo4calendarius.FinancialAgreementDbo) bool {
+	if request.Party.SpaceID == "" || !financialAgreementHasExactParty(*agreement, request.Party) {
+		return false
+	}
+	switch request.Party.Kind {
+	case calendariusmodels.FinancialPartyKindSpace:
+		return request.Party.SpaceID == request.ReportingSpaceID &&
+			(request.OwnerSpaceID == request.ReportingSpaceID || agreement.ReportingSpaceID == request.ReportingSpaceID)
+	case calendariusmodels.FinancialPartyKindContact:
+		if s.ContactUserResolver == nil {
+			return false
+		}
+		linkedUserID, err := s.ContactUserResolver.ResolveContactUserID(ctx, tx, coretypes.SpaceID(request.Party.SpaceID), request.Party.ContactID)
+		return err == nil && linkedUserID != "" && linkedUserID == userID
+	}
+	return false
+}
+
 func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, userID string, request calendariusmodels.ConfirmFinancialAgreementRequest, revoke bool) (result FinancialAgreementConfirmationResponse, err error) {
 	// The confirming Space is always ReportingSpaceID -- for a Space-kind
 	// party that equals Party.SpaceID by construction (checked below); for a
@@ -186,11 +208,12 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 		if err := tx.GetMulti(txCtx, []dalrecord.Record{agreementRecord, operationRecord}); err != nil {
 			return err
 		}
-		// The owner Space's gate is revealed only to a caller who is already a
-		// named party of an existing agreement; anyone else gets the ordinary
-		// not-found / party-conflict answers whatever the owner Space is. The
-		// gate still precedes replay and every effect.
-		if agreementRecord.Exists() && agreement.OwnerSpaceID == request.OwnerSpaceID && request.Party.SpaceID != "" && financialAgreementHasExactParty(*agreement, request.Party) {
+		// The owner Space's gate is revealed only to a caller who actually holds
+		// a named party of an existing agreement (the reporting-Space match for
+		// a Space party, the linked-user check for a Contact party); anyone
+		// else gets the ordinary not-found / party-conflict answers whatever
+		// the owner Space is. The gate still precedes replay and every effect.
+		if agreementRecord.Exists() && agreement.OwnerSpaceID == request.OwnerSpaceID && s.callerHoldsParty(txCtx, tx, userID, request, agreement) {
 			if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(txCtx, tx, coretypes.SpaceID(request.OwnerSpaceID)); err != nil {
 				return err
 			}

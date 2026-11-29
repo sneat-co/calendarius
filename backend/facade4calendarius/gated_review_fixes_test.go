@@ -364,3 +364,69 @@ func TestListFinancialOccurrencesReportsHappeningReadErrors(t *testing.T) {
 	_, err := NewFinancialOccurrenceProvider(wrapped).ListFinancialOccurrences(ctx, pricesTestUserID, calendariusmodels.FinancialOccurrenceQuery{SpaceID: string(pricesTestSpaceID), HappeningID: pricesTestHappeningID, FromDate: "2026-09-01", ToDate: "2026-09-30"})
 	require.ErrorContains(t, err, "happening outage")
 }
+
+// Round 2: the owner gate is revealed only to a caller who HOLDS a real party,
+// not to anyone who merely names one.
+func TestConfirmationGateIsNotAnOracleForUnrelatedCallerNamingARealParty(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	input := seedBilateralOffer(t, ctx, db)
+	thirdSpace, thirdUser := coretypes.SpaceID("space3"), "user3"
+	seedNamedSpace(t, ctx, db, thirdSpace, thirdUser)
+	contactAgreement := newFinancialAgreementRecord(coretypes.SpaceID(input.OwnerSpaceID), "agreement-oracle-contact", &dbo4calendarius.FinancialAgreementDbo{
+		Revision: 1,
+		FinancialAgreementSnapshotDbo: dbo4calendarius.FinancialAgreementSnapshotDbo{
+			OwnerSpaceID: input.OwnerSpaceID, ReportingSpaceID: string(bilateralPartySpaceID),
+			State: calendariusmodels.FinancialAgreementStateOffered, HappeningID: pricesTestHappeningID, TermsRevision: 1,
+			Payers:    []dbo4calendarius.FinancialPartyShareDbo{{Party: dbo4calendarius.FinancialPartyRefDbo{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(bilateralOwnerSpaceID)}, AmountMinor: 1}},
+			Receivers: []dbo4calendarius.FinancialPartyShareDbo{{Party: dbo4calendarius.FinancialPartyRefDbo{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: string(bilateralPartySpaceID), ContactID: "contact-1"}, AmountMinor: 1}},
+		},
+	})
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Set(ctx, contactAgreement) }))
+	linked := "someone-else"
+	service := &FinancialAgreementService{db: db, ContactUserResolver: mockContactUserResolver{
+		resolveFunc: func(context.Context, dal.ReadSession, coretypes.SpaceID, string) (string, error) { return linked, nil },
+	}}
+	spaceParty := calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(bilateralOwnerSpaceID)}
+	contactParty := calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: string(bilateralPartySpaceID), ContactID: "contact-1"}
+	cases := []struct {
+		name        string
+		agreementID string
+		party       calendariusmodels.FinancialPartyRef
+	}{
+		{"real Space party, unrelated reporting Space", input.AgreementID, spaceParty},
+		{"real Contact party, not the linked user", "agreement-oracle-contact", contactParty},
+	}
+	for _, revoke := range []bool{false, true} {
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				call := func() error {
+					request := confirmRequest(input, thirdSpace, "oracle-op", 1)
+					request.AgreementID, request.Party = c.agreementID, c.party
+					var err error
+					if revoke {
+						_, err = service.Revoke(ctx, thirdUser, calendariusmodels.RevokeFinancialAgreementGrantRequest{ReportingSpaceID: request.ReportingSpaceID, OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID, ExpectedRevision: request.ExpectedRevision, TermsRevision: request.TermsRevision, OperationID: request.OperationID, Party: request.Party})
+					} else {
+						_, err = service.Confirm(ctx, thirdUser, request)
+					}
+					return err
+				}
+				setCalendarNamedTestGate(t, db, bilateralOwnerSpaceID, "")
+				ungated := call()
+				setCalendarNamedTestGate(t, db, bilateralOwnerSpaceID, reviewGate)
+				gated := call()
+				setCalendarNamedTestGate(t, db, bilateralOwnerSpaceID, "")
+				require.ErrorIs(t, ungated, ErrFinancialAgreementPartyConflict)
+				require.Error(t, gated)
+				assert.Equal(t, ungated.Error(), gated.Error())
+			})
+		}
+	}
+
+	// The real holder of the Contact party does reach the gate.
+	linked = thirdUser
+	setCalendarNamedTestGate(t, db, bilateralOwnerSpaceID, reviewGate)
+	request := confirmRequest(input, thirdSpace, "holder-op", 1)
+	request.AgreementID, request.Party = "agreement-oracle-contact", contactParty
+	_, err := service.Confirm(ctx, thirdUser, request)
+	require.ErrorIs(t, err, facade.ErrUnauthorized)
+}
