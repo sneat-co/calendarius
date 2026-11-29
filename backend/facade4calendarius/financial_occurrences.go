@@ -22,6 +22,7 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/strongo/validation"
 )
 
 type FinancialOccurrenceProvider struct{ db dal.DB }
@@ -93,7 +94,20 @@ func (p *FinancialOccurrenceProvider) ListFinancialOccurrences(ctx context.Conte
 		HappeningType: dbo4calendarius.HappeningTypeRecurring,
 	}
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, p.db), actorUserID)
-	err = dal4calendarius.RunHappeningSpaceWorker(userCtx, request, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
+	// A read: membership-checked but not write-fenced, so a member of a
+	// product-gated home can still list. The entry guards that apply to the
+	// ordinary happening worker are kept.
+	err = dal4calendarius.RunCalendariusSpaceWorker(userCtx, request.SpaceRequest, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, moduleParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		params := &dal4calendarius.HappeningWorkerParams{CalendariusSpaceWorkerParams: moduleParams, Happening: dbo4calendarius.NewHappeningEntry(request.SpaceID, request.HappeningID)}
+		if getErr := tx.Get(ctx, params.Happening.Record); getErr != nil && !record.IsNotFound(getErr) {
+			return fmt.Errorf("failed to get happening: %w", getErr)
+		}
+		if params.Happening.Data.SourceLinkedDateTask != nil {
+			return validation.NewBadRequestError(errors.New("source-linked date task must be changed through its source owner"))
+		}
+		if err := dal4calendarius.GuardManagedEntry(params.Happening.Data); err != nil {
+			return err
+		}
 		if !params.Happening.Record.Exists() || params.Happening.Data.Type != dbo4calendarius.HappeningTypeRecurring || params.Happening.Data.Status != dbo4calendarius.HappeningStatusActive {
 			return calendariusmodels.ErrFinancialOccurrenceNotFound
 		}

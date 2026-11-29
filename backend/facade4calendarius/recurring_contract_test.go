@@ -41,6 +41,7 @@ func (f failingGetDB) Get(ctx context.Context, record dalrecord.Record) error {
 func TestRecurringFacadeProjectsUpdatesAndExpands(t *testing.T) {
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
+	seedNamedSpace(t, ctx, db, "spot~one", "user1")
 	facade := NewRecurringFacade(db)
 	dbo := &dbo4calendarius.HappeningDbo{}
 	dbo.Type = dbo4calendarius.HappeningTypeRecurring
@@ -219,6 +220,7 @@ func TestRecurringFacade_GetRecurring_Errors(t *testing.T) {
 func TestRecurringFacade_SetExtensionData_ErrorsAndNilExt(t *testing.T) {
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
+	seedNamedSpace(t, ctx, db, "space1", "user1")
 	facade := NewRecurringFacade(db)
 
 	// 1. Invalid JSON

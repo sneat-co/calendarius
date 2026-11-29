@@ -12,6 +12,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -166,6 +167,34 @@ func (s *FinancialAgreementService) Revoke(ctx context.Context, userID string, r
 	return s.mutateConfirmation(ctx, userID, calendariusmodels.ConfirmFinancialAgreementRequest{ReportingSpaceID: request.ReportingSpaceID, OwnerSpaceID: request.OwnerSpaceID, AgreementID: request.AgreementID, ExpectedRevision: request.ExpectedRevision, TermsRevision: request.TermsRevision, OperationID: request.OperationID, Party: request.Party}, true)
 }
 
+// callerHoldsParty reports whether userID holds request.Party on agreement by
+// the same rules the confirmation applies below. "Not held" (including a
+// resolved but different linked user) is false with no error, and the caller
+// then gets the ordinary answer from the checks below, never a gate answer. A
+// Contact resolver ERROR is returned and aborts the operation: it is never
+// treated as "not held". resolveContact is the attempt's single memoized
+// resolution, shared with the later linked-user verification.
+func (s *FinancialAgreementService) callerHoldsParty(userID string, request calendariusmodels.ConfirmFinancialAgreementRequest, agreement *dbo4calendarius.FinancialAgreementDbo, resolveContact func() (string, error)) (bool, error) {
+	if request.Party.SpaceID == "" || !financialAgreementHasExactParty(*agreement, request.Party) {
+		return false, nil
+	}
+	switch request.Party.Kind {
+	case calendariusmodels.FinancialPartyKindSpace:
+		return request.Party.SpaceID == request.ReportingSpaceID &&
+			(request.OwnerSpaceID == request.ReportingSpaceID || agreement.ReportingSpaceID == request.ReportingSpaceID), nil
+	case calendariusmodels.FinancialPartyKindContact:
+		if s.ContactUserResolver == nil {
+			return false, nil
+		}
+		linkedUserID, err := resolveContact()
+		if err != nil {
+			return false, err
+		}
+		return linkedUserID != "" && linkedUserID == userID, nil
+	}
+	return false, nil
+}
+
 func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, userID string, request calendariusmodels.ConfirmFinancialAgreementRequest, revoke bool) (result FinancialAgreementConfirmationResponse, err error) {
 	// The confirming Space is always ReportingSpaceID -- for a Space-kind
 	// party that equals Party.SpaceID by construction (checked below); for a
@@ -174,13 +203,44 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 	// confirming user's own Space, chosen at confirm time.
 	partySpace := coretypes.SpaceID(request.ReportingSpaceID)
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, s.db), userID)
-	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(userCtx, partySpace, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, _ *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(userCtx, partySpace, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+		if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
+			return err
+		}
 		agreement := new(dbo4calendarius.FinancialAgreementDbo)
 		agreementRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(coretypes.SpaceID(request.OwnerSpaceID), request.AgreementID), agreement)
 		operation := new(dbo4calendarius.FinancialAgreementOperationDbo)
 		operationRecord := dbo4calendarius.NewFinancialAgreementOperationRecord(coretypes.SpaceID(request.OwnerSpaceID), request.AgreementID, request.OperationID, operation)
 		if err := tx.GetMulti(txCtx, []dalrecord.Record{agreementRecord, operationRecord}); err != nil {
 			return err
+		}
+		// One Contact resolution per attempt, result and error kept: the holder
+		// check and the later linked-user verification must see the same answer.
+		var contactResolved bool
+		var contactUserID string
+		var contactErr error
+		resolveContact := func() (string, error) {
+			if !contactResolved {
+				contactResolved = true
+				contactUserID, contactErr = s.ContactUserResolver.ResolveContactUserID(txCtx, tx, coretypes.SpaceID(request.Party.SpaceID), request.Party.ContactID)
+			}
+			return contactUserID, contactErr
+		}
+		// The owner Space's gate is revealed only to a caller who actually holds
+		// a named party of an existing agreement (the reporting-Space match for
+		// a Space party, the linked-user check for a Contact party); anyone
+		// else gets the ordinary not-found / party-conflict answers whatever
+		// the owner Space is. The gate still precedes replay and every effect.
+		if agreementRecord.Exists() && agreement.OwnerSpaceID == request.OwnerSpaceID {
+			holds, holdErr := s.callerHoldsParty(userID, request, agreement, resolveContact)
+			if holdErr != nil {
+				return holdErr
+			}
+			if holds {
+				if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(txCtx, tx, coretypes.SpaceID(request.OwnerSpaceID)); err != nil {
+					return err
+				}
+			}
 		}
 		fingerprint := confirmationFingerprint(request, revoke)
 		if operationRecord.Exists() {
@@ -220,11 +280,10 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 			if s.ContactUserResolver == nil {
 				return errFinancialAgreementContactResolverUnavailable
 			}
-			linkedUserID, resolveErr := s.ContactUserResolver.ResolveContactUserID(txCtx, tx, coretypes.SpaceID(request.Party.SpaceID), request.Party.ContactID)
-			if resolveErr != nil {
-				return resolveErr
-			}
-			if linkedUserID == "" || linkedUserID != userID {
+			// The same single resolution as the holder check above, whose error
+			// already aborted the operation; failing closed here is defensive.
+			linkedUserID, resolveErr := resolveContact()
+			if resolveErr != nil || linkedUserID == "" || linkedUserID != userID {
 				return ErrFinancialAgreementPartyConflict
 			}
 		default:
@@ -474,6 +533,19 @@ func financialAgreementGrantTargets(value dbo4calendarius.FinancialAgreementSnap
 
 func loadFinancialAgreementGrantRecords(ctx context.Context, tx dal.ReadwriteTransaction, ownerSpaceID, agreementID string, value dbo4calendarius.FinancialAgreementSnapshotDbo) (financialAgreementGrantRecords, error) {
 	targets := financialAgreementGrantTargets(value)
+	if len(targets) == 0 {
+		return financialAgreementGrantRecords{ownerSpaceID: ownerSpaceID, agreementID: agreementID, records: map[string]dalrecord.Record{}}, nil
+	}
+	// Load every target's owning policy before any grant or agreement write.
+	// This also covers ordinary cross-space confirmation/revocation projections.
+	if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(ctx, tx, coretypes.SpaceID(ownerSpaceID)); err != nil {
+		return financialAgreementGrantRecords{}, err
+	}
+	for _, target := range targets {
+		if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(ctx, tx, coretypes.SpaceID(target.spaceID)); err != nil {
+			return financialAgreementGrantRecords{}, err
+		}
+	}
 	result := financialAgreementGrantRecords{ownerSpaceID: ownerSpaceID, agreementID: agreementID, targets: targets, records: make(map[string]dalrecord.Record, len(targets))}
 	multiGet := make([]dalrecord.Record, len(targets))
 	for i, target := range targets {
@@ -481,9 +553,6 @@ func loadFinancialAgreementGrantRecords(ctx context.Context, tx dal.ReadwriteTra
 		record := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementGrantKey(coretypes.SpaceID(target.spaceID), ownerSpaceID, agreementID), grant)
 		multiGet[i] = record
 		result.records[target.spaceID] = record
-	}
-	if len(multiGet) == 0 {
-		return result, nil
 	}
 	if err := tx.GetMulti(ctx, multiGet); err != nil && !dalrecord.IsNotFound(err) {
 		return result, err

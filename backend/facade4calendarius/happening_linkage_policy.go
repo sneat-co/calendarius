@@ -39,6 +39,8 @@ import (
 //
 //   - the acting user must be a member of the entry's Space. Otherwise the
 //     refusal is the same whatever the entry is (403, errEntryUnavailable);
+//   - a product-gated home (Space InviteGate set) refuses every change, read in
+//     the same transaction (403), exactly as the calendar's ordinary writes do;
 //   - an entry managed by a registered extension (its show marker) takes no
 //     change here (the calendar's ManagedEntryError, 400). Nor does a
 //     source-linked date task (400, as the calendar's own worker refuses it).
@@ -126,6 +128,12 @@ func authorizeHappeningRelationshipMutation(
 	space := dbo4spaceus.NewSpaceEntry(entity.Ref.SpaceID)
 	if err := tx.Get(ctx, space.Record); err != nil || !slices.Contains(space.Data.UserIDs, actorUserID) {
 		return errEntryUnavailable
+	}
+	// A generic relationship change is an ordinary Calendar write: a product-
+	// gated home refuses it on the Space loaded in this very transaction (so a
+	// retry sees the current gate), after membership so non-members learn nothing.
+	if err := dal4calendarius.CheckUngatedSpaceWrite(space.Data); err != nil {
+		return err
 	}
 	happening := dbo4calendarius.NewHappeningEntry(entity.Ref.SpaceID, entity.Ref.ItemRef.ItemID)
 	if err := tx.Get(ctx, happening.Record); err != nil {

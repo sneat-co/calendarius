@@ -84,6 +84,9 @@ func CreateHappening(
 		const4calendarius.ExtensionID,
 		new(dbo4calendarius.CalendariusSpaceDbo),
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus2.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) (err error) {
+			if err = dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
+				return err
+			}
 			// A new entry has no host or moderator yet, so a show role in the
 			// request needs the Space's owner or admins (show_role_grants.go).
 			for slotID, slot := range happeningDto.Slots {
