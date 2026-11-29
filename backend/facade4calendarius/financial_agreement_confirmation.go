@@ -168,25 +168,31 @@ func (s *FinancialAgreementService) Revoke(ctx context.Context, userID string, r
 }
 
 // callerHoldsParty reports whether userID holds request.Party on agreement by
-// the same rules the confirmation applies below. Any failure to establish it
-// (including a resolver error) is "no": the caller then gets the ordinary
-// answer from the checks below, never a gate answer.
-func (s *FinancialAgreementService) callerHoldsParty(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, userID string, request calendariusmodels.ConfirmFinancialAgreementRequest, agreement *dbo4calendarius.FinancialAgreementDbo) bool {
+// the same rules the confirmation applies below. "Not held" (including a
+// resolved but different linked user) is false with no error, and the caller
+// then gets the ordinary answer from the checks below, never a gate answer. A
+// Contact resolver ERROR is returned and aborts the operation: it is never
+// treated as "not held". resolveContact is the attempt's single memoized
+// resolution, shared with the later linked-user verification.
+func (s *FinancialAgreementService) callerHoldsParty(userID string, request calendariusmodels.ConfirmFinancialAgreementRequest, agreement *dbo4calendarius.FinancialAgreementDbo, resolveContact func() (string, error)) (bool, error) {
 	if request.Party.SpaceID == "" || !financialAgreementHasExactParty(*agreement, request.Party) {
-		return false
+		return false, nil
 	}
 	switch request.Party.Kind {
 	case calendariusmodels.FinancialPartyKindSpace:
 		return request.Party.SpaceID == request.ReportingSpaceID &&
-			(request.OwnerSpaceID == request.ReportingSpaceID || agreement.ReportingSpaceID == request.ReportingSpaceID)
+			(request.OwnerSpaceID == request.ReportingSpaceID || agreement.ReportingSpaceID == request.ReportingSpaceID), nil
 	case calendariusmodels.FinancialPartyKindContact:
 		if s.ContactUserResolver == nil {
-			return false
+			return false, nil
 		}
-		linkedUserID, err := s.ContactUserResolver.ResolveContactUserID(ctx, tx, coretypes.SpaceID(request.Party.SpaceID), request.Party.ContactID)
-		return err == nil && linkedUserID != "" && linkedUserID == userID
+		linkedUserID, err := resolveContact()
+		if err != nil {
+			return false, err
+		}
+		return linkedUserID != "" && linkedUserID == userID, nil
 	}
-	return false
+	return false, nil
 }
 
 func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, userID string, request calendariusmodels.ConfirmFinancialAgreementRequest, revoke bool) (result FinancialAgreementConfirmationResponse, err error) {
@@ -208,14 +214,32 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 		if err := tx.GetMulti(txCtx, []dalrecord.Record{agreementRecord, operationRecord}); err != nil {
 			return err
 		}
+		// One Contact resolution per attempt, result and error kept: the holder
+		// check and the later linked-user verification must see the same answer.
+		var contactResolved bool
+		var contactUserID string
+		var contactErr error
+		resolveContact := func() (string, error) {
+			if !contactResolved {
+				contactResolved = true
+				contactUserID, contactErr = s.ContactUserResolver.ResolveContactUserID(txCtx, tx, coretypes.SpaceID(request.Party.SpaceID), request.Party.ContactID)
+			}
+			return contactUserID, contactErr
+		}
 		// The owner Space's gate is revealed only to a caller who actually holds
 		// a named party of an existing agreement (the reporting-Space match for
 		// a Space party, the linked-user check for a Contact party); anyone
 		// else gets the ordinary not-found / party-conflict answers whatever
 		// the owner Space is. The gate still precedes replay and every effect.
-		if agreementRecord.Exists() && agreement.OwnerSpaceID == request.OwnerSpaceID && s.callerHoldsParty(txCtx, tx, userID, request, agreement) {
-			if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(txCtx, tx, coretypes.SpaceID(request.OwnerSpaceID)); err != nil {
-				return err
+		if agreementRecord.Exists() && agreement.OwnerSpaceID == request.OwnerSpaceID {
+			holds, holdErr := s.callerHoldsParty(userID, request, agreement, resolveContact)
+			if holdErr != nil {
+				return holdErr
+			}
+			if holds {
+				if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(txCtx, tx, coretypes.SpaceID(request.OwnerSpaceID)); err != nil {
+					return err
+				}
 			}
 		}
 		fingerprint := confirmationFingerprint(request, revoke)
@@ -256,11 +280,10 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 			if s.ContactUserResolver == nil {
 				return errFinancialAgreementContactResolverUnavailable
 			}
-			linkedUserID, resolveErr := s.ContactUserResolver.ResolveContactUserID(txCtx, tx, coretypes.SpaceID(request.Party.SpaceID), request.Party.ContactID)
-			if resolveErr != nil {
-				return resolveErr
-			}
-			if linkedUserID == "" || linkedUserID != userID {
+			// The same single resolution as the holder check above, whose error
+			// already aborted the operation; failing closed here is defensive.
+			linkedUserID, resolveErr := resolveContact()
+			if resolveErr != nil || linkedUserID == "" || linkedUserID != userID {
 				return ErrFinancialAgreementPartyConflict
 			}
 		default:

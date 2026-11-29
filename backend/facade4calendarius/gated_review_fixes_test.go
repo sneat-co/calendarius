@@ -430,3 +430,56 @@ func TestConfirmationGateIsNotAnOracleForUnrelatedCallerNamingARealParty(t *test
 	_, err := service.Confirm(ctx, thirdUser, request)
 	require.ErrorIs(t, err, facade.ErrUnauthorized)
 }
+
+// Round 3: a Contact resolver error aborts; it is never "not held".
+func TestConfirmationContactResolverErrorAbortsAndResolvesOncePerAttempt(t *testing.T) {
+	ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+	input := seedBilateralOffer(t, ctx, db)
+	contactAgreement := newFinancialAgreementRecord(coretypes.SpaceID(input.OwnerSpaceID), "agreement-resolver-once", &dbo4calendarius.FinancialAgreementDbo{
+		Revision: 1,
+		FinancialAgreementSnapshotDbo: dbo4calendarius.FinancialAgreementSnapshotDbo{
+			OwnerSpaceID: input.OwnerSpaceID, ReportingSpaceID: string(bilateralPartySpaceID),
+			State: calendariusmodels.FinancialAgreementStateOffered, HappeningID: pricesTestHappeningID, TermsRevision: 1,
+			Payers:    []dbo4calendarius.FinancialPartyShareDbo{{Party: dbo4calendarius.FinancialPartyRefDbo{Kind: calendariusmodels.FinancialPartyKindSpace, SpaceID: string(bilateralOwnerSpaceID)}, AmountMinor: 1}},
+			Receivers: []dbo4calendarius.FinancialPartyShareDbo{{Party: dbo4calendarius.FinancialPartyRefDbo{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: string(bilateralPartySpaceID), ContactID: "contact-1"}, AmountMinor: 1}},
+		},
+	})
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Set(ctx, contactAgreement) }))
+	outage := errors.New("resolver outage")
+	calls := 0
+	failOnce := func() *FinancialAgreementService {
+		calls = 0
+		return &FinancialAgreementService{db: db, ContactUserResolver: mockContactUserResolver{
+			resolveFunc: func(context.Context, dal.ReadSession, coretypes.SpaceID, string) (string, error) {
+				calls++
+				if calls == 1 {
+					return "", outage
+				}
+				return bilateralPartyUserID, nil
+			},
+		}}
+	}
+	party := calendariusmodels.FinancialPartyRef{Kind: calendariusmodels.FinancialPartyKindContact, SpaceID: string(bilateralPartySpaceID), ContactID: "contact-1"}
+	snapshot := func() string {
+		agreement := getFinancialAgreement(t, ctx, db, bilateralOwnerSpaceID, "agreement-resolver-once")
+		op := dbo4calendarius.NewFinancialAgreementOperationRecord(bilateralOwnerSpaceID, "agreement-resolver-once", "resolver-op", new(dbo4calendarius.FinancialAgreementOperationDbo))
+		exists, err := db.Exists(ctx, op.Key())
+		require.NoError(t, err)
+		_, g1 := getFinancialAgreementGrant(ctx, db, bilateralOwnerSpaceID, string(bilateralOwnerSpaceID), "agreement-resolver-once")
+		_, g2 := getFinancialAgreementGrant(ctx, db, bilateralPartySpaceID, string(bilateralOwnerSpaceID), "agreement-resolver-once")
+		return string(mustJSON(t, []any{agreement, exists, g1, g2}))
+	}
+	var messages []string
+	for _, gate := range []string{"", reviewGate} {
+		setCalendarNamedTestGate(t, db, bilateralOwnerSpaceID, gate)
+		before := snapshot()
+		request := confirmRequest(input, bilateralPartySpaceID, "resolver-op", 1)
+		request.AgreementID, request.Party = "agreement-resolver-once", party
+		_, err := failOnce().Confirm(ctx, bilateralPartyUserID, request)
+		require.ErrorIs(t, err, outage, "a resolver error aborts; it is never 'not held'")
+		assert.Equal(t, 1, calls, "one resolution per attempt")
+		assert.Equal(t, before, snapshot(), "refusal writes no agreement, revision, receipt or grant")
+		messages = append(messages, err.Error())
+	}
+	assert.Equal(t, messages[0], messages[1], "gated and ungated owners abort identically")
+}
