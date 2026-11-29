@@ -41,10 +41,30 @@ func RunHappeningSpaceWorker(
 	happeningWorker HappeningWorker,
 	options ...HappeningWorkerOption,
 ) (err error) {
+	return runHappeningSpaceWorker(ctx, request, happeningWorker, nil, options)
+}
+
+// RunHappeningSpaceWorkerWithWriteAuthorization is the owning service path.
+// The callback executes in the actual transaction before replay or effects on
+// every attempt. Ordinary public callers use RunHappeningSpaceWorker instead.
+func RunHappeningSpaceWorkerWithWriteAuthorization(ctx facade.ContextWithUser, request dto4calendarius.HappeningRequest, authorize func(context.Context, dal.ReadwriteTransaction) error, worker HappeningWorker, options ...HappeningWorkerOption) error {
+	if authorize == nil {
+		return facade.ErrUnauthorized
+	}
+	return runHappeningSpaceWorker(ctx, request, worker, authorize, options)
+}
+
+func runHappeningSpaceWorker(
+	ctx facade.ContextWithUser,
+	request dto4calendarius.HappeningRequest,
+	happeningWorker HappeningWorker,
+	authorize func(context.Context, dal.ReadwriteTransaction) error,
+	options []HappeningWorkerOption,
+) (err error) {
 	if err = request.Validate(); err != nil {
 		return validation.NewBadRequestError(err)
 	}
-	return RunCalendariusSpaceWorker(ctx, request.SpaceRequest, happeningSpaceWorker(request, happeningWorker, options))
+	return RunCalendariusSpaceWorker(ctx, request.SpaceRequest, happeningSpaceWorker(request, happeningWorker, authorize, options))
 }
 
 // RunHappeningSpaceWorkerTx is RunHappeningSpaceWorker inside a transaction
@@ -61,12 +81,13 @@ func RunHappeningSpaceWorkerTx(
 		return validation.NewBadRequestError(err)
 	}
 	return dal4spaceus.RunModuleSpaceWorkerTx(ctx, tx, request.SpaceID, const4calendarius.ExtensionID,
-		new(dbo4calendarius.CalendariusSpaceDbo), happeningSpaceWorker(request, happeningWorker, options))
+		new(dbo4calendarius.CalendariusSpaceDbo), happeningSpaceWorker(request, happeningWorker, nil, options))
 }
 
 func happeningSpaceWorker(
 	request dto4calendarius.HappeningRequest,
 	happeningWorker HappeningWorker,
+	authorize func(context.Context, dal.ReadwriteTransaction) error,
 	options []HappeningWorkerOption,
 ) func(facade.ContextWithUser, dal.ReadwriteTransaction, *CalendariusSpaceWorkerParams) error {
 	return func(
@@ -74,6 +95,13 @@ func happeningSpaceWorker(
 		tx dal.ReadwriteTransaction,
 		moduleSpaceParams *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo],
 	) (err error) {
+		if authorize != nil {
+			if err = authorize(ctx, tx); err != nil {
+				return err
+			}
+		} else if err = CheckUngatedSpaceWrite(moduleSpaceParams.Space.Data); err != nil {
+			return err
+		}
 		params := &HappeningWorkerParams{
 			CalendariusSpaceWorkerParams: moduleSpaceParams,
 			Happening:                    dbo4calendarius.NewHappeningEntry(request.SpaceID, request.HappeningID),

@@ -55,6 +55,9 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 	fingerprint := responsibilityFingerprint("create", request)
 	space := coretypes.SpaceID(spaceID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(v.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+		if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
+			return err
+		}
 		_ = params.GetRecords(txCtx, tx)
 		receiptID := responsibilityReceiptID(userID, request.RequestID)
 		receipt := new(dbo4calendarius.ResponsibilityReceiptDbo)
@@ -183,6 +186,9 @@ func (v *ScheduledResponsibilitiesFacade) CompleteResponsibilityOccurrence(ctx c
 	fingerprint := responsibilityFingerprint("complete", request)
 	space := coretypes.SpaceID(spaceID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(v.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+		if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
+			return err
+		}
 		_ = params.GetRecords(txCtx, tx)
 		receiptID := responsibilityReceiptID(userID, request.RequestID)
 		receipt := new(dbo4calendarius.ResponsibilityReceiptDbo)

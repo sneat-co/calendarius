@@ -21,7 +21,8 @@ import (
 // RecurringFacade implements the public recurring-happenings contract over a
 // Calendarius database. Consumers receive projections, never Calendarius DBOs.
 type RecurringFacade struct {
-	db dal.DB
+	db             dal.DB
+	writeAuthorize RecurringWriteAuthorizer
 }
 
 // NewRecurringFacade constructs the recurring-happenings contract facade.
@@ -176,7 +177,11 @@ func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeni
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return fmt.Errorf("invalid extension JSON: %w", err)
 	}
+	actorUID := recurringContextActor(ctx)
 	return f.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		if err := f.authorizeRecurringWrite(ctx, tx, RecurringWriteRequest{SpaceID: spaceID, ActorUID: actorUID, HappeningID: happeningID, Action: RecurringWriteSetExtension}); err != nil {
+			return err
+		}
 		dbo := new(dbo4calendarius.HappeningDbo)
 		record := dalrecord.NewRecordWithData(recurringHappeningKey(spaceID, happeningID), dbo)
 		if err := tx.Get(ctx, record); err != nil {

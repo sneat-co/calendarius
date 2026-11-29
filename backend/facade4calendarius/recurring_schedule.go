@@ -120,6 +120,9 @@ func (f *RecurringScheduleFacade) CreateRecurringHappening(
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
 		f.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+			if err := f.authorizeRecurringWrite(txCtx, tx, RecurringWriteRequest{SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: request.RequestID, Action: RecurringWriteCreate}); err != nil {
+				return err
+			}
 			existing := dbo4calendarius.NewHappeningEntry(space, happeningID)
 			if getErr := tx.Get(txCtx, existing.Record); getErr == nil {
 				if existing.Data.CreateRequestFingerprint != request.Fingerprint() {
@@ -150,7 +153,7 @@ type happeningMutation = func(txCtx facade.ContextWithUser, tx dal.ReadwriteTran
 // is an active recurring happening, then runs mutate.
 func (f *RecurringScheduleFacade) recurringHappeningWorker(
 	ctx context.Context,
-	userID, spaceID, happeningID, requestID string,
+	userID, spaceID, happeningID, requestID, action string,
 	mutate happeningMutation,
 ) error {
 	if err := calendariusmodels.ValidateRecurringRequestID(requestID); err != nil {
@@ -160,7 +163,10 @@ func (f *RecurringScheduleFacade) recurringHappeningWorker(
 		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(spaceID)},
 		HappeningID:  happeningID,
 	}
-	err := dal4calendarius.RunHappeningSpaceWorker(f.userContext(ctx, userID), request,
+	err := dal4calendarius.RunHappeningSpaceWorkerWithWriteAuthorization(f.userContext(ctx, userID), request,
+		func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			return f.authorizeRecurringWrite(txCtx, tx, RecurringWriteRequest{SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: requestID, Action: action})
+		},
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 			happening := params.Happening.Data
 			if !params.Happening.Record.Exists() || happening.Type != dbo4calendarius.HappeningTypeRecurring {
@@ -180,7 +186,7 @@ func (f *RecurringScheduleFacade) recurringHappeningWorker(
 // record is saved with requestID recorded.
 func (f *RecurringScheduleFacade) mutateOccurrence(
 	ctx context.Context,
-	userID, spaceID, happeningID, slotID, localDate, requestID string,
+	userID, spaceID, happeningID, slotID, localDate, requestID, action string,
 	change func(slot *dbo4calendarius.HappeningSlot, loc *time.Location, original time.Time, adjustment *dbo4calendarius.SlotAdjustment, by string) error,
 ) error {
 	if slotID == "" {
@@ -189,7 +195,7 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 	if _, err := time.Parse(time.DateOnly, localDate); err != nil {
 		return fmt.Errorf("%w: localDate must be YYYY-MM-DD", calendariusmodels.ErrInvalidRecurringRequest)
 	}
-	return f.recurringHappeningWorker(ctx, userID, spaceID, happeningID, requestID,
+	return f.recurringHappeningWorker(ctx, userID, spaceID, happeningID, requestID, action,
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 			slot := params.Happening.Data.GetSlot(slotID)
 			if slot == nil {
@@ -251,7 +257,7 @@ func (f *RecurringScheduleFacade) CancelOccurrence(
 	if len(reason) > calendariusmodels.RecurringReasonMaxBytes {
 		return fmt.Errorf("%w: reason is too long", calendariusmodels.ErrInvalidRecurringRequest)
 	}
-	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID,
+	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID, RecurringWriteCancelOccurrence,
 		func(slot *dbo4calendarius.HappeningSlot, _ *time.Location, _ time.Time, adjustment *dbo4calendarius.SlotAdjustment, by string) error {
 			if adjustment.Adjustment == nil {
 				// Same shape as the legacy cancel path: a same-slot copy carrying
@@ -275,7 +281,7 @@ func (f *RecurringScheduleFacade) RescheduleOccurrence(
 	newStart time.Time,
 	requestID string,
 ) error {
-	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID,
+	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID, RecurringWriteRescheduleOccurrence,
 		func(slot *dbo4calendarius.HappeningSlot, loc *time.Location, original time.Time, adjustment *dbo4calendarius.SlotAdjustment, _ string) error {
 			if shift := newStart.Sub(original).Abs(); shift > calendariusmodels.OccurrenceRescheduleMaxShift {
 				return fmt.Errorf("%w: reschedule moves the occurrence by %v, max %v",
@@ -305,7 +311,7 @@ func (f *RecurringScheduleFacade) SetParticipants(
 	if err := calendariusmodels.ValidateRecurringParticipants(participants); err != nil {
 		return err
 	}
-	return f.recurringHappeningWorker(ctx, userID, spaceID, happeningID, requestID,
+	return f.recurringHappeningWorker(ctx, userID, spaceID, happeningID, requestID, RecurringWriteSetParticipants,
 		func(_ facade.ContextWithUser, _ dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 			happening := params.Happening.Data
 			if slices.Contains(happening.ParticipantsRequestIDs, requestID) {
@@ -332,7 +338,7 @@ func (f *RecurringScheduleFacade) CancelHappening(
 	if len(reason) > calendariusmodels.RecurringReasonMaxBytes {
 		return fmt.Errorf("%w: reason is too long", calendariusmodels.ErrInvalidRecurringRequest)
 	}
-	err := f.recurringHappeningWorker(ctx, userID, spaceID, happeningID, requestID,
+	err := f.recurringHappeningWorker(ctx, userID, spaceID, happeningID, requestID, RecurringWriteCancel,
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 			request := dto4calendarius.CancelHappeningRequest{
 				HappeningRequest: dto4calendarius.HappeningRequest{
@@ -343,7 +349,8 @@ func (f *RecurringScheduleFacade) CancelHappening(
 			}
 			return cancelRecurringHappeningInstance(txCtx, tx, params, request)
 		})
-	if err != nil && errors.Is(err, contract4calendarius.ErrRecurringHappeningClosed) {
+	var authorizationError *recurringWriteAuthorizationError
+	if err != nil && !errors.As(err, &authorizationError) && errors.Is(err, contract4calendarius.ErrRecurringHappeningClosed) {
 		return nil // replay: already cancelled
 	}
 	return err

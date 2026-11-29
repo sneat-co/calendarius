@@ -12,6 +12,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -174,7 +175,13 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 	// confirming user's own Space, chosen at confirm time.
 	partySpace := coretypes.SpaceID(request.ReportingSpaceID)
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, s.db), userID)
-	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(userCtx, partySpace, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, _ *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(userCtx, partySpace, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+		if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
+			return err
+		}
+		if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(txCtx, tx, coretypes.SpaceID(request.OwnerSpaceID)); err != nil {
+			return err
+		}
 		agreement := new(dbo4calendarius.FinancialAgreementDbo)
 		agreementRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(coretypes.SpaceID(request.OwnerSpaceID), request.AgreementID), agreement)
 		operation := new(dbo4calendarius.FinancialAgreementOperationDbo)
@@ -474,6 +481,19 @@ func financialAgreementGrantTargets(value dbo4calendarius.FinancialAgreementSnap
 
 func loadFinancialAgreementGrantRecords(ctx context.Context, tx dal.ReadwriteTransaction, ownerSpaceID, agreementID string, value dbo4calendarius.FinancialAgreementSnapshotDbo) (financialAgreementGrantRecords, error) {
 	targets := financialAgreementGrantTargets(value)
+	if len(targets) == 0 {
+		return financialAgreementGrantRecords{ownerSpaceID: ownerSpaceID, agreementID: agreementID, records: map[string]dalrecord.Record{}}, nil
+	}
+	// Load every target's owning policy before any grant or agreement write.
+	// This also covers ordinary cross-space confirmation/revocation projections.
+	if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(ctx, tx, coretypes.SpaceID(ownerSpaceID)); err != nil {
+		return financialAgreementGrantRecords{}, err
+	}
+	for _, target := range targets {
+		if err := dal4calendarius.AuthorizeOrdinaryCalendarWrite(ctx, tx, coretypes.SpaceID(target.spaceID)); err != nil {
+			return financialAgreementGrantRecords{}, err
+		}
+	}
 	result := financialAgreementGrantRecords{ownerSpaceID: ownerSpaceID, agreementID: agreementID, targets: targets, records: make(map[string]dalrecord.Record, len(targets))}
 	multiGet := make([]dalrecord.Record, len(targets))
 	for i, target := range targets {
@@ -481,9 +501,6 @@ func loadFinancialAgreementGrantRecords(ctx context.Context, tx dal.ReadwriteTra
 		record := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementGrantKey(coretypes.SpaceID(target.spaceID), ownerSpaceID, agreementID), grant)
 		multiGet[i] = record
 		result.records[target.spaceID] = record
-	}
-	if len(multiGet) == 0 {
-		return result, nil
 	}
 	if err := tx.GetMulti(ctx, multiGet); err != nil && !dalrecord.IsNotFound(err) {
 		return result, err
