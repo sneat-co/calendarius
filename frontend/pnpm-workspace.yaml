@@ -1,4 +1,7 @@
 overrides:
+  # zone.js was eliminated fleet-wide (2026-08-25); keep it unresolvable even
+  # when @angular/core declares it as an optional peer.
+  'zone.js': '-'
   '@angular/router': 22.2.5
   '@angular/platform-server': 22.2.5
   '@angular/platform-browser-dynamic': 22.2.5
