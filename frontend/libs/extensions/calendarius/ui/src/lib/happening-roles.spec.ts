@@ -8,7 +8,10 @@ import {
   happeningTags,
   withHappeningTags,
 } from './happening-roles';
-import { happeningParticipantRoles } from '@sneat/extension-calendarius-contract';
+import {
+  HappeningParticipantRole,
+  happeningParticipantRoles,
+} from '@sneat/extension-calendarius-contract';
 
 const created = { created: { by: 'u1', at: '2026-09-02T00:00:00Z' } };
 
@@ -161,6 +164,21 @@ describe('happeningNamedRoles', () => {
 });
 
 describe('happeningParticipantRoleTitle', () => {
+  it.each([
+    ['participant', 'Participant'],
+    ['organizer', 'Organizer'],
+    ['host', 'Host'],
+    ['follow-upper', 'Follow-up owner'],
+  ] as const)('labels %s as %s', (role, title) => {
+    expect(happeningParticipantRoleTitle(role)).toBe(title);
+  });
+
+  it('capitalises a role from a newer contract rather than leave it blank', () => {
+    expect(
+      happeningParticipantRoleTitle('guest' as HappeningParticipantRole),
+    ).toBe('Guest');
+  });
+
   it('gives every role a human label', () => {
     for (const role of happeningParticipantRoles) {
       const title = happeningParticipantRoleTitle(role);

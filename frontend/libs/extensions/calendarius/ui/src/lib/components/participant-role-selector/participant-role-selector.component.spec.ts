@@ -1,8 +1,12 @@
+import { happeningParticipantRoleTitle } from '../../happening-roles';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { describe, beforeEach, it, expect } from 'vitest';
 import { ClassName } from '@sneat/ui';
 import { ParticipantRoleSelectorComponent } from './participant-role-selector.component';
-import { happeningParticipantRoles } from '@sneat/extension-calendarius-contract';
+import {
+  HappeningParticipantRole,
+  happeningParticipantRoles,
+} from '@sneat/extension-calendarius-contract';
 
 describe('ParticipantRoleSelectorComponent', () => {
   let component: ParticipantRoleSelectorComponent;
@@ -35,15 +39,19 @@ describe('ParticipantRoleSelectorComponent', () => {
   });
 
   it('labels every role for a human while the wire value stays lower-case', () => {
-    const texts = [
+    const options = [
       ...(fixture.nativeElement.querySelectorAll(
         'ion-select-option',
-      ) as NodeListOf<HTMLElement>),
-    ].map((o) => o.textContent?.trim());
-    expect(texts).toEqual(['Participant', 'Teacher', 'Organizer', 'Assistant']);
-    expect(happeningParticipantRoles).toEqual(
-      texts.map((t) => (t || '').toLowerCase()),
-    );
+      ) as NodeListOf<HTMLElement & { value: HappeningParticipantRole }>),
+    ];
+    // The wire values are exactly the contract's lower-case roles.
+    expect(options.map((o) => o.value)).toEqual([...happeningParticipantRoles]);
+    // Each option shows that role's label, capitalised for a human.
+    options.forEach((o) => {
+      const text = o.textContent?.trim() || '';
+      expect(text).toBe(happeningParticipantRoleTitle(o.value));
+      expect(text).not.toEqual(text.toLowerCase());
+    });
   });
 
   it('emits the selected role', () => {

@@ -56,6 +56,37 @@ describe('CalendarNavService', () => {
     );
   });
 
+  it('takes the space type from the shown space (slots carry only the ID)', () => {
+    const happening = { id: 'h1', space: { id: 's1' } };
+    service.navigateToHappeningPage(
+      { slot: { happening } } as unknown as ISlotUIEvent,
+      { id: 's1', type: 'company' },
+    );
+    expect(spaceNavServiceMock.navigateForwardToSpacePage).toHaveBeenCalledWith(
+      { id: 's1', type: 'company' },
+      'happening/h1',
+      // History state carries the same space as the URL.
+      {
+        state: {
+          happening: { ...happening, space: { id: 's1', type: 'company' } },
+        },
+      },
+    );
+  });
+
+  it("keeps the slot's space when the shown space is another one", () => {
+    const happening = { id: 'h1', space: { id: 's1' } };
+    service.navigateToHappeningPage(
+      { slot: { happening } } as unknown as ISlotUIEvent,
+      { id: 's2', type: 'family' },
+    );
+    expect(spaceNavServiceMock.navigateForwardToSpacePage).toHaveBeenCalledWith(
+      { id: 's1' },
+      'happening/h1',
+      { state: { happening } },
+    );
+  });
+
   it('should log error when navigation fails', async () => {
     const error = new Error('Navigation failed');
     spaceNavServiceMock.navigateForwardToSpacePage?.mockRejectedValue(error);

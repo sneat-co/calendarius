@@ -1,6 +1,6 @@
 {
   "name": "@sneat/extension-calendarius",
-  "version": "0.26.0",
+  "version": "0.26.1",
   "publishConfig": {
     "access": "public"
   },
@@ -15,7 +15,7 @@
     "@sneat/components": "^0.27.0",
     "@sneat/core": "^0.27.0",
     "@sneat/extension-calendarius-contract": "^0.29.0",
-    "@sneat/extension-calendarius-ui": "^0.26.0",
+    "@sneat/extension-calendarius-ui": "^0.26.1",
     "@sneat/extension-contactus-contract": "^0.12.2",
     "@sneat/space-components": "^0.27.0",
     "@sneat/space-models": "^0.27.0",

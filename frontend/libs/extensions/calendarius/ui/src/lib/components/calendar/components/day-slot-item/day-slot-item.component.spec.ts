@@ -15,6 +15,7 @@ describe('ActivityItemComponent', () => {
   let fixture: ComponentFixture<DaySlotItemComponent>;
   const navigateToSourceLinkedDateTask = vi.fn().mockResolvedValue(true);
   const navigateToHappeningPage = vi.fn();
+  const navigateForwardToSpacePage = vi.fn().mockResolvedValue(true);
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -26,7 +27,7 @@ describe('ActivityItemComponent', () => {
         },
         {
           provide: SpaceNavService,
-          useValue: { navigateForwardToSpacePage: vi.fn() },
+          useValue: { navigateForwardToSpacePage },
         },
         { provide: PopoverController, useValue: {} },
         { provide: CalendarNavService, useValue: { navigateToHappeningPage } },
@@ -96,5 +97,20 @@ describe('ActivityItemComponent', () => {
     await fixture.whenStable();
     expect(navigateToSourceLinkedDateTask).toHaveBeenCalledOnce();
     expect(navigateToHappeningPage).not.toHaveBeenCalled();
+  });
+
+  it('opens an ordinary happening at a URL with the shown space type', async () => {
+    fixture.componentRef.setInput('$space', {
+      id: 'test-space',
+      type: 'company',
+    });
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('ion-item').click();
+    await fixture.whenStable();
+    expect(navigateForwardToSpacePage).toHaveBeenCalledWith(
+      { id: 'test-space', type: 'company' },
+      'happening/test-happening',
+      expect.anything(),
+    );
   });
 });

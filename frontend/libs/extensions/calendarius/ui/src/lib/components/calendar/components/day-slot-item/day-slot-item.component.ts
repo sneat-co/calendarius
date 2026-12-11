@@ -111,10 +111,10 @@ export class DaySlotItemComponent extends WithSpaceInput {
       // unavailable or required-input presentation when it cannot navigate.
       return;
     }
-    this.calendarNavService.navigateToHappeningPage({
-      slot: slot,
-      event,
-    });
+    this.calendarNavService.navigateToHappeningPage(
+      { slot, event },
+      this.$space(),
+    );
   }
 
   protected async showContextMenu(
