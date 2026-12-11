@@ -1,8 +1,8 @@
-import { inject, Injectable, NgModule } from "@angular/core";
-import { ISlotUIEvent } from "@sneat/extension-calendarius-contract";
-import { IHappeningContext } from "@sneat/extension-calendarius-contract";
-import { ErrorLogger, ISpaceRef } from "@sneat/core";
-import { SpaceNavService } from "@sneat/space-services";
+import { inject, Injectable, NgModule } from '@angular/core';
+import { ErrorLogger, ISpaceRef } from '@sneat/core';
+import { ISlotUIEvent } from '@sneat/extension-calendarius-contract';
+import { IHappeningContext } from '@sneat/extension-calendarius-contract';
+import { SpaceNavService } from '@sneat/space-services';
 
 @Injectable()
 export class CalendarNavService {
@@ -29,11 +29,16 @@ export class CalendarNavService {
         : happening.space;
     this.spaceNavService
       .navigateForwardToSpacePage(space, page, {
-        state: { happening },
+        // The page reads the happening from history state before its space
+        // loads, so the state carries the same space as the URL.
+        state: {
+          happening:
+            space === happening.space ? happening : { ...happening, space },
+        },
       })
       .catch(
         this.errorLogger.logErrorHandler(
-          "failed to navigate to recurring happening page",
+          'failed to navigate to recurring happening page',
         ),
       );
   }

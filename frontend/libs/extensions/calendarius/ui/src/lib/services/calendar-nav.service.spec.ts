@@ -1,11 +1,11 @@
-import { TestBed } from "@angular/core/testing";
-import { CalendarNavService } from "./calendar-nav.service";
-import { ErrorLogger } from "@sneat/core";
-import { SpaceNavService } from "@sneat/space-services";
-import { describe, it, expect, beforeEach, vi, Mock } from "vitest";
-import { ISlotUIEvent } from "@sneat/extension-calendarius-contract";
+import { TestBed } from '@angular/core/testing';
+import { CalendarNavService } from './calendar-nav.service';
+import { ErrorLogger } from '@sneat/core';
+import { SpaceNavService } from '@sneat/space-services';
+import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
+import { ISlotUIEvent } from '@sneat/extension-calendarius-contract';
 
-describe("CalendarNavService", () => {
+describe('CalendarNavService', () => {
   let service: CalendarNavService;
   let spaceNavServiceMock: Partial<Record<keyof SpaceNavService, Mock>>;
   let errorLoggerMock: Partial<Record<keyof ErrorLogger, Mock>>;
@@ -30,17 +30,17 @@ describe("CalendarNavService", () => {
     service = TestBed.inject(CalendarNavService);
   });
 
-  it("should be created", () => {
+  it('should be created', () => {
     expect(service).toBeTruthy();
   });
 
-  it("should navigate to happening page", () => {
+  it('should navigate to happening page', () => {
     const args = {
       slot: {
         happening: {
-          id: "h1",
-          space: { id: "s1" },
-          title: "Test Happening",
+          id: 'h1',
+          space: { id: 's1' },
+          title: 'Test Happening',
         },
       },
     } as unknown as ISlotUIEvent;
@@ -49,41 +49,46 @@ describe("CalendarNavService", () => {
 
     expect(spaceNavServiceMock.navigateForwardToSpacePage).toHaveBeenCalledWith(
       (args.slot.happening as unknown as { space: unknown }).space,
-      "happening/h1",
+      'happening/h1',
       {
         state: { happening: args.slot.happening },
       },
     );
   });
 
-  it("takes the space type from the shown space (slots carry only the ID)", () => {
-    const happening = { id: "h1", space: { id: "s1" } };
+  it('takes the space type from the shown space (slots carry only the ID)', () => {
+    const happening = { id: 'h1', space: { id: 's1' } };
     service.navigateToHappeningPage(
       { slot: { happening } } as unknown as ISlotUIEvent,
-      { id: "s1", type: "company" },
+      { id: 's1', type: 'company' },
     );
     expect(spaceNavServiceMock.navigateForwardToSpacePage).toHaveBeenCalledWith(
-      { id: "s1", type: "company" },
-      "happening/h1",
-      { state: { happening } },
+      { id: 's1', type: 'company' },
+      'happening/h1',
+      // History state carries the same space as the URL.
+      {
+        state: {
+          happening: { ...happening, space: { id: 's1', type: 'company' } },
+        },
+      },
     );
   });
 
   it("keeps the slot's space when the shown space is another one", () => {
-    const happening = { id: "h1", space: { id: "s1" } };
+    const happening = { id: 'h1', space: { id: 's1' } };
     service.navigateToHappeningPage(
       { slot: { happening } } as unknown as ISlotUIEvent,
-      { id: "s2", type: "family" },
+      { id: 's2', type: 'family' },
     );
     expect(spaceNavServiceMock.navigateForwardToSpacePage).toHaveBeenCalledWith(
-      { id: "s1" },
-      "happening/h1",
+      { id: 's1' },
+      'happening/h1',
       { state: { happening } },
     );
   });
 
-  it("should log error when navigation fails", async () => {
-    const error = new Error("Navigation failed");
+  it('should log error when navigation fails', async () => {
+    const error = new Error('Navigation failed');
     spaceNavServiceMock.navigateForwardToSpacePage?.mockRejectedValue(error);
     const errorHandler = vi.fn();
     errorLoggerMock.logErrorHandler?.mockReturnValue(errorHandler);
@@ -91,8 +96,8 @@ describe("CalendarNavService", () => {
     const args = {
       slot: {
         happening: {
-          id: "h1",
-          space: { id: "s1" },
+          id: 'h1',
+          space: { id: 's1' },
         },
       },
     } as unknown as ISlotUIEvent;
@@ -105,7 +110,7 @@ describe("CalendarNavService", () => {
     });
 
     expect(errorLoggerMock.logErrorHandler).toHaveBeenCalledWith(
-      "failed to navigate to recurring happening page",
+      'failed to navigate to recurring happening page',
     );
     expect(errorHandler).toHaveBeenCalled();
   });

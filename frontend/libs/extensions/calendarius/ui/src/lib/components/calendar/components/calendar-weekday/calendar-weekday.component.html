@@ -38,7 +38,7 @@
   @for (slot of day.slots; track slot.slot.id) {
     @if (showSlot(slot, $day(), $filter())) {
       <sneat-day-slot-item
-        [$space]="slot.happening.space"
+        [$space]="$space() || slot.happening.space"
         [dateID]="day.dateID"
         [$slotContext]="slot"
       />

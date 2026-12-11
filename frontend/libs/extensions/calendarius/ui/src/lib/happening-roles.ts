@@ -1,10 +1,10 @@
-import { getRelatedItems, IRelatedItems } from "@sneat/dto";
-import { IHappeningContext } from "@sneat/extension-calendarius-contract";
+import { getRelatedItems, IRelatedItems } from '@sneat/dto';
+import { IHappeningContext } from '@sneat/extension-calendarius-contract';
 import {
   defaultHappeningParticipantRole,
   HappeningParticipantRole,
   isKnownHappeningParticipantRole,
-} from "@sneat/extension-calendarius-contract";
+} from '@sneat/extension-calendarius-contract';
 
 /**
  * Reads roles and tags back OFF a happening.
@@ -30,8 +30,8 @@ function relatedContacts(happening?: IHappeningContext): IRelatedItems {
     return {};
   }
   return getRelatedItems(
-    "contactus",
-    "contacts",
+    'contactus',
+    'contacts',
     happening.dbo?.related || happening.brief?.related,
   );
 }
@@ -82,7 +82,7 @@ export function happeningContactIDsWithRole(
           !roles.some(isKnownHappeningParticipantRole) || roles.includes(role)
         : roles.includes(role);
     })
-    .map((key) => key.split("@")[0]);
+    .map((key) => key.split('@')[0]);
 }
 
 /**
@@ -101,32 +101,34 @@ export function happeningNamedRoles(
   );
 }
 
-/** Human label for a role. Presentation only — the wire value stays lower-case. */
+const happeningParticipantRoleTitles: Readonly<
+  Record<HappeningParticipantRole, string>
+> = {
+  participant: 'Participant',
+  teacher: 'Teacher',
+  organizer: 'Organizer',
+  assistant: 'Assistant',
+  host: 'Host',
+  moderator: 'Moderator',
+  caller: 'Caller',
+  speaker: 'Speaker',
+  viewer: 'Viewer',
+  'follow-upper': 'Follow-up owner',
+};
+
+/**
+ * Human label for a role. Presentation only — the wire value stays lower-case.
+ * The record keeps the labels exhaustive for the contract this build uses; a
+ * role from a newer contract falls back to its capitalised wire value rather
+ * than a blank option.
+ */
 export function happeningParticipantRoleTitle(
   role: HappeningParticipantRole,
 ): string {
-  switch (role) {
-    case "participant":
-      return "Participant";
-    case "teacher":
-      return "Teacher";
-    case "organizer":
-      return "Organizer";
-    case "assistant":
-      return "Assistant";
-    case "host":
-      return "Host";
-    case "moderator":
-      return "Moderator";
-    case "caller":
-      return "Caller";
-    case "speaker":
-      return "Speaker";
-    case "viewer":
-      return "Viewer";
-    case "follow-upper":
-      return "Follow-up owner";
-  }
+  return (
+    happeningParticipantRoleTitles[role] ??
+    role.charAt(0).toUpperCase() + role.slice(1)
+  );
 }
 
 /**

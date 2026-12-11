@@ -3,8 +3,8 @@ import {
   input,
   computed,
   ChangeDetectionStrategy,
-  inject,
-} from "@angular/core";
+  inject
+} from '@angular/core';
 import {
   PopoverController,
   PopoverOptions,
@@ -15,23 +15,23 @@ import {
   IonItem,
   IonLabel,
   IonText,
-} from "@ionic/angular";
-import { IContactusSpaceDboAndID } from "@sneat/extension-contactus-contract";
-import { ContactsSelectorModule } from "@sneat/extension-contactus-ui";
-import { WithSpaceInput } from "@sneat/space-services";
-import { ClassName } from "@sneat/ui";
+} from '@ionic/angular';
+import { IContactusSpaceDboAndID } from '@sneat/extension-contactus-contract';
+import { ContactsSelectorModule } from '@sneat/extension-contactus-ui';
+import { WithSpaceInput } from '@sneat/space-services';
+import { ClassName } from '@sneat/ui';
 import {
   CalendarNavService,
   CalendarNavServicesModule,
   HappeningServiceModule,
-} from "../../../../services";
+} from '../../../../services';
 import {
   ISlotUIContext,
   SOURCE_LINKED_DATE_TASK_NAVIGATOR,
-} from "@sneat/extension-calendarius-contract";
-import { HappeningSlotModalServiceModule } from "../../../happening-slot-form/happening-slot-modal.service";
-import { HappeningSlotParticipantsComponent } from "../../../happening-slot-participants/happening-slot-participants.component";
-import { TimingBadgeComponent } from "../timing-badge/timing-badge.component";
+} from '@sneat/extension-calendarius-contract';
+import { HappeningSlotModalServiceModule } from '../../../happening-slot-form/happening-slot-modal.service';
+import { HappeningSlotParticipantsComponent } from '../../../happening-slot-participants/happening-slot-participants.component';
+import { TimingBadgeComponent } from '../timing-badge/timing-badge.component';
 
 @Component({
   imports: [
@@ -50,10 +50,10 @@ import { TimingBadgeComponent } from "../timing-badge/timing-badge.component";
     IonButtons,
     IonButton,
   ],
-  providers: [{ provide: ClassName, useValue: "DaySlotItemComponent" }],
+  providers: [{ provide: ClassName, useValue: 'DaySlotItemComponent' }],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  selector: "sneat-day-slot-item",
-  templateUrl: "./day-slot-item.component.html",
+  selector: 'sneat-day-slot-item',
+  templateUrl: './day-slot-item.component.html',
 })
 export class DaySlotItemComponent extends WithSpaceInput {
   private readonly popoverController = inject(PopoverController);
@@ -67,21 +67,19 @@ export class DaySlotItemComponent extends WithSpaceInput {
 
   readonly dateID = input<string | undefined>(undefined);
 
-  readonly mode = input<"full" | "brief">("full");
-  readonly color = input<"light" | undefined>(undefined);
+  readonly mode = input<'full' | 'brief'>('full');
+  readonly color = input<'light' | undefined>(undefined);
 
-  readonly contactusSpace = input<IContactusSpaceDboAndID | undefined>(
-    undefined,
-  );
+  readonly contactusSpace = input<IContactusSpaceDboAndID | undefined>(undefined);
 
   protected readonly $isCanceled = computed(() => {
     const { happening, adjustment } = this.$slotContext();
-    return happening?.brief?.status === "canceled" || !!adjustment?.canceled;
+    return happening?.brief?.status === 'canceled' || !!adjustment?.canceled;
   });
   protected readonly $isDateOnlyTask = computed(() => {
     const context = this.$slotContext();
     return (
-      context.happening.dbo?.kind === "task" &&
+      context.happening.dbo?.kind === 'task' &&
       !!context.happening.dbo.sourceLinkedDateTask &&
       !!context.timing.start?.date &&
       !context.timing.start?.time
@@ -114,23 +112,24 @@ export class DaySlotItemComponent extends WithSpaceInput {
       return;
     }
     this.calendarNavService.navigateToHappeningPage(
-      {
-        slot: slot,
-        event,
-      },
+      { slot, event },
       this.$space(),
     );
   }
 
   protected async showContextMenu(
     event:
-      MouseEvent | TouchEvent | PointerEvent | CustomEvent<unknown> | undefined,
+      | MouseEvent
+      | TouchEvent
+      | PointerEvent
+      | CustomEvent<unknown>
+      | undefined,
   ): Promise<void> {
     event?.preventDefault();
     event?.stopPropagation();
 
     // Need to import dynamically due to circular depndency with DaySlotItemComponent
-    import("./slot-context-menu.component").then(async (m) => {
+    import('./slot-context-menu.component').then(async (m) => {
       const slotContext = this.$slotContext();
       const popoverOptions: PopoverOptions = {
         component: m.SlotContextMenuComponent,
