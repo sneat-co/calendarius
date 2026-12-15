@@ -772,6 +772,49 @@ func TestLegacyCancelRevokeLeavesNoTimingOverride(t *testing.T) {
 	}
 }
 
+// TestRevokeKeepsARealTimeOverride: a weekly slot stored as a date's time
+// override (AdjustSlot 18:00 -> 18:30) survives cancel then revoke.
+func TestRevokeKeepsARealTimeOverride(t *testing.T) {
+	for _, reserve := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reservation=%v", reserve), func(t *testing.T) {
+			ctx := context.Background()
+			f, db := newRecurringScheduleTestFacade(t)
+			id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
+			userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, db), rsUser)
+			happeningRequest := dto4calendarius.HappeningRequest{
+				SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: rsSpace}, HappeningID: id, HappeningType: dbo4calendarius.HappeningTypeRecurring,
+			}
+			happening := dbo4calendarius.NewHappeningEntry(rsSpace, id)
+			require.NoError(t, db.Get(ctx, happening.Record))
+			moved := *happening.Data.Slots["0"]
+			require.NotEmpty(t, moved.Weekdays, "the override is a weekly slot, as the UI sends it")
+			moved.Start.Date, moved.Start.Time, moved.End.Time = "2026-10-22", "18:30", "19:30"
+			require.NoError(t, AdjustSlot(userCtx, dto4calendarius.HappeningSlotDateRequest{
+				HappeningRequest: happeningRequest, Date: "2026-10-22",
+				Slot: dto4calendarius.HappeningSlotWithID{ID: "0", HappeningSlot: moved},
+			}))
+			if reserve {
+				require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(18, 30, 30, "h", "r1")))
+			}
+			request := dto4calendarius.CancelHappeningRequest{HappeningRequest: happeningRequest, Date: "2026-10-22", SlotID: "0"}
+			require.NoError(t, CancelHappening(userCtx, request))
+			require.NoError(t, RevokeHappeningCancellation(userCtx, request))
+
+			dublin, _ := time.LoadLocation("Europe/Dublin")
+			from := time.Date(2026, time.October, 22, 0, 0, 0, 0, dublin)
+			occurrences, err := f.ExpandOccurrences(ctx, rsSpace, id, "", from, from.AddDate(0, 0, 1))
+			require.NoError(t, err)
+			require.Len(t, occurrences, 1)
+			o := occurrences[0]
+			assert.Equal(t, "18:30", o.Start.In(dublin).Format("15:04"), "the override stays")
+			assert.False(t, o.Cancelled)
+			if reserve {
+				assert.Len(t, o.Reservations, 1, "the reservation stays")
+			}
+		})
+	}
+}
+
 func TestIsCancellationCopy(t *testing.T) {
 	slot := &dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
 		Timing: dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Date: "2026-10-01", Time: "18:00"}},
@@ -794,4 +837,15 @@ func TestSpaceLevelWritesRefuseAMalformedSpaceID(t *testing.T) {
 	assert.ErrorIs(t, err, calendariusmodels.ErrInvalidRecurringRequest)
 	assert.ErrorIs(t, f.ReleaseSlotReservation(ctx, rsUser, "bad-space", "h", "0", "2026-10-22", "h", "r1"), calendariusmodels.ErrInvalidRecurringRequest)
 	assert.Error(t, f.ReserveSlot(ctx, rsUser, "bad-space", "h", "0", "2026-10-22", rsReservation(18, 0, 30, "h", "r1")))
+}
+
+func TestWritesRefuseABlankUserID(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newRecurringScheduleTestFacade(t)
+	for _, userID := range []string{"", "  "} {
+		_, err := f.CreateRecurringHappening(ctx, userID, rsSpace, facade4calendariustest.ConformanceRecurringRequest("c"))
+		assert.ErrorIs(t, err, contract4calendarius.ErrEventHappeningUnauthorized)
+		assert.ErrorIs(t, f.ReleaseSlotReservation(ctx, userID, rsSpace, "h", "0", "2026-10-22", "h", "r1"), contract4calendarius.ErrEventHappeningUnauthorized)
+		assert.ErrorIs(t, f.ReserveSlot(ctx, userID, rsSpace, "h", "0", "2026-10-22", rsReservation(18, 0, 30, "h", "r1")), contract4calendarius.ErrEventHappeningUnauthorized)
+	}
 }

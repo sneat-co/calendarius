@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -42,8 +43,13 @@ func NewRecurringScheduleFacade(db dal.DB) *RecurringScheduleFacade {
 	return &RecurringScheduleFacade{RecurringFacade: NewRecurringFacade(db)}
 }
 
-func (f *RecurringScheduleFacade) userContext(ctx context.Context, userID string) facade.ContextWithUser {
-	return facade.NewContextWithUserID(facade.WithSneatDB(ctx, f.db), userID)
+// userContext is the acting user's context. A blank userID is refused as
+// unauthorized: facade.NewContextWithUserID panics on one.
+func (f *RecurringScheduleFacade) userContext(ctx context.Context, userID string) (facade.ContextWithUser, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, fmt.Errorf("%w: blank user ID", contract4calendarius.ErrEventHappeningUnauthorized)
+	}
+	return facade.NewContextWithUserID(facade.WithSneatDB(ctx, f.db), userID), nil
 }
 
 // recurringScheduleHappeningID derives the Happening ID from the idempotency
@@ -116,6 +122,10 @@ func (f *RecurringScheduleFacade) CreateRecurringHappening(
 	userID, spaceID string,
 	request calendariusmodels.CreateRecurringHappeningRequest,
 ) (result calendariusmodels.RecurringHappeningMutation, err error) {
+	userCtx, err := f.userContext(ctx, userID)
+	if err != nil {
+		return result, err
+	}
 	if err = validateRecurringSpaceID(spaceID); err != nil {
 		return result, err
 	}
@@ -132,7 +142,7 @@ func (f *RecurringScheduleFacade) CreateRecurringHappening(
 	}
 	space := coretypes.SpaceID(spaceID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
-		f.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
+		userCtx, space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
 			if err := f.authorizeRecurringWrite(txCtx, tx, RecurringWriteRequest{SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: request.RequestID, Action: RecurringWriteCreate}); err != nil {
 				return err
@@ -183,14 +193,18 @@ func (f *RecurringScheduleFacade) recurringHappeningWorkerFor(
 	mutate happeningMutation,
 ) error {
 	userID, spaceID, happeningID, requestID := write.ActorUID, write.SpaceID, write.HappeningID, write.RequestID
-	if err := calendariusmodels.ValidateRecurringRequestID(requestID); err != nil {
+	userCtx, err := f.userContext(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if err = calendariusmodels.ValidateRecurringRequestID(requestID); err != nil {
 		return err
 	}
 	request := dto4calendarius.HappeningRequest{
 		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(spaceID)},
 		HappeningID:  happeningID,
 	}
-	err := dal4calendarius.RunHappeningSpaceWorkerWithWriteAuthorization(f.userContext(ctx, userID), request,
+	err = dal4calendarius.RunHappeningSpaceWorkerWithWriteAuthorization(userCtx, request,
 		func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 			return f.authorizeRecurringWrite(txCtx, tx, write)
 		},
@@ -586,6 +600,10 @@ func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate, holder, requestID string,
 ) error {
+	userCtx, err := f.userContext(ctx, userID)
+	if err != nil {
+		return err
+	}
 	if err := validateOccurrenceRef(slotID, localDate); err != nil {
 		return err
 	}
@@ -599,8 +617,8 @@ func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 		return err
 	}
 	space := coretypes.SpaceID(spaceID)
-	err := dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
-		f.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
+	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
+		userCtx, space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
 			if err := f.authorizeRecurringWrite(txCtx, tx, RecurringWriteRequest{
 				SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: requestID, Action: RecurringWriteReleaseReservation,

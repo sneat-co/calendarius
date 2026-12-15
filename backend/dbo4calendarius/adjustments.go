@@ -99,9 +99,12 @@ func SlotReservationModels(reservations []SlotReservation) []calendariusmodels.S
 }
 
 // IsEmpty reports whether the adjustment carries nothing for the occurrence:
-// no cancellation, no slot change and no reservation.
+// no cancellation, no slot change, no reservation and no applied request ID.
+// Any stored slot change counts: HappeningSlot.IsEmpty treats a weekly slot
+// (weekdays or a duration) as empty, but as an adjustment it is a real time
+// override.
 func (v *SlotAdjustment) IsEmpty() bool {
-	return v.Cancellation == nil && v.Adjustment.IsEmpty() && len(v.Reservations) == 0 && len(v.RequestIDs) == 0
+	return v.Cancellation == nil && v.Adjustment == nil && len(v.Reservations) == 0 && len(v.RequestIDs) == 0
 }
 
 func (v *SlotAdjustment) Validate() error {

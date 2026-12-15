@@ -42,6 +42,13 @@ func TestSlotAdjustment_IsEmpty(t *testing.T) {
 		Adjustment: &HappeningSlot{Locations: []Location{{Type: "online", Title: "Zoom"}}},
 	}
 	assert.False(t, withAdjustment.IsEmpty())
+
+	weeklyOverride := &SlotAdjustment{Adjustment: &HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{
+		Timing:   Timing{Start: DateTime{Date: "2026-10-22", Time: "18:30"}, End: DateTime{Time: "19:30"}},
+		Weekdays: []WeekdayCode{"th"},
+	}}}
+	assert.True(t, weeklyOverride.Adjustment.IsEmpty(), "HappeningSlot.IsEmpty calls a weekly slot empty")
+	assert.False(t, weeklyOverride.IsEmpty(), "a stored weekly slot is still a time override")
 }
 
 func TestSlotAdjustment_Validate(t *testing.T) {
