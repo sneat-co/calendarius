@@ -90,7 +90,8 @@ func TestSlotAdjustment_WasReleased(t *testing.T) {
 	adjustment := &SlotAdjustment{RequestIDs: []string{"r1", ReleasedReservationKey("h", "r2")}}
 	assert.True(t, adjustment.WasReleased("h", "r2"))
 	assert.False(t, adjustment.WasReleased("h", "r1"), "a bare request ID is another writer's")
-	assert.Equal(t, "reservation:3:a:b:c", ReleasedReservationKey("a:b", "c"))
+	assert.Equal(t, "~released:3:a:b:c", ReleasedReservationKey("a:b", "c"))
+	assert.Error(t, calendariusmodels.ValidateRecurringRequestID(ReleasedReservationKey("h", "r2")), "no request ID can match it")
 	assert.NotEqual(t, ReleasedReservationKey("a:b", "c"), ReleasedReservationKey("a", "b:c"))
 }
 

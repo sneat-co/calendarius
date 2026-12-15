@@ -79,6 +79,83 @@ func rsAucklandRequest(requestID string) calendariusmodels.CreateRecurringHappen
 	return request
 }
 
+// rsFarZoneRequest is a weekly happening in zone; rsFarZoneHold is
+// 2026-12-21 10:15Z-10:45Z, which is Sunday Dec 20 23:15 in Pacific/Pago_Pago
+// (UTC-11) and Tuesday Dec 22 00:15 in Pacific/Kiritimati (UTC+14).
+func rsFarZoneRequest(requestID, zone string, weekday calendariusmodels.WeekdayCode, start string) calendariusmodels.CreateRecurringHappeningRequest {
+	request := facade4calendariustest.ConformanceRecurringRequest(requestID)
+	request.TimeZone = zone
+	request.Slots[0].Weekdays = []calendariusmodels.WeekdayCode{weekday}
+	request.Slots[0].Start = start
+	return request
+}
+
+func rsFarZoneHold(holder string) calendariusmodels.SlotReservation {
+	return calendariusmodels.SlotReservation{
+		StartsAt: time.Date(2026, time.December, 21, 10, 15, 0, 0, time.UTC), Minutes: 30,
+		Resource: facade4calendariustest.ConformanceReservationResource, Holder: holder, RequestID: "r1",
+	}
+}
+
+func TestReserveSlot_FarZonesTwoDayRecordsApart(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	westID := rsCreate(t, f, rsFarZoneRequest("west", "Pacific/Pago_Pago", calendariusmodels.Sunday, "23:00"))
+	eastID := rsCreate(t, f, rsFarZoneRequest("east", "Pacific/Kiritimati", calendariusmodels.Tuesday, "00:00"))
+	// East first this time (the conformance suite books west first).
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, eastID, "0", "2026-12-22", rsFarZoneHold("booking/b")))
+	assert.ErrorIs(t, f.ReserveSlot(ctx, rsUser, rsSpace, westID, "0", "2026-12-20", rsFarZoneHold("booking/a")), contract4calendarius.ErrSlotTaken)
+	_, westDay := rsDayOn(t, db, "2026-12-20")
+	assert.False(t, westDay, "the refused reservation wrote nothing")
+}
+
+func TestReservationDayDates(t *testing.T) {
+	assert.Equal(t, []string{"2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23"}, reservationDayDates("2026-12-21"))
+	assert.Equal(t, []string{"9999-12-29", "9999-12-30", "9999-12-31"}, reservationDayDates("9999-12-31"))
+	assert.Equal(t, []string{"0001-01-01", "0001-01-02", "0001-01-03"}, reservationDayDates("0001-01-01"))
+}
+
+func TestReserveSlot_LastDayOfTheCalendar(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	request := facade4calendariustest.ConformanceRecurringRequest("far-future")
+	request.Slots[0].Weekdays = []calendariusmodels.WeekdayCode{calendariusmodels.Friday} // 9999-12-31 is a Friday
+	id := rsCreate(t, f, request)
+	dublin, _ := time.LoadLocation("Europe/Dublin")
+	held := rsReservation(18, 0, 30, "h", "r1")
+	held.StartsAt = time.Date(9999, time.December, 31, 18, 0, 0, 0, dublin)
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "9999-12-31", held))
+	day, exists := rsDayOn(t, db, "9999-12-31")
+	require.True(t, exists)
+	assert.Len(t, day.Data.HappeningAdjustments[id].Slots["0"].Reservations, 1)
+}
+
+func TestReleaseMarkersNeverMatchRequestIDs(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
+	marker := dbo4calendarius.ReleasedReservationKey("h", "r1")
+
+	// Release first: an ordinary write cannot use the marker as its ID.
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(18, 0, 30, "h", "r1")))
+	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "h", "r1"))
+	assert.ErrorIs(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "away", marker), calendariusmodels.ErrInvalidRecurringRequest)
+	day, _ := rsDay(t, db)
+	assert.Nil(t, day.Data.HappeningAdjustments[id].Slots["0"].Cancellation)
+
+	// An ordinary ID first, on the next week's occurrence: an ID shaped like
+	// a marker but without the reserved prefix does not count as a release,
+	// so h/r1 still holds there.
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "2026-10-29", "away", marker[1:]))
+	nextWeek := rsReservation(18, 0, 30, "h", "r1")
+	nextWeek.StartsAt = nextWeek.StartsAt.AddDate(0, 0, 7)
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-29", nextWeek))
+	day, _ = rsDayOn(t, db, "2026-10-29")
+	adjustment := day.Data.HappeningAdjustments[id].Slots["0"]
+	assert.Len(t, adjustment.Reservations, 1)
+	assert.Equal(t, []string{marker[1:]}, adjustment.RequestIDs)
+}
+
 func TestReserveSlot_StoresApprovedShapeAndReleaseIsFinal(t *testing.T) {
 	ctx := context.Background()
 	f, db := newRecurringScheduleTestFacade(t)
@@ -399,6 +476,15 @@ func TestReserveSlot_ConcurrentReservationsOfOneContactSerialise(t *testing.T) {
 				reserveAs(id, "0", "2026-10-22", rsReservation(18, 15, 30, "booking/a", "a")),
 				reserveAs(id, "late", "2026-10-22", rsReservation(18, 30, 30, "booking/b", "b"))))
 			assert.Equal(t, 1, countReservations(t, db, "2026-10-22"))
+		})
+		t.Run("day records two days apart", func(t *testing.T) {
+			f, db := newRecurringScheduleTestFacade(t)
+			westID := rsCreate(t, f, rsFarZoneRequest("west", "Pacific/Pago_Pago", calendariusmodels.Sunday, "23:00"))
+			eastID := rsCreate(t, f, rsFarZoneRequest("east", "Pacific/Kiritimati", calendariusmodels.Tuesday, "00:00"))
+			requireExactlyOneCommitted(t, raceReservations(f,
+				reserveAs(westID, "0", "2026-12-20", rsFarZoneHold("booking/a")),
+				reserveAs(eastID, "0", "2026-12-22", rsFarZoneHold("booking/b"))))
+			assert.Equal(t, 1, countReservations(t, db, "2026-12-20", "2026-12-22"))
 		})
 		t.Run("neighbouring day records", func(t *testing.T) {
 			f, db := newRecurringScheduleTestFacade(t)

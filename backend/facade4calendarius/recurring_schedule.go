@@ -22,6 +22,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/strongoapp/with"
@@ -275,26 +276,55 @@ func loadOccurrenceDay(txCtx context.Context, tx dal.ReadwriteTransaction, param
 	return o, nil
 }
 
-// loadReservationDays reads the day records of localDate-1, localDate and
-// localDate+1 (in that order) in one call; missing records stay empty.
-// localDate must be a valid YYYY-MM-DD date.
-func loadReservationDays(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, localDate string) ([3]dbo4calendarius.CalendarDayEntry, error) {
+// reservationDayDates returns the dates localDate-2 .. localDate+2 (see
+// contract4calendarius.RecurringScheduleFacade.ReserveSlot for why two days
+// suffice), leaving out those outside years 1..9999, which have no day
+// record. localDate must be a valid YYYY-MM-DD date.
+func reservationDayDates(localDate string) []string {
 	day, _ := time.Parse(time.DateOnly, localDate)
-	var days [3]dbo4calendarius.CalendarDayEntry
-	records := make([]dalrecord.Record, len(days))
-	for i := range days {
-		days[i] = dbo4calendarius.NewCalendarDayEntry(spaceID, day.AddDate(0, 0, i-1).Format(time.DateOnly))
-		records[i] = days[i].Record
+	dates := make([]string, 0, 5)
+	for offset := -2; offset <= 2; offset++ {
+		if d := day.AddDate(0, 0, offset); d.Year() >= 1 && d.Year() <= 9999 {
+			dates = append(dates, d.Format(time.DateOnly))
+		}
 	}
-	if err := tx.GetMulti(ctx, records); err != nil {
-		return days, fmt.Errorf("failed to get calendar day records: %w", err)
+	return dates
+}
+
+// reservationReads are what ReserveSlot reads, in one GetMulti, before it
+// writes: the neighbouring day records, localDate's among them, and the
+// reserved contact.
+type reservationReads struct {
+	days    []dbo4calendarius.CalendarDayEntry
+	target  dbo4calendarius.CalendarDayEntry
+	contact dalrecord.Record
+}
+
+// loadReservationReads reads the day records of reservationDayDates and the
+// Contactus contact record; missing records stay empty. contactID must be a
+// valid contact ID (SlotReservation.Validate).
+func loadReservationReads(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, localDate, contactID string) (r reservationReads, err error) {
+	dates := reservationDayDates(localDate)
+	records := make([]dalrecord.Record, 0, len(dates)+1)
+	for _, date := range dates {
+		day := dbo4calendarius.NewCalendarDayEntry(spaceID, date)
+		if date == localDate {
+			r.target = day
+		}
+		r.days = append(r.days, day)
+		records = append(records, day.Record)
 	}
-	return days, nil
+	r.contact = dal4contactus.NewContactRecord(spaceID, contactID)
+	records = append(records, r.contact)
+	if err = tx.GetMulti(ctx, records); err != nil {
+		return r, fmt.Errorf("failed to get calendar day and contact records: %w", err)
+	}
+	return r, nil
 }
 
 // reservationConflict reports whether any reservation stored on days blocks
 // reservation (another holder, same resource, overlapping interval).
-func reservationConflict(days [3]dbo4calendarius.CalendarDayEntry, reservation calendariusmodels.SlotReservation) bool {
+func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation calendariusmodels.SlotReservation) bool {
 	for _, day := range days {
 		for _, happeningAdjustment := range day.Data.HappeningAdjustments {
 			if happeningAdjustment == nil {
@@ -470,7 +500,7 @@ func (f *RecurringScheduleFacade) CancelHappening(
 }
 
 // ReserveSlot implements contract4calendarius.RecurringScheduleFacade. The
-// day records of localDate-1, localDate and localDate+1 are read, every
+// day records of localDate-2 .. localDate+2 and the contact are read, every
 // reservation on them is checked for another holder of the same resource,
 // and the reservation is written to localDate's record, all in one
 // transaction: concurrent reservations of one resource serialise on those
@@ -504,29 +534,32 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 			if err = reservation.ValidateLocalDay(localDate, o.loc); err != nil {
 				return err
 			}
-			days, err := loadReservationDays(txCtx, tx, params.Space.ID, localDate)
+			reads, err := loadReservationReads(txCtx, tx, params.Space.ID, localDate, reservation.Resource.ItemID)
 			if err != nil {
 				return err
 			}
-			adjustment := slotAdjustmentForWrite(days[1].Data, happeningID, slotID)
+			adjustment := slotAdjustmentForWrite(reads.target.Data, happeningID, slotID)
 			if i := adjustment.FindReservation(reservation.Holder, reservation.RequestID); i >= 0 {
-				if adjustment.Reservations[i].Model().SameInterval(reservation) {
+				if adjustment.Reservations[i].Model().SameHold(reservation) {
 					return nil // identical repeat
 				}
-				return fmt.Errorf("%w: holder %q already reserved another interval under request %q",
+				return fmt.Errorf("%w: holder %q already reserved another interval or resource under request %q",
 					contract4calendarius.ErrRequestIDConflict, reservation.Holder, reservation.RequestID)
 			}
 			if adjustment.WasReleased(reservation.Holder, reservation.RequestID) {
 				return nil // released: a late retry holds nothing
 			}
-			if reservationConflict(days, reservation) {
+			if !reads.contact.Exists() {
+				return fmt.Errorf("%w: contact %q is not in space %s", calendariusmodels.ErrInvalidRecurringRequest, reservation.Resource.ItemID, spaceID)
+			}
+			if reservationConflict(reads.days, reservation) {
 				return contract4calendarius.ErrSlotTaken
 			}
 			adjustment.Reservations = append(adjustment.Reservations, dbo4calendarius.NewSlotReservation(reservation))
 			slices.SortFunc(adjustment.Reservations, func(a, b dbo4calendarius.SlotReservation) int {
 				return calendariusmodels.CompareSlotReservations(a.Model(), b.Model())
 			})
-			return saveCalendarDay(txCtx, tx, days[1], happeningID)
+			return saveCalendarDay(txCtx, tx, reads.target, happeningID)
 		})
 }
 

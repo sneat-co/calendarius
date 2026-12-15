@@ -71,9 +71,12 @@ func NewSlotReservation(v calendariusmodels.SlotReservation) SlotReservation {
 
 // ReleasedReservationKey is the entry a release records in the occurrence's
 // applied RequestIDs so a late retry of the same (holder, requestID) holds
-// nothing. The holder's length makes the key unambiguous.
+// nothing, e.g. "~released:2:cm:r1". It starts with the contract's reserved
+// prefix, which request IDs may not take, so it never matches one; the
+// holder's length makes it unambiguous.
 func ReleasedReservationKey(holder, requestID string) string {
-	return "reservation:" + strconv.Itoa(len(holder)) + ":" + holder + ":" + requestID
+	return calendariusmodels.RecurringRequestIDReservedPrefix + "released:" +
+		strconv.Itoa(len(holder)) + ":" + holder + ":" + requestID
 }
 
 // WasReleased reports whether holder's reservation under requestID was

@@ -15,6 +15,7 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendariustest"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
@@ -37,6 +38,16 @@ func newRecurringScheduleTestFacade(t *testing.T) (*RecurringScheduleFacade, dal
 	require.NoError(t, space.Data.Validate())
 	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return tx.Insert(ctx, space.Record)
+	}))
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		for _, contactID := range facade4calendariustest.ConformanceReservationContactIDs {
+			data := map[string]any{"title": contactID, "status": "active"}
+			contact := dalrecord.NewRecordWithData(dal4contactus.NewContactKey(space.ID, contactID), &data)
+			if err := tx.Set(ctx, contact); err != nil {
+				return err
+			}
+		}
+		return nil
 	}))
 	return NewRecurringScheduleFacade(db), db
 }
