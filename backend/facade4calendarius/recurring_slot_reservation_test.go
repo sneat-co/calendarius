@@ -315,3 +315,48 @@ func TestLegacyWritersKeepReservations(t *testing.T) {
 		return addCancellationToCalendarDayAdjustments(ctx, tx, cancelRequest, params, cancellation, day)
 	}), "slot not found")
 }
+
+func TestRemoveCancellationFromCalendarDay_SavesWhatRemains(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	created, err := f.CreateRecurringHappening(ctx, rsUser, rsSpace, facade4calendariustest.ConformanceRecurringRequest("c"))
+	require.NoError(t, err)
+	id := created.HappeningID
+	revoke := func(wrap func(dal.ReadwriteTransaction) dal.ReadwriteTransaction) error {
+		return db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			day := dbo4calendarius.NewCalendarDayEntry(rsSpace, "2026-10-22")
+			if err := tx.Get(ctx, day.Record); err != nil {
+				return err
+			}
+			return removeCancellationFromCalendarDay(ctx, wrap(tx), id, "0", day)
+		})
+	}
+	same := func(tx dal.ReadwriteTransaction) dal.ReadwriteTransaction { return tx }
+
+	// A cancelled occurrence holding a reservation: the cancellation goes,
+	// the reservation stays and the day is saved.
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(18, 0, 30, "h", "r1")))
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "away", "cancel"))
+	assert.ErrorContains(t, revoke(func(tx dal.ReadwriteTransaction) dal.ReadwriteTransaction {
+		return recurringFailTx{ReadwriteTransaction: tx, failSet: true}
+	}), "simulated set error")
+	require.NoError(t, revoke(same))
+	day, _ := rsDay(t, db)
+	adjustment := day.Data.HappeningAdjustments[id].Slots["0"]
+	assert.Nil(t, adjustment.Cancellation)
+	assert.Len(t, adjustment.Reservations, 1)
+
+	// A cancellation-only adjustment next to another happening's: the
+	// happening leaves the day, the other adjustment is kept.
+	cancellation := dbo4calendarius.Cancellation{At: time.Unix(1, 0).UTC(), By: dbmodels.ByUser{UID: rsUser}}
+	day.Data.HappeningIDs = []string{id, "other"}
+	day.Data.HappeningAdjustments = map[string]*dbo4calendarius.HappeningAdjustment{
+		id:      {Slots: map[string]*dbo4calendarius.SlotAdjustment{"0": {Cancellation: &cancellation}}},
+		"other": {Slots: map[string]*dbo4calendarius.SlotAdjustment{"x": {Cancellation: &cancellation}}},
+	}
+	rsSaveDay(t, db, day)
+	require.NoError(t, revoke(same))
+	day, _ = rsDay(t, db)
+	assert.Equal(t, []string{"other"}, day.Data.HappeningIDs)
+	assert.NotContains(t, day.Data.HappeningAdjustments, id)
+}

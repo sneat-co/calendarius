@@ -3,6 +3,7 @@ package facade4calendarius
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -90,11 +91,18 @@ func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTran
 		}
 		if happeningAdjustment.IsEmpty() {
 			delete(calendarDay.Data.HappeningAdjustments, happeningID)
+			calendarDay.Data.HappeningIDs = slices.DeleteFunc(calendarDay.Data.HappeningIDs, func(id string) bool { return id == happeningID })
 		}
 		if len(calendarDay.Data.HappeningAdjustments) == 0 {
 			if err := tx.Delete(ctx, calendarDay.Key); err != nil {
 				return fmt.Errorf("failed to delete calendar day record: %w", err)
 			}
+			return nil
+		}
+		// Something else stays on the day (the slot change, reservations or
+		// another happening's adjustment): save it without the cancellation.
+		if err := tx.Set(ctx, calendarDay.Record); err != nil {
+			return fmt.Errorf("failed to save calendar day record: %w", err)
 		}
 	}
 	return nil
