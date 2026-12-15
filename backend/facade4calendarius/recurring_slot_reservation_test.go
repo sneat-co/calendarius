@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -579,4 +580,20 @@ func TestLegacyWritersKeepAppliedRequestIDs(t *testing.T) {
 	adjustment = day.Data.HappeningAdjustments[id].Slots["0"]
 	assert.Nil(t, adjustment.Cancellation)
 	assert.Equal(t, []string{"cancel-1"}, adjustment.RequestIDs)
+}
+
+func TestReleaseSlotReservation_MaximumLengths(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
+	holder := strings.Repeat("h", calendariusmodels.SlotReservationHolderMaxBytes)
+	requestID := strings.Repeat("r", calendariusmodels.RecurringRequestIDMaxBytes)
+	held := rsReservation(18, 0, 30, holder, requestID)
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held))
+	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", holder, requestID))
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held))
+	day, _ := rsDay(t, db)
+	adjustment := day.Data.HappeningAdjustments[id].Slots["0"]
+	assert.Empty(t, adjustment.Reservations, "the late retry holds nothing")
+	assert.Equal(t, []string{dbo4calendarius.ReleasedReservationKey(holder, requestID)}, adjustment.RequestIDs)
 }
