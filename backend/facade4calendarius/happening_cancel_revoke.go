@@ -86,9 +86,13 @@ func removeCancellationFromHappeningBriefInSpaceModuleEntry(params *dal4calendar
 	}
 }
 
-// isCancellationCopy reports whether adjustment is the same-slot copy that a
-// single-date cancel stores for slot on date (addCancellationToCalendarDayAdjustments):
-// cancellation bookkeeping, not a real time change.
+// isCancellationCopy reports whether adjustment is provably the same-slot
+// copy that a single-date cancel of earlier releases stored for slot on date:
+// cancellation bookkeeping, not a real time change. Cancels no longer store
+// one. A stored copy is provable only while it still equals the current
+// weekly slot (date swapped in); after the series changes it cannot be told
+// from a real change made by AdjustSlot (sneat-cli sends a full weekly copy
+// with a new time), so it is kept.
 func isCancellationCopy(adjustment, slot *dbo4calendarius.HappeningSlot, date string) bool {
 	if adjustment == nil || slot == nil {
 		return false
@@ -101,10 +105,11 @@ func isCancellationCopy(adjustment, slot *dbo4calendarius.HappeningSlot, date st
 }
 
 // removeCancellationFromCalendarDay revokes the cancellation of the
-// occurrence (slotID, date) of happeningID on calendarDay. The same-slot
-// copy the cancel stored with it goes too, so the occurrence follows the
-// weekly slot again; a real time change, reservations and applied request
-// IDs stay. slot is the happening's current slot (nil if it is gone).
+// occurrence (slotID, date) of happeningID on calendarDay. A provable
+// same-slot copy an earlier cancel stored goes too (isCancellationCopy), so
+// the occurrence follows the weekly slot again; a real time change,
+// reservations and applied request IDs stay. slot is the happening's current
+// slot (nil if it is gone).
 func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID, slotID string, slot *dbo4calendarius.HappeningSlot, date string, calendarDay dbo4calendarius.CalendarDayEntry) error {
 	if happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(happeningID, slotID); slotAdjustment != nil && slotAdjustment.Cancellation != nil {
 		slotAdjustment.Cancellation = nil

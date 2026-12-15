@@ -1,0 +1,151 @@
+package facade4calendarius
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
+	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendariustest"
+	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// cancelCopyFixture is a Thursday 18:00 Dublin series (rsCreate) with the
+// helpers to cancel and revoke its 2026-10-22 occurrence and change the
+// series.
+type cancelCopyFixture struct {
+	t       *testing.T
+	f       *RecurringScheduleFacade
+	db      dal.DB
+	id      string
+	userCtx facade.ContextWithUser
+	request dto4calendarius.CancelHappeningRequest
+}
+
+func newCancelCopyFixture(t *testing.T) cancelCopyFixture {
+	f, db := newRecurringScheduleTestFacade(t)
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
+	return cancelCopyFixture{
+		t: t, f: f, db: db, id: id,
+		userCtx: facade.NewContextWithUserID(facade.WithSneatDB(context.Background(), db), rsUser),
+		request: dto4calendarius.CancelHappeningRequest{
+			HappeningRequest: dto4calendarius.HappeningRequest{
+				SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: rsSpace}, HappeningID: id, HappeningType: dbo4calendarius.HappeningTypeRecurring,
+			},
+			Date: "2026-10-22", SlotID: "0",
+		},
+	}
+}
+
+// changeSeries edits the stored weekly slot.
+func (x cancelCopyFixture) changeSeries(change func(slot *dbo4calendarius.HappeningSlot)) {
+	x.t.Helper()
+	ctx := context.Background()
+	happening := dbo4calendarius.NewHappeningEntry(rsSpace, x.id)
+	require.NoError(x.t, x.db.Get(ctx, happening.Record))
+	change(happening.Data.Slots["0"])
+	require.NoError(x.t, x.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, happening.Record)
+	}))
+}
+
+func (x cancelCopyFixture) series() dbo4calendarius.HappeningSlot {
+	x.t.Helper()
+	happening := dbo4calendarius.NewHappeningEntry(rsSpace, x.id)
+	require.NoError(x.t, x.db.Get(context.Background(), happening.Record))
+	return *happening.Data.Slots["0"]
+}
+
+// start is the 2026-10-22 occurrence's effective start, Dublin wall clock.
+func (x cancelCopyFixture) start() (string, bool) {
+	x.t.Helper()
+	dublin, _ := time.LoadLocation("Europe/Dublin")
+	from := time.Date(2026, time.October, 22, 0, 0, 0, 0, dublin)
+	occurrences, err := x.f.ExpandOccurrences(context.Background(), rsSpace, x.id, "", from, from.AddDate(0, 0, 1))
+	require.NoError(x.t, err)
+	require.Len(x.t, occurrences, 1)
+	return occurrences[0].Start.In(dublin).Format("15:04"), occurrences[0].Cancelled
+}
+
+func toNineteen(slot *dbo4calendarius.HappeningSlot) {
+	slot.Start.Time, slot.End.Time = "19:00", "20:00"
+}
+
+// A cancel stores only the cancellation, so a revoke after the series
+// changed (time, or location and then time) follows the series.
+func TestRevokeFollowsTheSeriesChangedWhileCancelled(t *testing.T) {
+	for name, change := range map[string][]func(*dbo4calendarius.HappeningSlot){
+		"time": {toNineteen},
+		"location, then time after the revoke": {func(slot *dbo4calendarius.HappeningSlot) {
+			slot.Locations = []dbo4calendarius.Location{{Type: "online", Title: "Zoom"}}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newCancelCopyFixture(t)
+			require.NoError(t, CancelHappening(x.userCtx, x.request))
+			day, _ := rsDay(t, x.db)
+			_, adjustment := day.Data.GetAdjustment(x.id, "0")
+			require.NotNil(t, adjustment.Cancellation)
+			assert.Nil(t, adjustment.Adjustment, "no copy of the weekly slot")
+			for _, c := range change {
+				x.changeSeries(c)
+			}
+			require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
+			_, exists := rsDay(t, x.db)
+			assert.False(t, exists, "nothing is left on the day")
+			x.changeSeries(toNineteen)
+			got, cancelled := x.start()
+			assert.Equal(t, "19:00", got)
+			assert.False(t, cancelled)
+		})
+	}
+}
+
+// legacyCancel stores what a cancel of an earlier release stored: the
+// cancellation with a copy of the weekly slot, date swapped in.
+func (x cancelCopyFixture) legacyCancel() {
+	x.t.Helper()
+	copied := x.series()
+	copied.Start.Date = x.request.Date
+	cancellation := CreateCancellation(rsUser, "")
+	day := dbo4calendarius.NewCalendarDayEntry(rsSpace, x.request.Date)
+	day.Data.HappeningIDs = []string{x.id}
+	day.Data.HappeningAdjustments = map[string]*dbo4calendarius.HappeningAdjustment{x.id: {
+		Slots: map[string]*dbo4calendarius.SlotAdjustment{"0": {Adjustment: &copied, Cancellation: &cancellation}},
+	}}
+	rsSaveDay(x.t, x.db, day)
+}
+
+// A copy stored by an earlier release is dropped on revoke while it still
+// equals the series: the occurrence then follows later series changes.
+func TestRevokeDropsAProvableLegacyCopy(t *testing.T) {
+	x := newCancelCopyFixture(t)
+	x.legacyCancel()
+	got, cancelled := x.start()
+	require.Equal(t, "18:00", got)
+	require.True(t, cancelled)
+	require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
+	_, exists := rsDay(t, x.db)
+	assert.False(t, exists, "the copy went with the cancellation")
+	x.changeSeries(toNineteen)
+	got, _ = x.start()
+	assert.Equal(t, "19:00", got)
+}
+
+// Residual, documented: once the series changed, a copy stored by an
+// earlier release cannot be told from a real time change (sneat-cli sends a
+// full weekly copy with the new time), so revoke keeps it as the date's time.
+func TestRevokeKeepsALegacyCopyThatNoLongerMatchesTheSeries(t *testing.T) {
+	x := newCancelCopyFixture(t)
+	x.legacyCancel()
+	x.changeSeries(toNineteen)
+	require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
+	got, cancelled := x.start()
+	assert.Equal(t, "18:00", got)
+	assert.False(t, cancelled)
+}

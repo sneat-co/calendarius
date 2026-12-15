@@ -60,11 +60,8 @@ func TestCancelSlotOccurrence_SuppressesOnlyThatDate(t *testing.T) {
 	if slotAdjustment == nil || slotAdjustment.Cancellation == nil {
 		t.Fatalf("expected a stored cancellation, got: %+v", day.HappeningAdjustments)
 	}
-	if slotAdjustment.Adjustment == nil || slotAdjustment.Adjustment.Start.Date != cancelledDate {
-		t.Fatalf("expected Adjustment.Start.Date=%s so Occurrences() can suppress it, got: %+v", cancelledDate, slotAdjustment.Adjustment)
-	}
-	if slotAdjustment.Adjustment.Start.Time != "16:00" {
-		t.Fatalf("expected original slot time to be retained, got: %q", slotAdjustment.Adjustment.Start.Time)
+	if slotAdjustment.Adjustment != nil {
+		t.Fatalf("expected only the cancellation (no copy of the weekly slot), got: %+v", slotAdjustment.Adjustment)
 	}
 
 	happening := new(dbo4calendarius.HappeningDbo)
@@ -73,16 +70,19 @@ func TestCancelSlotOccurrence_SuppressesOnlyThatDate(t *testing.T) {
 		t.Fatalf("read happening: %v", err)
 	}
 
+	// The expander reads the day record's cancellation by date: the
+	// cancelled date is flagged, next week's occurrence is not.
 	loc := time.UTC
 	from := time.Date(2026, 9, 8, 0, 0, 0, 0, loc)
 	to := time.Date(2026, 9, 22, 0, 0, 0, 0, loc)
-	adj, _ := day.GetAdjustment(happeningID, "")
-	occurrences := dbo4calendarius.Occurrences(happening.Slots, adj, from, to, loc)
-	if len(occurrences) != 1 {
-		t.Fatalf("expected exactly 1 occurrence (the cancelled date suppressed, next week kept), got %d: %+v", len(occurrences), occurrences)
+	days := map[string]*dbo4calendarius.CalendarDayDbo{cancelledDate: day}
+	occurrences, err := dbo4calendarius.ExpandRecurring(happeningID, happening.Slots, &happening.Adjustments, days, from, to, loc)
+	if err != nil {
+		t.Fatalf("ExpandRecurring: %v", err)
 	}
-	if got := occurrences[0].Start.Format("2006-01-02"); got != nextWeek {
-		t.Fatalf("expected the surviving occurrence to be %s, got %s", nextWeek, got)
+	if len(occurrences) != 2 || occurrences[0].LocalDate != cancelledDate || !occurrences[0].Cancelled ||
+		occurrences[0].Start.Format("15:04") != "16:00" || occurrences[1].LocalDate != nextWeek || occurrences[1].Cancelled {
+		t.Fatalf("expected %s cancelled at 16:00 and %s live, got %+v", cancelledDate, nextWeek, occurrences)
 	}
 }
 

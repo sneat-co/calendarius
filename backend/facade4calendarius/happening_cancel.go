@@ -142,22 +142,16 @@ func addCancellationToCalendarDayAdjustments(
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(params.Happening.ID, request.SlotID)
 	modified := slotAdjustment == nil
 	if slotAdjustment == nil {
-		slot := params.Happening.Data.GetSlot(request.SlotID)
-		if slot == nil {
+		if params.Happening.Data.GetSlot(request.SlotID) == nil {
 			return fmt.Errorf("%w: slot not found by SlotID=%v", facade.ErrBadRequest, request.SlotID)
 		}
-		// Occurrences() suppresses a cancelled occurrence by matching
-		// SlotAdjustment.Adjustment.Start.Date against the walked calendar
-		// date (dbo4calendarius/occurrences.go). Store a same-slot copy with
-		// the date swapped in (time and everything else unchanged) so a
-		// cancel-only adjustment (no move) still round-trips through the
-		// occurrence expander instead of silently having no effect on it.
-		adjustedSlot := *slot
-		adjustedSlot.Start.Date = request.Date
-		slotAdjustment = &dbo4calendarius.SlotAdjustment{
-			Adjustment:   &adjustedSlot,
-			Cancellation: &cancellation,
-		}
+		// Only the cancellation is stored: the day record's date and the
+		// slot ID identify the occurrence, and the expander
+		// (dbo4calendarius.ExpandRecurring) reads the cancellation directly.
+		// Earlier releases also stored a copy of the weekly slot; once the
+		// series changes, such a copy cannot be told from a real time change
+		// (see removeCancellationFromCalendarDay).
+		slotAdjustment = &dbo4calendarius.SlotAdjustment{Cancellation: &cancellation}
 		if happeningAdjustment == nil {
 			happeningAdjustment = new(dbo4calendarius.HappeningAdjustment)
 			if calendarDay.Data.HappeningAdjustments == nil {
@@ -171,9 +165,6 @@ func addCancellationToCalendarDayAdjustments(
 		}
 		happeningAdjustment.Slots[request.SlotID] = slotAdjustment
 	}
-	// An existing slot adjustment (a real time change, reservations or
-	// applied request IDs) gets only the cancellation: a same-slot copy there
-	// would read as a timing change once the cancellation is revoked.
 	if !slices.Contains(calendarDay.Data.HappeningIDs, params.Happening.ID) {
 		calendarDay.Data.HappeningIDs = append(calendarDay.Data.HappeningIDs, params.Happening.ID)
 		dayUpdates = append(dayUpdates, update.ByFieldName("happeningIDs", calendarDay.Data.HappeningIDs))
