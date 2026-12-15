@@ -175,8 +175,8 @@ func (x cancelCopyFixture) legacyCancel() {
 	rsSaveDay(x.t, x.db, day)
 }
 
-// A copy stored by an earlier release reads like a time change: revoke keeps
-// it until the one-off cleanup (migrations4calendarius) removes it.
+// A copy stored by an earlier release reads like a time change, and revoke
+// keeps it: nothing infers that a stored slot is cancellation bookkeeping.
 func TestRevokeKeepsALegacyCopy(t *testing.T) {
 	x := newCancelCopyFixture(t)
 	x.legacyCancel()

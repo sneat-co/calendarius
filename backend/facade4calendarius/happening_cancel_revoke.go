@@ -87,9 +87,9 @@ func removeCancellationFromHappeningBriefInSpaceModuleEntry(params *dal4calendar
 // occurrence (slotID, date) of happeningID on calendarDay. Only the
 // cancellation goes: a time change, reservations and applied request IDs
 // stay, and the entry is pruned when nothing else remains. A stored time
-// change is never inferred to be cancellation bookkeeping (cancels store
-// none; copies stored by earlier releases are removed by
-// migrations4calendarius.DropCancellationCopies).
+// change is never inferred to be cancellation bookkeeping: cancels store
+// none, and a copy stored by an earlier release is kept like any time change
+// (existing day records are deleted at deploy, founder ruling 2026-12-15).
 func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID, slotID string, calendarDay dbo4calendarius.CalendarDayEntry) error {
 	if happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(happeningID, slotID); slotAdjustment != nil && slotAdjustment.Cancellation != nil {
 		slotAdjustment.Cancellation = nil
