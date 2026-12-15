@@ -41,7 +41,7 @@ func rsReservation(hour, minute, minutes int, holder, requestID string) calendar
 	}
 }
 
-// rsHolder is the conformance holder ref (a Commitius session) with itemID.
+// rsHolder is the conformance holder ref with itemID.
 func rsHolder(itemID string) coretypes.ItemRef {
 	return facade4calendariustest.ConformanceReservationHolder(itemID)
 }
@@ -227,7 +227,7 @@ func TestReserveSlot_StoresApprovedShapeAndReleaseIsFinal(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"reservations":[{"startsAt":"2026-10-22T17:30:00Z","minutes":30,`+
 		`"resource":{"module":"contactus","collection":"contacts","itemID":"c_ana"},`+
-		`"holder":{"module":"commitius","collection":"cmSessions","itemID":"ab12"},"requestID":"r1"}]}`, string(raw))
+		`"holder":{"module":"commitius","collection":"orders","itemID":"ab12"},"requestID":"r1"}]}`, string(raw))
 	assert.Equal(t, []string{id}, day.Data.HappeningIDs)
 
 	// Releasing remembers the pair on the occurrence, so the slot adjustment

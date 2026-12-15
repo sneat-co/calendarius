@@ -226,7 +226,7 @@ describe("CalendarDay", () => {
             },
             holder: {
               module: "commitius",
-              collection: "cmSessions",
+              collection: "orders",
               itemID: "a",
             },
             requestID: "r1",

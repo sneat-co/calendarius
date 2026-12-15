@@ -49,7 +49,7 @@ type SlotAdjustment struct {
 // SlotReservation is the stored form of calendariusmodels.SlotReservation,
 // e.g. {"startsAt":"2026-12-21T10:00:00Z","minutes":30,
 // "resource":{"module":"contactus","collection":"contacts","itemID":"c_ana"},
-// "holder":{"module":"commitius","collection":"cmSessions","itemID":"ab12"},
+// "holder":{"module":"commitius","collection":"orders","itemID":"o_ab12"},
 // "requestID":"r1"}.
 type SlotReservation struct {
 	StartsAt  time.Time         `json:"startsAt" firestore:"startsAt"` // UTC
@@ -71,7 +71,7 @@ func NewSlotReservation(v calendariusmodels.SlotReservation) SlotReservation {
 
 // ReleasedReservationKey is the entry a release records in the occurrence's
 // applied RequestIDs so a late retry of the same (holder, requestID) holds
-// nothing, e.g. "~released:commitius:cmSessions:ab12:r1". It starts with the
+// nothing, e.g. "~released:commitius:orders:o_ab12:r1". It starts with the
 // contract's reserved prefix, which request IDs may not take, so it never
 // matches one, and calendariusmodels.AppendRequestID keeps these records
 // apart from request IDs. It is unambiguous: the holder's module, collection

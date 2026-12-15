@@ -27,8 +27,18 @@ import (
 func newRecurringScheduleTestFacade(t *testing.T) (*RecurringScheduleFacade, dal.DB) {
 	t.Helper()
 	db := sneatcoretesting.NewMemoryDB()
+	for _, spaceID := range []string{facade4calendariustest.RecurringScheduleConformanceSpaceID, facade4calendariustest.ConformanceSecondSpaceID} {
+		seedRecurringScheduleTestSpace(t, db, coretypes.SpaceID(spaceID))
+	}
+	return NewRecurringScheduleFacade(db), db
+}
+
+// seedRecurringScheduleTestSpace stores a Space with the conformance user as
+// member and the conformance contacts (active ones and the deleted one).
+func seedRecurringScheduleTestSpace(t *testing.T, db dal.DB, spaceID coretypes.SpaceID) {
+	t.Helper()
 	now := time.Unix(1, 0).UTC()
-	space := dbo4spaceus.NewSpaceEntry(coretypes.SpaceID(facade4calendariustest.RecurringScheduleConformanceSpaceID))
+	space := dbo4spaceus.NewSpaceEntry(spaceID)
 	space.Data.Type = coretypes.SpaceTypeFamily
 	space.Data.Title = "Recurring schedule conformance"
 	space.Data.Status = dbmodels.StatusActive
@@ -53,7 +63,6 @@ func newRecurringScheduleTestFacade(t *testing.T) (*RecurringScheduleFacade, dal
 		}
 		return nil
 	}))
-	return NewRecurringScheduleFacade(db), db
 }
 
 func TestRecurringScheduleFacadeConformance(t *testing.T) {

@@ -89,7 +89,7 @@ func TestCancellation_Validate(t *testing.T) {
 }
 
 func testHolder(itemID string) coretypes.ItemRef {
-	return coretypes.ItemRef{ExtID: "commitius", Collection: "cmSessions", ItemID: itemID}
+	return coretypes.ItemRef{ExtID: "commitius", Collection: "orders", ItemID: itemID}
 }
 
 func testReservation(minute int, holder, requestID string) SlotReservation {
@@ -102,8 +102,8 @@ func TestSlotAdjustment_WasReleased(t *testing.T) {
 	adjustment := &SlotAdjustment{RequestIDs: []string{"r1", ReleasedReservationKey(testHolder("h"), "r2")}}
 	assert.True(t, adjustment.WasReleased(testHolder("h"), "r2"))
 	assert.False(t, adjustment.WasReleased(testHolder("h"), "r1"), "a bare request ID is another writer's")
-	assert.False(t, adjustment.WasReleased(coretypes.ItemRef{ExtID: "togethered", Collection: "cmSessions", ItemID: "h"}, "r2"), "another module's holder")
-	assert.Equal(t, "~released:commitius:cmSessions:a_b:c", ReleasedReservationKey(testHolder("a_b"), "c"))
+	assert.False(t, adjustment.WasReleased(coretypes.ItemRef{ExtID: "togethered", Collection: "orders", ItemID: "h"}, "r2"), "another module's holder")
+	assert.Equal(t, "~released:commitius:orders:a_b:c", ReleasedReservationKey(testHolder("a_b"), "c"))
 	assert.Error(t, calendariusmodels.ValidateRecurringRequestID(ReleasedReservationKey(testHolder("h"), "r2")), "no request ID can match it")
 	assert.NotEqual(t, ReleasedReservationKey(testHolder("a"), "b:c"), ReleasedReservationKey(testHolder("a_b"), "c"))
 }
@@ -181,7 +181,7 @@ func TestSlotReservation_Conversions(t *testing.T) {
 	assert.NoError(t, err)
 	assert.JSONEq(t, `{"startsAt":"2026-12-21T10:00:00Z","minutes":30,`+
 		`"resource":{"module":"contactus","collection":"contacts","itemID":"c_ana"},`+
-		`"holder":{"module":"commitius","collection":"cmSessions","itemID":"ab12"},"requestID":"r1"}`, string(raw))
+		`"holder":{"module":"commitius","collection":"orders","itemID":"ab12"},"requestID":"r1"}`, string(raw))
 	assert.True(t, stored.Model().StartsAt.Equal(model.StartsAt))
 
 	adjustment := &SlotAdjustment{Reservations: []SlotReservation{stored, testReservation(30, "b", "r2")}}
