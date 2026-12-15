@@ -1,9 +1,7 @@
 package facade4calendarius
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -55,8 +53,7 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 				removeCancellationFromHappeningBriefInSpaceModuleEntry(params)
 			}
 			if request.Date != "" {
-				slot := params.Happening.Data.GetSlot(request.SlotID)
-				if err = removeCancellationFromCalendarDay(ctx, tx, params.Happening.ID, request.SlotID, slot, request.Date, calendarDay); err != nil {
+				if err = removeCancellationFromCalendarDay(ctx, tx, params.Happening.ID, request.SlotID, calendarDay); err != nil {
 					return fmt.Errorf("failed to remove cancellation from calendar day record: %w", err)
 				}
 			}
@@ -86,36 +83,16 @@ func removeCancellationFromHappeningBriefInSpaceModuleEntry(params *dal4calendar
 	}
 }
 
-// isCancellationCopy reports whether adjustment is provably the same-slot
-// copy that a single-date cancel of earlier releases stored for slot on date:
-// cancellation bookkeeping, not a real time change. Cancels no longer store
-// one. A stored copy is provable only while it still equals the current
-// weekly slot (date swapped in); after the series changes it cannot be told
-// from a real change made by AdjustSlot (sneat-cli sends a full weekly copy
-// with a new time), so it is kept.
-func isCancellationCopy(adjustment, slot *dbo4calendarius.HappeningSlot, date string) bool {
-	if adjustment == nil || slot == nil {
-		return false
-	}
-	expected := *slot
-	expected.Start.Date = date
-	got, gotErr := json.Marshal(adjustment)
-	want, wantErr := json.Marshal(&expected)
-	return gotErr == nil && wantErr == nil && bytes.Equal(got, want)
-}
-
 // removeCancellationFromCalendarDay revokes the cancellation of the
-// occurrence (slotID, date) of happeningID on calendarDay. A provable
-// same-slot copy an earlier cancel stored goes too (isCancellationCopy), so
-// the occurrence follows the weekly slot again; a real time change,
-// reservations and applied request IDs stay. slot is the happening's current
-// slot (nil if it is gone).
-func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID, slotID string, slot *dbo4calendarius.HappeningSlot, date string, calendarDay dbo4calendarius.CalendarDayEntry) error {
+// occurrence (slotID, date) of happeningID on calendarDay. Only the
+// cancellation goes: a time change, reservations and applied request IDs
+// stay, and the entry is pruned when nothing else remains. A stored time
+// change is never inferred to be cancellation bookkeeping (cancels store
+// none; copies stored by earlier releases are removed by
+// migrations4calendarius.DropCancellationCopies).
+func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID, slotID string, calendarDay dbo4calendarius.CalendarDayEntry) error {
 	if happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(happeningID, slotID); slotAdjustment != nil && slotAdjustment.Cancellation != nil {
 		slotAdjustment.Cancellation = nil
-		if isCancellationCopy(slotAdjustment.Adjustment, slot, date) {
-			slotAdjustment.Adjustment = nil
-		}
 		if slotAdjustment.IsEmpty() {
 			delete(happeningAdjustment.Slots, slotID)
 		}

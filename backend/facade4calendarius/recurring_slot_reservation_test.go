@@ -636,7 +636,7 @@ func TestRemoveCancellationFromCalendarDay_SavesWhatRemains(t *testing.T) {
 			if err := tx.Get(ctx, day.Record); err != nil {
 				return err
 			}
-			return removeCancellationFromCalendarDay(ctx, wrap(tx), id, "0", nil, "2026-10-22", day)
+			return removeCancellationFromCalendarDay(ctx, wrap(tx), id, "0", day)
 		})
 	}
 	same := func(tx dal.ReadwriteTransaction) dal.ReadwriteTransaction { return tx }
@@ -723,7 +723,7 @@ func TestLegacyWritersKeepAppliedRequestIDs(t *testing.T) {
 	assert.Nil(t, adjustment.Adjustment)
 	assert.NotNil(t, adjustment.Cancellation)
 	inDay(func(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry) error {
-		return removeCancellationFromCalendarDay(ctx, tx, id, "0", nil, "2026-10-22", day)
+		return removeCancellationFromCalendarDay(ctx, tx, id, "0", day)
 	})
 	day, _ = rsDay(t, db)
 	adjustment = day.Data.HappeningAdjustments[id].Slots["0"]
@@ -749,46 +749,35 @@ func TestReleaseSlotReservation_MaximumLengths(t *testing.T) {
 	assert.Equal(t, []string{dbo4calendarius.ReleasedReservationKey(holder, requestID)}, adjustment.RequestIDs)
 }
 
-// A single-date cancel and its revoke leave no timing override behind: when
-// the weekly slot later moves from 18:00 to 19:00, that date follows it.
-// "legacy copy next to a hold" is a cancel stored by an earlier release (with
-// a same-slot copy) sitting next to a reservation: revoke must recognise and
-// drop the copy and keep the reservation. A new hold on a cancelled
-// occurrence is refused (TestReserveSlot_CancelledOccurrence).
-func TestLegacyCancelRevokeLeavesNoTimingOverride(t *testing.T) {
-	for _, reserve := range []string{"never", "before cancel", "legacy copy next to a hold"} {
-		t.Run(reserve, func(t *testing.T) {
-			x := newCancelCopyFixture(t)
-			f, db, id := x.f, x.db, x.id
-			if reserve != "never" {
-				require.NoError(t, rsErr(f.ReserveSlot(context.Background(), rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(18, 0, 30, "h", "r1"))))
-			}
-			if reserve == "legacy copy next to a hold" {
-				day, _ := rsDay(t, db)
-				copied := x.series()
-				copied.Start.Date = "2026-10-22"
-				cancellation := CreateCancellation(rsUser, "")
-				adjustment := day.Data.HappeningAdjustments[id].Slots["0"]
-				adjustment.Adjustment, adjustment.Cancellation = &copied, &cancellation
-				rsSaveDay(t, db, day)
-			} else {
-				require.NoError(t, CancelHappening(x.userCtx, x.request))
-			}
-			require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
-			x.changeSeries(toNineteen)
+// A single-date cancel and its revoke leave no timing override behind, with
+// or without a reservation on the date and through either cancel writer:
+// when the weekly slot later moves from 18:00 to 19:00, that date follows
+// it. A new hold on a cancelled occurrence is refused
+// (TestReserveSlot_LegacyHappeningLevelCancellation, conformance).
+func TestCancelRevokeLeavesNoTimingOverride(t *testing.T) {
+	for entry, cancel := range cancelEntryPoints {
+		for _, reserve := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, reservation=%v", entry, reserve), func(t *testing.T) {
+				x := newCancelCopyFixture(t)
+				if reserve {
+					require.NoError(t, rsErr(x.f.ReserveSlot(context.Background(), rsUser, rsSpace, x.id, "0", "2026-10-22", rsReservation(18, 0, 30, "h", "r1"))))
+				}
+				require.NoError(t, cancel(x))
+				require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
+				x.changeSeries(toNineteen)
 
-			got, cancelled := x.start()
-			assert.Equal(t, "19:00", got)
-			assert.False(t, cancelled)
-			if reserve == "never" {
-				_, exists := rsDay(t, db)
-				assert.False(t, exists, "nothing is left on the day")
-			} else {
-				assert.Len(t, rsListed(t, f, id), 1, "the reservation stays")
-				day, _ := rsDay(t, db)
-				assert.Nil(t, day.Data.HappeningAdjustments[id].Slots["0"].Adjustment)
-			}
-		})
+				got, cancelled := x.start()
+				assert.Equal(t, "19:00", got)
+				assert.False(t, cancelled)
+				if adjustment := x.adjustment(); adjustment != nil {
+					assert.Nil(t, adjustment.Adjustment)
+					assert.Nil(t, adjustment.Cancellation)
+				}
+				if reserve {
+					assert.Len(t, rsListed(t, x.f, x.id), 1, "the reservation stays")
+				}
+			})
+		}
 	}
 }
 
@@ -850,21 +839,6 @@ func TestRevokeKeepsARealTimeOverride(t *testing.T) {
 			})
 		}
 	}
-}
-
-func TestIsCancellationCopy(t *testing.T) {
-	slot := &dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
-		Timing: dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Date: "2026-10-01", Time: "18:00"}},
-	}}
-	cancelCopy := *slot
-	cancelCopy.Start.Date = "2026-10-22"
-	moved := cancelCopy
-	moved.Start.Time = "18:30"
-	assert.True(t, isCancellationCopy(&cancelCopy, slot, "2026-10-22"))
-	assert.False(t, isCancellationCopy(&moved, slot, "2026-10-22"), "a real time change")
-	assert.False(t, isCancellationCopy(&cancelCopy, slot, "2026-10-29"), "another date")
-	assert.False(t, isCancellationCopy(nil, slot, "2026-10-22"))
-	assert.False(t, isCancellationCopy(&cancelCopy, nil, "2026-10-22"), "the slot is gone")
 }
 
 func TestSpaceLevelWritesRefuseAMalformedSpaceID(t *testing.T) {

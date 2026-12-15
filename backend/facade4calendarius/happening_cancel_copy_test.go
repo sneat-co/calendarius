@@ -76,31 +76,85 @@ func toNineteen(slot *dbo4calendarius.HappeningSlot) {
 	slot.Start.Time, slot.End.Time = "19:00", "20:00"
 }
 
-// A cancel stores only the cancellation, so a revoke after the series
-// changed (time, or location and then time) follows the series.
+// cancelEntryPoints are the two writers of a single-date cancellation: the
+// ordinary calendar API and the recurring-schedule facade (CommittedMe's).
+var cancelEntryPoints = map[string]func(x cancelCopyFixture) error{
+	"CancelHappening": func(x cancelCopyFixture) error { return CancelHappening(x.userCtx, x.request) },
+	"CancelOccurrence": func(x cancelCopyFixture) error {
+		return x.f.CancelOccurrence(context.Background(), rsUser, rsSpace, x.id, "0", x.request.Date, "away", "cancel-1")
+	},
+}
+
+// adjustment is the stored slot adjustment of the 2026-10-22 occurrence (nil
+// when there is none).
+func (x cancelCopyFixture) adjustment() *dbo4calendarius.SlotAdjustment {
+	x.t.Helper()
+	day, _ := rsDay(x.t, x.db)
+	if day.Data == nil {
+		return nil
+	}
+	_, adjustment := day.Data.GetAdjustment(x.id, "0")
+	return adjustment
+}
+
+func toTwenty(slot *dbo4calendarius.HappeningSlot) {
+	slot.Start.Time, slot.End.Time = "20:00", "21:00"
+}
+
+// No cancel writer stores a copy of the weekly slot, so a revoke after the
+// series changed (time, or location and then time) follows the series.
 func TestRevokeFollowsTheSeriesChangedWhileCancelled(t *testing.T) {
-	for name, change := range map[string][]func(*dbo4calendarius.HappeningSlot){
-		"time": {toNineteen},
-		"location, then time after the revoke": {func(slot *dbo4calendarius.HappeningSlot) {
-			slot.Locations = []dbo4calendarius.Location{{Type: "online", Title: "Zoom"}}
-		}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	for entry, cancel := range cancelEntryPoints {
+		for name, change := range map[string][]func(*dbo4calendarius.HappeningSlot){
+			"time": {toNineteen},
+			"location, then time after the revoke": {func(slot *dbo4calendarius.HappeningSlot) {
+				slot.Locations = []dbo4calendarius.Location{{Type: "online", Title: "Zoom"}}
+			}},
+		} {
+			t.Run(entry+", "+name, func(t *testing.T) {
+				x := newCancelCopyFixture(t)
+				require.NoError(t, cancel(x))
+				adjustment := x.adjustment()
+				require.NotNil(t, adjustment.Cancellation)
+				assert.Nil(t, adjustment.Adjustment, "no copy of the weekly slot")
+				for _, c := range change {
+					x.changeSeries(c)
+				}
+				require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
+				if adjustment = x.adjustment(); adjustment != nil {
+					// CancelOccurrence's applied request ID stays; nothing else.
+					assert.Equal(t, &dbo4calendarius.SlotAdjustment{RequestIDs: []string{"cancel-1"}}, adjustment)
+				}
+				x.changeSeries(toNineteen)
+				got, cancelled := x.start()
+				assert.Equal(t, "19:00", got)
+				assert.False(t, cancelled)
+			})
+		}
+	}
+}
+
+// Revoke never drops a stored time change, even one equal to the series:
+// AdjustSlot moves the date to 19:00 (sneat-cli's full weekly copy), the
+// series then moves to 19:00 too, the date is cancelled and revoked, and the
+// series moves on to 20:00. The date keeps its explicit 19:00.
+func TestRevokeKeepsAnOverrideTheSeriesCaughtUpWith(t *testing.T) {
+	for entry, cancel := range cancelEntryPoints {
+		t.Run(entry, func(t *testing.T) {
 			x := newCancelCopyFixture(t)
-			require.NoError(t, CancelHappening(x.userCtx, x.request))
-			day, _ := rsDay(t, x.db)
-			_, adjustment := day.Data.GetAdjustment(x.id, "0")
-			require.NotNil(t, adjustment.Cancellation)
-			assert.Nil(t, adjustment.Adjustment, "no copy of the weekly slot")
-			for _, c := range change {
-				x.changeSeries(c)
-			}
-			require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
-			_, exists := rsDay(t, x.db)
-			assert.False(t, exists, "nothing is left on the day")
+			moved := x.series()
+			moved.Start.Date = x.request.Date
+			toNineteen(&moved)
+			require.NoError(t, AdjustSlot(x.userCtx, dto4calendarius.HappeningSlotDateRequest{
+				HappeningRequest: x.request.HappeningRequest, Date: x.request.Date,
+				Slot: dto4calendarius.HappeningSlotWithID{ID: "0", HappeningSlot: moved},
+			}))
 			x.changeSeries(toNineteen)
+			require.NoError(t, cancel(x))
+			require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
+			x.changeSeries(toTwenty)
 			got, cancelled := x.start()
-			assert.Equal(t, "19:00", got)
+			assert.Equal(t, "19:00", got, "the explicit override stays")
 			assert.False(t, cancelled)
 		})
 	}
@@ -121,31 +175,21 @@ func (x cancelCopyFixture) legacyCancel() {
 	rsSaveDay(x.t, x.db, day)
 }
 
-// A copy stored by an earlier release is dropped on revoke while it still
-// equals the series: the occurrence then follows later series changes.
-func TestRevokeDropsAProvableLegacyCopy(t *testing.T) {
+// A copy stored by an earlier release reads like a time change: revoke keeps
+// it until the one-off cleanup (migrations4calendarius) removes it.
+func TestRevokeKeepsALegacyCopy(t *testing.T) {
 	x := newCancelCopyFixture(t)
 	x.legacyCancel()
 	got, cancelled := x.start()
 	require.Equal(t, "18:00", got)
 	require.True(t, cancelled)
 	require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
-	_, exists := rsDay(t, x.db)
-	assert.False(t, exists, "the copy went with the cancellation")
+	adjustment := x.adjustment()
+	require.NotNil(t, adjustment)
+	assert.Nil(t, adjustment.Cancellation)
+	assert.NotNil(t, adjustment.Adjustment)
 	x.changeSeries(toNineteen)
-	got, _ = x.start()
-	assert.Equal(t, "19:00", got)
-}
-
-// Residual, documented: once the series changed, a copy stored by an
-// earlier release cannot be told from a real time change (sneat-cli sends a
-// full weekly copy with the new time), so revoke keeps it as the date's time.
-func TestRevokeKeepsALegacyCopyThatNoLongerMatchesTheSeries(t *testing.T) {
-	x := newCancelCopyFixture(t)
-	x.legacyCancel()
-	x.changeSeries(toNineteen)
-	require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
-	got, cancelled := x.start()
+	got, cancelled = x.start()
 	assert.Equal(t, "18:00", got)
 	assert.False(t, cancelled)
 }

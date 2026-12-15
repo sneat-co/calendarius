@@ -434,14 +434,9 @@ func (f *RecurringScheduleFacade) CancelOccurrence(
 		return fmt.Errorf("%w: reason is too long", calendariusmodels.ErrInvalidRecurringRequest)
 	}
 	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID, RecurringWriteCancelOccurrence,
-		func(slot *dbo4calendarius.HappeningSlot, _ *time.Location, _ time.Time, adjustment *dbo4calendarius.SlotAdjustment, by string) error {
-			if adjustment.Adjustment == nil {
-				// Same shape as the legacy cancel path: a same-slot copy carrying
-				// the occurrence date, so existing readers keep working.
-				copied := *slot
-				copied.Start.Date = localDate
-				adjustment.Adjustment = &copied
-			}
+		func(_ *dbo4calendarius.HappeningSlot, _ *time.Location, _ time.Time, adjustment *dbo4calendarius.SlotAdjustment, by string) error {
+			// Only the cancellation is stored, never a copy of the weekly slot:
+			// a copy could not be told from a real time change later.
 			if adjustment.Cancellation == nil {
 				cancellation := CreateCancellation(by, reason)
 				adjustment.Cancellation = &cancellation
