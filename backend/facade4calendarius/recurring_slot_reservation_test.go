@@ -985,6 +985,32 @@ func TestRecurringWriteAuthority_DeniesAnUnapprovedInterval(t *testing.T) {
 	assert.Equal(t, calendariusmodels.SlotReservationAcquired, result.Disposition)
 }
 
+// Every authorization attempt gets a fresh copy: a change the authorizer
+// makes on an attempt that is then retried is not seen by the retry.
+func TestRecurringWriteAuthority_FreshReservationCopyPerAttempt(t *testing.T) {
+	ctx := context.Background()
+	_, db := newRecurringScheduleTestFacade(t)
+	retry := &recurringAuthRetryDB{DB: db, afterFirst: func() {}}
+	var seen []int
+	f, err := NewRecurringScheduleFacadeWithWriteAuthorization(retry, func(_ context.Context, _ dal.ReadwriteTransaction, r RecurringWriteRequest) error {
+		if r.Reservation != nil {
+			seen = append(seen, r.Reservation.Minutes)
+			r.Reservation.Minutes = 60
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	created, err := NewRecurringScheduleFacade(db).CreateRecurringHappening(ctx, rsUser, rsSpace, facade4calendariustest.ConformanceRecurringRequest("guarded"))
+	require.NoError(t, err)
+	retry.attempts = 0
+	require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "a", "a1"))))
+	assert.Equal(t, 2, retry.attempts, "the first attempt was rolled back and retried")
+	assert.Equal(t, []int{30, 30}, seen)
+	listed := rsListed(t, f, created.HappeningID)
+	require.Len(t, listed, 1)
+	assert.Equal(t, 30, listed[0].Reservation.Minutes)
+}
+
 // The authorizer gets a copy: changing it does not change what is stored.
 func TestRecurringWriteAuthority_ReservationIsACopy(t *testing.T) {
 	ctx := context.Background()

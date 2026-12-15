@@ -551,7 +551,7 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 	if err = reservation.Validate(); err != nil {
 		return result, err
 	}
-	shown := reservation // the authorizer's copy: changing it changes nothing stored
+	shown := reservation // authorizeRecurringWrite passes the authorizer a fresh copy of it per attempt
 	write := RecurringWriteRequest{
 		SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: reservation.RequestID, Action: RecurringWriteReserveSlot,
 		SlotID: slotID, LocalDate: localDate, Holder: reservation.Holder, Reservation: &shown,

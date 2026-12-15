@@ -74,6 +74,12 @@ func (f *RecurringFacade) authorizeRecurringWrite(ctx context.Context, tx dal.Re
 	if tx == nil || r.ActorUID == "" {
 		return &recurringWriteAuthorizationError{ErrRecurringWriteUnauthorized}
 	}
+	if r.Reservation != nil {
+		// A fresh copy on every attempt: what the authorizer does to it on one
+		// attempt is never seen by the next, nor stored.
+		reservation := *r.Reservation
+		r.Reservation = &reservation
+	}
 	if err := f.writeAuthorize(ctx, tx, r); err != nil {
 		return &recurringWriteAuthorizationError{err}
 	}
