@@ -9,6 +9,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendariustest"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/stretchr/testify/assert"
@@ -192,4 +193,44 @@ func TestRevokeKeepsALegacyCopy(t *testing.T) {
 	got, cancelled = x.start()
 	assert.Equal(t, "18:00", got)
 	assert.False(t, cancelled)
+}
+
+// A dated revoke reinstates only that occurrence: it never reopens a series
+// cancelled as a whole, in either order of the two cancellations; only an
+// undated revoke does.
+func TestDatedRevokeLeavesACancelledSeriesCancelled(t *testing.T) {
+	for name, cancelBoth := range map[string]func(x cancelCopyFixture, whole dto4calendarius.CancelHappeningRequest){
+		"date, then series": func(x cancelCopyFixture, whole dto4calendarius.CancelHappeningRequest) {
+			require.NoError(x.t, CancelHappening(x.userCtx, x.request))
+			require.NoError(x.t, CancelHappening(x.userCtx, whole))
+		},
+		"series, then date": func(x cancelCopyFixture, whole dto4calendarius.CancelHappeningRequest) {
+			require.NoError(x.t, CancelHappening(x.userCtx, whole))
+			require.NoError(x.t, CancelHappening(x.userCtx, x.request))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newCancelCopyFixture(t)
+			whole := x.request
+			whole.Date, whole.SlotID = "", ""
+			cancelBoth(x, whole)
+			require.NoError(t, RevokeHappeningCancellation(x.userCtx, x.request))
+
+			happening := dbo4calendarius.NewHappeningEntry(rsSpace, x.id)
+			require.NoError(t, x.db.Get(context.Background(), happening.Record))
+			assert.Equal(t, dbo4calendarius.HappeningStatusCanceled, happening.Data.Status, "the series stays cancelled")
+			assert.NotNil(t, happening.Data.Cancellation)
+			if adjustment := x.adjustment(); adjustment != nil {
+				assert.Nil(t, adjustment.Cancellation, "the date's own cancellation is revoked")
+			}
+			nextWeek := rsReservation(18, 0, 30, "h", "r1")
+			nextWeek.StartsAt = nextWeek.StartsAt.AddDate(0, 0, 7)
+			_, err := x.f.ReserveSlot(context.Background(), rsUser, rsSpace, x.id, "0", "2026-10-29", nextWeek)
+			require.ErrorIs(t, err, contract4calendarius.ErrRecurringHappeningClosed, "a cancelled series takes no new holds")
+
+			require.NoError(t, RevokeHappeningCancellation(x.userCtx, whole))
+			require.NoError(t, x.db.Get(context.Background(), happening.Record))
+			assert.Equal(t, dbo4calendarius.HappeningStatusActive, happening.Data.Status, "an undated revoke reopens the series")
+		})
+	}
 }

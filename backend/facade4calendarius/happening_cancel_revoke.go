@@ -36,7 +36,7 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 					calendarDay = dbo4calendarius.NewCalendarDayEntry(request.SpaceID, request.Date)
 					recordsToGet = append(recordsToGet, calendarDay.Record)
 				}
-				if params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
+				if request.Date == "" && params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
 					recordsToGet = append(recordsToGet, params.SpaceModuleEntry.Record)
 				}
 				if err = tx.GetMulti(ctx, recordsToGet); err != nil {
@@ -44,13 +44,18 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 				}
 			}
 
-			params.HappeningUpdates = params.Happening.Data.RemoveCancellation()
-			if len(params.HappeningUpdates) > 0 {
-				params.Happening.Record.MarkAsChanged()
-			}
-
-			if params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
-				removeCancellationFromHappeningBriefInSpaceModuleEntry(params)
+			// A dated revoke reinstates that one occurrence only: the whole
+			// series' cancellation (status and brief) is revoked only by an
+			// undated revoke, so a late dated revoke never reopens a series
+			// cancelled since.
+			if request.Date == "" {
+				params.HappeningUpdates = params.Happening.Data.RemoveCancellation()
+				if len(params.HappeningUpdates) > 0 {
+					params.Happening.Record.MarkAsChanged()
+				}
+				if params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
+					removeCancellationFromHappeningBriefInSpaceModuleEntry(params)
+				}
 			}
 			if request.Date != "" {
 				if err = removeCancellationFromCalendarDay(ctx, tx, params.Happening.ID, request.SlotID, calendarDay); err != nil {
