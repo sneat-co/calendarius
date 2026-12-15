@@ -170,19 +170,10 @@ func addCancellationToCalendarDayAdjustments(
 			happeningAdjustment.Slots = make(map[string]*dbo4calendarius.SlotAdjustment, 1)
 		}
 		happeningAdjustment.Slots[request.SlotID] = slotAdjustment
-	} else if slotAdjustment.Adjustment == nil && slotAdjustment.Cancellation == nil {
-		// A slot adjustment holding only reservations or applied request IDs:
-		// add the same-slot copy so the cancellation suppresses the occurrence
-		// as above.
-		slot := params.Happening.Data.GetSlot(request.SlotID)
-		if slot == nil {
-			return fmt.Errorf("%w: slot not found by SlotID=%v", facade.ErrBadRequest, request.SlotID)
-		}
-		adjustedSlot := *slot
-		adjustedSlot.Start.Date = request.Date
-		slotAdjustment.Adjustment = &adjustedSlot
-		modified = true
 	}
+	// An existing slot adjustment (a real time change, reservations or
+	// applied request IDs) gets only the cancellation: a same-slot copy there
+	// would read as a timing change once the cancellation is revoked.
 	if !slices.Contains(calendarDay.Data.HappeningIDs, params.Happening.ID) {
 		calendarDay.Data.HappeningIDs = append(calendarDay.Data.HappeningIDs, params.Happening.ID)
 		dayUpdates = append(dayUpdates, update.ByFieldName("happeningIDs", calendarDay.Data.HappeningIDs))

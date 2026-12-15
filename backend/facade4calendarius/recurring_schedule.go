@@ -100,12 +100,25 @@ func recurringScheduleDbo(userID string, request calendariusmodels.CreateRecurri
 	return dbo
 }
 
+// validateRecurringSpaceID refuses, with ErrInvalidRecurringRequest, a space
+// ID that the Space worker's key constructor would panic on. The happening
+// worker validates it itself; the Space-level writes call this first.
+func validateRecurringSpaceID(spaceID string) error {
+	if err := (dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(spaceID)}).Validate(); err != nil {
+		return fmt.Errorf("%w: %v", calendariusmodels.ErrInvalidRecurringRequest, err)
+	}
+	return nil
+}
+
 // CreateRecurringHappening implements contract4calendarius.RecurringScheduleFacade.
 func (f *RecurringScheduleFacade) CreateRecurringHappening(
 	ctx context.Context,
 	userID, spaceID string,
 	request calendariusmodels.CreateRecurringHappeningRequest,
 ) (result calendariusmodels.RecurringHappeningMutation, err error) {
+	if err = validateRecurringSpaceID(spaceID); err != nil {
+		return result, err
+	}
 	if err = request.Validate(); err != nil {
 		return result, err
 	}
@@ -580,6 +593,9 @@ func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 		return err
 	}
 	if err := calendariusmodels.ValidateRecurringRequestID(requestID); err != nil {
+		return err
+	}
+	if err := validateRecurringSpaceID(spaceID); err != nil {
 		return err
 	}
 	space := coretypes.SpaceID(spaceID)

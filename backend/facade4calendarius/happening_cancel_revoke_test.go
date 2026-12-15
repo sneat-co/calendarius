@@ -218,7 +218,7 @@ func TestRemoveCancellationFromCalendarDay_DeleteFails(t *testing.T) {
 		},
 	}
 
-	err := removeCancellationFromCalendarDay(ctx, tx, "h1", "s1", calendarDay)
+	err := removeCancellationFromCalendarDay(ctx, tx, "h1", "s1", nil, "", calendarDay)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to delete calendar day record")
 }
