@@ -226,7 +226,12 @@ func TestRecurringFacade_SetExtensionData_ErrorsAndNilExt(t *testing.T) {
 	// 1. Validation failures wrap ErrInvalidRecurringRequest, before any read.
 	err := facade.SetExtensionData(ctx, "space1", "h1", "ext1", json.RawMessage(`invalid-json`))
 	assert.ErrorIs(t, err, calendariusmodels.ErrInvalidRecurringRequest)
-	assert.Contains(t, err.Error(), "invalid extension JSON")
+	assert.Contains(t, err.Error(), "must be a JSON object")
+	// Only JSON objects read back exactly as written: a numeric array would
+	// read back as the bytes of legacy raw-message storage.
+	for _, data := range []string{`[123,125]`, `"x"`, `1`, `true`, `null`} {
+		assert.ErrorIs(t, facade.SetExtensionData(ctx, "space1", "h1", "ext1", json.RawMessage(data)), calendariusmodels.ErrInvalidRecurringRequest, data)
+	}
 	for name, args := range map[string][3]string{
 		"malformed space":     {"bad-space", "h1", "ext1"},
 		"malformed happening": {"space1", "a/b", "ext1"},

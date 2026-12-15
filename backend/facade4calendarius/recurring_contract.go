@@ -182,10 +182,11 @@ func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeni
 	if strings.TrimSpace(extensionID) == "" {
 		return fmt.Errorf("%w: extensionID is required", calendariusmodels.ErrInvalidRecurringRequest)
 	}
-	var decoded any
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return fmt.Errorf("%w: invalid extension JSON: %w", calendariusmodels.ErrInvalidRecurringRequest, err)
+	if err := calendariusmodels.ValidateRecurringExtensionData(data); err != nil {
+		return err
 	}
+	var decoded map[string]any
+	_ = json.Unmarshal(data, &decoded) // a JSON object: validated above
 	if err := dal4calendarius.RefuseManagedExtKeys(map[string]json.RawMessage{extensionID: data}); err != nil {
 		return err
 	}
