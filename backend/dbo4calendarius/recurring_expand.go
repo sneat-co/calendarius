@@ -19,6 +19,9 @@ type ExpandedOccurrence struct {
 	End           time.Time
 	Cancelled     bool
 	Rescheduled   bool
+	// Reservations of the occurrence (nil when none); they do not affect its
+	// timing.
+	Reservations []calendariusmodels.SlotReservation
 }
 
 // SlotLocation returns the slot's own IANA zone, or fallback when the slot has
@@ -214,6 +217,7 @@ func ExpandRecurring(
 					}
 					occurrence.Rescheduled = !occurrence.Start.Equal(occurrence.OriginalStart)
 					occurrence.Cancelled = adjustment.Cancellation != nil
+					occurrence.Reservations = SlotReservationModels(adjustment.Reservations)
 				}
 			}
 			if occurrence.Start.Before(from) || !occurrence.Start.Before(to) {

@@ -27,7 +27,7 @@ func TestRecurringWriteAuthorityConstructor(t *testing.T) {
 	require.ErrorIs(t, err, ErrRecurringWriteUnauthorized)
 }
 func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
-	for _, action := range []string{RecurringWriteCreate, RecurringWriteCancelOccurrence, RecurringWriteRescheduleOccurrence, RecurringWriteSetParticipants, RecurringWriteCancel, RecurringWriteSetExtension} {
+	for _, action := range []string{RecurringWriteCreate, RecurringWriteCancelOccurrence, RecurringWriteRescheduleOccurrence, RecurringWriteSetParticipants, RecurringWriteCancel, RecurringWriteSetExtension, RecurringWriteReserveSlot, RecurringWriteReleaseReservation} {
 		t.Run(action, func(t *testing.T) {
 			_, db := newRecurringScheduleTestFacade(t)
 			setCalendarTestGate(t, db, "example.product")
@@ -67,6 +67,10 @@ func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
 					return f.SetParticipants(ctx, rsUser, rsSpace, created.HappeningID, []string{rsUser}, "guarded-op")
 				case RecurringWriteCancel:
 					return f.CancelHappening(ctx, rsUser, rsSpace, created.HappeningID, "reason", "guarded-op")
+				case RecurringWriteReserveSlot:
+					return f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "guarded", "guarded-op"))
+				case RecurringWriteReleaseReservation:
+					return f.ReleaseSlotReservation(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", "guarded", "guarded-op")
 				default:
 					return f.SetExtensionData(ctx, rsSpace, created.HappeningID, "test", json.RawMessage(`{"v":1}`))
 				}

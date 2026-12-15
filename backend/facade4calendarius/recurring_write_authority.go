@@ -26,6 +26,8 @@ const (
 	RecurringWriteSetParticipants      = "set_participants"
 	RecurringWriteCancel               = "cancel"
 	RecurringWriteSetExtension         = "set_extension"
+	RecurringWriteReserveSlot          = "reserve_slot"
+	RecurringWriteReleaseReservation   = "release_slot_reservation"
 )
 
 // RecurringWriteAuthorizer is a trusted composition port. The owning service

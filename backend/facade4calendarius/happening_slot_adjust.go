@@ -54,6 +54,15 @@ func cancelAdjustment(
 	if slotAdjustment == nil {
 		return nil // nothing to cancel
 	}
+	if len(slotAdjustment.Reservations) > 0 {
+		// Reservations are consumers' holds, not part of the adjustment: keep
+		// them (and the applied request IDs) and drop the change itself.
+		slotAdjustment.Adjustment, slotAdjustment.Cancellation = nil, nil
+		if err = tx.Set(ctx, calendarDay.Record); err != nil {
+			return fmt.Errorf("failed to save calendar day record without the adjustment: %w", err)
+		}
+		return nil
+	}
 	delete(happeningAdjustment.Slots, request.SlotID)
 	if len(happeningAdjustment.Slots) == 0 {
 		delete(calendarDay.Data.HappeningAdjustments, request.HappeningID)

@@ -1,8 +1,11 @@
 package dbo4calendarius
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/assert"
@@ -74,4 +77,49 @@ func TestCancellation_Validate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testReservation(minute int, holder, requestID string) SlotReservation {
+	return SlotReservation{StartsAt: time.Date(2026, 12, 21, 10, minute, 0, 0, time.UTC), Minutes: 30, Holder: holder, RequestID: requestID}
+}
+
+func TestSlotAdjustment_IsEmptyWithReservations(t *testing.T) {
+	onlyReservations := &SlotAdjustment{Reservations: []SlotReservation{testReservation(0, "h", "r1")}}
+	assert.False(t, onlyReservations.IsEmpty())
+	assert.True(t, (&SlotAdjustment{RequestIDs: []string{"r"}}).IsEmpty())
+}
+
+func TestSlotAdjustment_ValidateReservations(t *testing.T) {
+	valid := &SlotAdjustment{Reservations: []SlotReservation{
+		testReservation(0, "a", "r1"),
+		testReservation(0, "a", "r2"),  // the holder may overlap itself
+		testReservation(30, "b", "r1"), // adjacent to another holder
+	}}
+	assert.NoError(t, valid.Validate())
+	for name, reservations := range map[string][]SlotReservation{
+		"invalid entry":  {{StartsAt: time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC), Holder: "h", RequestID: "r"}},
+		"duplicate":      {testReservation(0, "a", "r1"), testReservation(5, "a", "r1")},
+		"other overlaps": {testReservation(0, "a", "r1"), testReservation(15, "b", "r1")},
+		"not ordered":    {testReservation(30, "a", "r1"), testReservation(0, "b", "r1")},
+	} {
+		assert.Error(t, (&SlotAdjustment{Reservations: reservations}).Validate(), name)
+	}
+	assert.Error(t, (&HappeningAdjustment{Slots: map[string]*SlotAdjustment{"s": {Reservations: []SlotReservation{{}}}}}).Validate())
+}
+
+func TestSlotReservation_Conversions(t *testing.T) {
+	dublin, _ := time.LoadLocation("Europe/Dublin")
+	model := calendariusmodels.SlotReservation{StartsAt: time.Date(2026, 12, 21, 10, 0, 0, 0, dublin), Minutes: 30, Holder: "cmSessions/ab12", RequestID: "r1"}
+	stored := NewSlotReservation(model)
+	assert.Equal(t, time.UTC, stored.StartsAt.Location())
+	raw, err := json.Marshal(stored)
+	assert.NoError(t, err)
+	assert.JSONEq(t, `{"startsAt":"2026-12-21T10:00:00Z","minutes":30,"holder":"cmSessions/ab12","requestID":"r1"}`, string(raw))
+	assert.True(t, stored.Model().StartsAt.Equal(model.StartsAt))
+	assert.Nil(t, SlotReservationModels(nil))
+	assert.Equal(t, []calendariusmodels.SlotReservation{stored.Model()}, SlotReservationModels([]SlotReservation{stored}))
+
+	adjustment := &SlotAdjustment{Reservations: []SlotReservation{stored, testReservation(30, "b", "r2")}}
+	assert.Equal(t, 1, adjustment.FindReservation("b", "r2"))
+	assert.Equal(t, -1, adjustment.FindReservation("b", "r1"))
 }
