@@ -369,10 +369,10 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 	return false
 }
 
-// dayRecordSize estimates the stored size of a day record by its JSON
-// encoding (calendariusmodels.SlotReservationDayBytesMax leaves half the
-// document as headroom for the difference). A record that cannot be encoded
-// counts as full, so it takes no new hold.
+// dayRecordSize is the contract's capacity measure of a day record
+// (calendariusmodels.SlotReservationDayBytesMax): the length of its Go JSON
+// encoding. A record that cannot be encoded counts as full, so it takes no
+// new hold.
 func dayRecordSize(day *dbo4calendarius.CalendarDayDbo) int {
 	raw, err := json.Marshal(day)
 	if err != nil {
@@ -552,8 +552,9 @@ var _ contract4calendarius.SlotReservationsFacade = (*RecurringScheduleFacade)(n
 // transaction: concurrent reservations of one resource serialise on those
 // records. Idempotency is (Holder, RequestID): a stored pair is a replay, and
 // a released pair (remembered in the occurrence's RequestIDs as
-// dbo4calendarius.ReleasedReservationKey) holds nothing; both are answered
-// from the stored day record before the current schedule is checked. Only a
+// dbo4calendarius.ReleasedReservationKey, for its last 20 releases) holds
+// nothing; both are answered from localDate's day record, read first and
+// alone, before the current schedule or any other record is consulted. Only a
 // new hold needs localDate to be a current occurrence, and is refused for a
 // cancelled occurrence, a missing or deleted contact, a full day (by count or
 // by the record's size, see dayRecordSize) or a taken interval.

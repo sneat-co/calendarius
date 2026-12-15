@@ -71,7 +71,8 @@ func NewSlotReservation(v calendariusmodels.SlotReservation) SlotReservation {
 
 // ReleasedReservationKey is the entry a release records in the occurrence's
 // applied RequestIDs so a late retry of the same (holder, requestID) holds
-// nothing, e.g. "~released:commitius:orders:o_ab12:r1". It starts with the
+// nothing while the record is among the occurrence's last
+// calendariusmodels.RecurringRequestIDHistoryMin release records, e.g. "~released:commitius:orders:o_ab12:r1". It starts with the
 // contract's reserved prefix, which request IDs may not take, so it never
 // matches one, and calendariusmodels.AppendRequestID keeps these records
 // apart from request IDs. It is unambiguous: the holder's module, collection
