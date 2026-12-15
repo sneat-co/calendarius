@@ -72,7 +72,9 @@
         <ion-spinner slot="end" />
       } @else {
         <ion-label>
-          Cancel 1 on {{ dateID() }} "&#64;{{ slotContext()?.timing?.start?.time }}
+          Cancel 1 on {{ dateID() }} "&#64;{{
+            slotContext()?.timing?.start?.time
+          }}
         </ion-label>
       }
     </ion-item>
