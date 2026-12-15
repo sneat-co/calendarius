@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -1053,4 +1054,140 @@ func TestReservationStorageErrors(t *testing.T) {
 		From: time.Date(2026, time.October, 22, 0, 0, 0, 0, time.UTC), To: time.Date(2026, time.October, 23, 0, 0, 0, 0, time.UTC),
 	})
 	assert.ErrorContains(t, err, "simulated list error")
+}
+
+// rsMaxRef is a 64-byte holder part (the longest allowed).
+func rsMaxRef(fill byte) string {
+	return strings.Repeat(string(fill), calendariusmodels.SlotReservationRefPartMaxBytes)
+}
+
+// Release records accumulate per occurrence and nothing bounds a day's
+// occurrences, so the day record is budgeted by size: one hold at a time,
+// with 20 longest release records on each of many occurrences, a full day
+// takes no new hold, while releasing the outstanding hold and an ordinary
+// cancellation still succeed.
+func TestReserveSlot_DayByteBudgetCountsReleaseRecords(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("churn"))
+	other := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("churn-other"))
+	outstanding := rsReservation(18, 0, 30, "a", "a1")
+	require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", outstanding)))
+
+	holder := coretypes.ItemRef{ExtID: coretypes.ExtID(rsMaxRef('m')), Collection: rsMaxRef('c'), ItemID: rsMaxRef('i')}
+	releasedOccurrence := func(n int) *dbo4calendarius.HappeningAdjustment {
+		adjustment := &dbo4calendarius.SlotAdjustment{}
+		for i := range 20 {
+			requestID := fmt.Sprintf("%03d%03d%s", n, i, strings.Repeat("r", calendariusmodels.SlotReservationRequestIDMaxBytes-6))
+			adjustment.RequestIDs = calendariusmodels.AppendRequestID(adjustment.RequestIDs, dbo4calendarius.ReleasedReservationKey(holder, requestID))
+		}
+		return &dbo4calendarius.HappeningAdjustment{Slots: map[string]*dbo4calendarius.SlotAdjustment{"0": adjustment}}
+	}
+	addOccurrence := func(day dbo4calendarius.CalendarDayEntry, n int) {
+		churned := fmt.Sprintf("churned%03d", n)
+		day.Data.HappeningIDs = append(day.Data.HappeningIDs, churned)
+		day.Data.HappeningAdjustments[churned] = releasedOccurrence(n)
+	}
+	day, _ := rsDay(t, db)
+	perOccurrence := dayRecordSize(day.Data)
+	addOccurrence(day, 0)
+	perOccurrence = dayRecordSize(day.Data) - perOccurrence
+	assert.Greater(t, perOccurrence, 20*300, "20 longest release records")
+	n := 1
+	for ; dayRecordSize(day.Data)+perOccurrence < calendariusmodels.SlotReservationDayBytesMax; n++ {
+		addOccurrence(day, n)
+	}
+	rsSaveDay(t, db, day)
+
+	// Just under the budget a new hold is taken, and its release does not
+	// grow the record.
+	held := rsReservation(19, 0, 30, "b", "b1")
+	require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, other, "0", "2026-10-22", held)))
+	day, _ = rsDay(t, db)
+	before := dayRecordSize(day.Data)
+	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, other, "0", "2026-10-22", held.Holder, held.RequestID))
+	day, _ = rsDay(t, db)
+	assert.LessOrEqual(t, dayRecordSize(day.Data), before, "a release never grows the record")
+
+	// At the budget, a new hold is refused on any happening of the day.
+	addOccurrence(day, n)
+	rsSaveDay(t, db, day)
+	require.GreaterOrEqual(t, dayRecordSize(day.Data), calendariusmodels.SlotReservationDayBytesMax)
+	for _, happeningID := range []string{id, other} {
+		_, err := f.ReserveSlot(ctx, rsUser, rsSpace, happeningID, "0", "2026-10-22", rsReservation(20, 0, 30, "c", "c1"))
+		assert.ErrorIs(t, err, contract4calendarius.ErrDayReservationCapacity)
+	}
+	// The outstanding hold still replays, is released, and an ordinary
+	// cancellation still fits: the record stays well under 1 MiB.
+	result, err := f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", outstanding)
+	require.NoError(t, err)
+	assert.Equal(t, calendariusmodels.SlotReservationReplayed, result.Disposition)
+	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", outstanding.Holder, outstanding.RequestID))
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, other, "0", "2026-10-22", "closed today", "cancel-1"))
+	day, _ = rsDay(t, db)
+	assert.Empty(t, day.Data.Reservations())
+	assert.Less(t, dayRecordSize(day.Data), calendariusmodels.SlotReservationDayBytesMax+16<<10)
+}
+
+// A day record that cannot be encoded counts as full.
+func TestDayRecordSize_UnencodableIsFull(t *testing.T) {
+	day := &dbo4calendarius.CalendarDayDbo{HappeningAdjustments: map[string]*dbo4calendarius.HappeningAdjustment{
+		"h": {Slots: map[string]*dbo4calendarius.SlotAdjustment{"0": {
+			Cancellation: &dbo4calendarius.Cancellation{At: time.Date(10001, time.January, 1, 0, 0, 0, 0, time.UTC)},
+		}}},
+	}}
+	assert.Equal(t, math.MaxInt, dayRecordSize(day))
+}
+
+// Replay and released answers come from the stored day record: after the
+// series moves to another weekday or zone, a retry of a hold made before
+// still answers and its release works, while a new hold on the old date is
+// refused.
+func TestReserveSlot_RetryAfterTheSeriesChanged(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		change func(*dbo4calendarius.HappeningSlot)
+		newErr error
+	}{
+		"to Fridays": {func(slot *dbo4calendarius.HappeningSlot) {
+			slot.Weekdays = []dbo4calendarius.WeekdayCode{dbo4calendarius.Friday2}
+		}, contract4calendarius.ErrOccurrenceNotFound},
+		// 18:00 in Dublin is Friday 06:00 in Auckland: not on the date.
+		"to another zone": {func(slot *dbo4calendarius.HappeningSlot) {
+			slot.TimeZone = "Pacific/Auckland"
+		}, calendariusmodels.ErrInvalidRecurringRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, db := newRecurringScheduleTestFacade(t)
+			id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("moving"))
+			kept, released := rsReservation(18, 0, 30, "a", "a1"), rsReservation(19, 0, 30, "b", "b1")
+			for _, r := range []calendariusmodels.SlotReservation{kept, released} {
+				require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", r)))
+			}
+			require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", released.Holder, released.RequestID))
+
+			happening := dbo4calendarius.NewHappeningEntry(rsSpace, id)
+			require.NoError(t, db.Get(ctx, happening.Record))
+			c.change(happening.Data.Slots["0"])
+			require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return tx.Set(ctx, happening.Record)
+			}))
+
+			for r, want := range map[*calendariusmodels.SlotReservation]calendariusmodels.SlotReservationDisposition{
+				&kept: calendariusmodels.SlotReservationReplayed, &released: calendariusmodels.SlotReservationReleased,
+			} {
+				result, err := f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", *r)
+				require.NoError(t, err, r.RequestID)
+				assert.Equal(t, want, result.Disposition, r.RequestID)
+			}
+			moved := kept
+			moved.Minutes = 45
+			_, err := f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", moved)
+			assert.ErrorIs(t, err, contract4calendarius.ErrRequestIDConflict)
+			_, err = f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(20, 0, 30, "c", "c1"))
+			assert.ErrorIs(t, err, c.newErr, "a new hold needs a current occurrence")
+			require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", kept.Holder, kept.RequestID))
+			assert.Empty(t, rsListed(t, f, id))
+		})
+	}
 }
