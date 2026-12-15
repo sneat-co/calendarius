@@ -190,6 +190,36 @@ func (f *RecurringScheduleFacade) recurringHappeningWorkerFor(
 	write RecurringWriteRequest,
 	mutate happeningMutation,
 ) error {
+	return f.happeningWorkerFor(ctx, write,
+		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
+			if err := checkActiveRecurringHappening(params); err != nil {
+				return err
+			}
+			return mutate(txCtx, tx, params)
+		})
+}
+
+// checkActiveRecurringHappening refuses a Happening that is missing, not
+// recurring (ErrRecurringHappeningNotFound) or not active
+// (ErrRecurringHappeningClosed).
+func checkActiveRecurringHappening(params *dal4calendarius.HappeningWorkerParams) error {
+	happening := params.Happening.Data
+	if !params.Happening.Record.Exists() || happening.Type != dbo4calendarius.HappeningTypeRecurring {
+		return contract4calendarius.ErrRecurringHappeningNotFound
+	}
+	if happening.Status != dbo4calendarius.HappeningStatusActive {
+		return contract4calendarius.ErrRecurringHappeningClosed
+	}
+	return nil
+}
+
+// happeningWorkerFor validates and authorizes write, then runs mutate on the
+// Happening whatever its state (it may be missing or closed).
+func (f *RecurringScheduleFacade) happeningWorkerFor(
+	ctx context.Context,
+	write RecurringWriteRequest,
+	mutate happeningMutation,
+) error {
 	userID, spaceID, happeningID, requestID := write.ActorUID, write.SpaceID, write.HappeningID, write.RequestID
 	userCtx, err := f.userContext(ctx, userID)
 	if err != nil {
@@ -212,16 +242,7 @@ func (f *RecurringScheduleFacade) recurringHappeningWorkerFor(
 		func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 			return f.authorizeRecurringWrite(txCtx, tx, write)
 		},
-		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-			happening := params.Happening.Data
-			if !params.Happening.Record.Exists() || happening.Type != dbo4calendarius.HappeningTypeRecurring {
-				return contract4calendarius.ErrRecurringHappeningNotFound
-			}
-			if happening.Status != dbo4calendarius.HappeningStatusActive {
-				return contract4calendarius.ErrRecurringHappeningClosed
-			}
-			return mutate(txCtx, tx, params)
-		})
+		mutate)
 	return mapEventFacadeError(err)
 }
 
@@ -575,7 +596,10 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 		SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: reservation.RequestID, Action: RecurringWriteReserveSlot,
 		SlotID: slotID, LocalDate: localDate, Holder: reservation.Holder, Reservation: &shown,
 	}
-	err = f.recurringHappeningWorkerFor(ctx, write,
+	// Replay and released are answered whatever the Happening's state, so a
+	// retry after it was cancelled or deleted still learns what it holds;
+	// reserveSlotTx refuses new holds on a missing or closed Happening.
+	err = f.happeningWorkerFor(ctx, write,
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 			disposition, err := reserveSlotTx(txCtx, tx, params, slotID, localDate, reservation)
 			result.Disposition = disposition
@@ -595,9 +619,10 @@ func reserveSlotTx(
 ) (calendariusmodels.SlotReservationDisposition, error) {
 	happeningID := params.Happening.ID
 	// Replay and released come from localDate's stored day record alone,
-	// read first, before the current schedule or any other record is
-	// consulted: a hold made before the series changed weekday, time or zone,
-	// or lost the slot, still answers its retries.
+	// read first, before the Happening's state, the current schedule or any
+	// other record is consulted: a hold made before the Happening was
+	// cancelled or deleted, or the series changed weekday, time or zone, or
+	// lost the slot, still answers its retries.
 	target, err := loadCalendarDay(ctx, tx, params.Space.ID, localDate)
 	if err != nil {
 		return "", err
@@ -614,7 +639,11 @@ func reserveSlotTx(
 			return calendariusmodels.SlotReservationReleased, nil // a late retry holds nothing
 		}
 	}
-	// Only new holds from here on, against the current schedule.
+	// Only new holds from here on, on an active Happening and against the
+	// current schedule.
+	if err = checkActiveRecurringHappening(params); err != nil {
+		return "", err
+	}
 	o, err := occurrenceSlot(params, slotID, localDate)
 	if err != nil {
 		return "", err

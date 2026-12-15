@@ -1188,18 +1188,42 @@ func TestDayRecordSize_UnencodableIsFull(t *testing.T) {
 // refused.
 func TestReserveSlot_RetryAfterTheSeriesChanged(t *testing.T) {
 	ctx := context.Background()
+	editSlot := func(change func(*dbo4calendarius.HappeningSlot)) func(*testing.T, *RecurringScheduleFacade, dal.DB, string) {
+		return func(t *testing.T, _ *RecurringScheduleFacade, db dal.DB, id string) {
+			happening := dbo4calendarius.NewHappeningEntry(rsSpace, id)
+			require.NoError(t, db.Get(ctx, happening.Record))
+			if change == nil {
+				happening.Data.Slots["1"] = happening.Data.Slots["0"]
+				delete(happening.Data.Slots, "0")
+			} else {
+				change(happening.Data.Slots["0"])
+			}
+			require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return tx.Set(ctx, happening.Record)
+			}))
+		}
+	}
 	for name, c := range map[string]struct {
-		change func(*dbo4calendarius.HappeningSlot)
+		change func(*testing.T, *RecurringScheduleFacade, dal.DB, string)
 		newErr error
+		closed bool // the happening is gone or closed, so listing refuses
 	}{
-		"to Fridays": {func(slot *dbo4calendarius.HappeningSlot) {
+		"to Fridays": {editSlot(func(slot *dbo4calendarius.HappeningSlot) {
 			slot.Weekdays = []dbo4calendarius.WeekdayCode{dbo4calendarius.Friday2}
-		}, contract4calendarius.ErrOccurrenceNotFound},
+		}), contract4calendarius.ErrOccurrenceNotFound, false},
 		// 18:00 in Dublin is Friday 06:00 in Auckland: not on the date.
-		"to another zone": {func(slot *dbo4calendarius.HappeningSlot) {
+		"to another zone": {editSlot(func(slot *dbo4calendarius.HappeningSlot) {
 			slot.TimeZone = "Pacific/Auckland"
-		}, calendariusmodels.ErrInvalidRecurringRequest},
-		"slot removed": {nil, contract4calendarius.ErrRecurringHappeningNotFound},
+		}), calendariusmodels.ErrInvalidRecurringRequest, false},
+		"slot removed": {editSlot(nil), contract4calendarius.ErrRecurringHappeningNotFound, false},
+		"happening cancelled": {func(t *testing.T, f *RecurringScheduleFacade, _ dal.DB, id string) {
+			require.NoError(t, f.CancelHappening(ctx, rsUser, rsSpace, id, "closed", "close"))
+		}, contract4calendarius.ErrRecurringHappeningClosed, true},
+		"happening deleted": {func(t *testing.T, _ *RecurringScheduleFacade, db dal.DB, id string) {
+			require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return tx.Delete(ctx, dbo4calendarius.NewHappeningEntry(rsSpace, id).Key)
+			}))
+		}, contract4calendarius.ErrRecurringHappeningNotFound, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, db := newRecurringScheduleTestFacade(t)
@@ -1210,17 +1234,7 @@ func TestReserveSlot_RetryAfterTheSeriesChanged(t *testing.T) {
 			}
 			require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", released.Holder, released.RequestID))
 
-			happening := dbo4calendarius.NewHappeningEntry(rsSpace, id)
-			require.NoError(t, db.Get(ctx, happening.Record))
-			if c.change == nil {
-				happening.Data.Slots["1"] = happening.Data.Slots["0"]
-				delete(happening.Data.Slots, "0")
-			} else {
-				c.change(happening.Data.Slots["0"])
-			}
-			require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-				return tx.Set(ctx, happening.Record)
-			}))
+			c.change(t, f, db, id)
 
 			for r, want := range map[*calendariusmodels.SlotReservation]calendariusmodels.SlotReservationDisposition{
 				&kept: calendariusmodels.SlotReservationReplayed, &released: calendariusmodels.SlotReservationReleased,
@@ -1233,10 +1247,16 @@ func TestReserveSlot_RetryAfterTheSeriesChanged(t *testing.T) {
 			moved.Minutes = 45
 			_, err := f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", moved)
 			assert.ErrorIs(t, err, contract4calendarius.ErrRequestIDConflict)
-			_, err = f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(20, 0, 30, "c", "c1"))
-			assert.ErrorIs(t, err, c.newErr, "a new hold needs a current occurrence")
+			result, err := f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(20, 0, 30, "c", "c1"))
+			assert.ErrorIs(t, err, c.newErr, "a new hold needs an open Happening and a current occurrence")
+			assert.Empty(t, result.Disposition)
 			require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", kept.Holder, kept.RequestID))
-			assert.Empty(t, rsListed(t, f, id))
+			if day, ok := rsDay(t, db); ok {
+				assert.Empty(t, day.Data.Reservations())
+			}
+			if !c.closed {
+				assert.Empty(t, rsListed(t, f, id))
+			}
 		})
 	}
 }
