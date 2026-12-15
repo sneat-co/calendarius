@@ -87,6 +87,9 @@ jobs:
       GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
     with:
       working_directory: backend
+      # backend/go.mod requires Go 1.27.5 (earlier ZoneBounds is wrong around
+      # leap years); keep in sync with the go directive there.
+      go_version: '1.27.5'
       GOPRIVATE: github.com/sneat-co
       goprivate_git_host: github.com/sneat-co
       tag_prefix: backend/v
