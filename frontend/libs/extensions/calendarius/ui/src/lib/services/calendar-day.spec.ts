@@ -234,6 +234,58 @@ describe("CalendarDay", () => {
       expect(slot?.adjustment).toBeUndefined();
     });
 
+    it("follows snapshots of the day without changing the shared slot", () => {
+      const shared: ISlotUIContext = { ...weekly };
+      const recurring: RecurringSlotsWithMonthly = {
+        byWeekday: { th: [shared] },
+      };
+      const days$ = new Subject<{ id: string; dbo: unknown }>();
+      const day = new CalendarDay(
+        new Date(2026, 9, 22),
+        TestBed.inject(Injector),
+        signal<readonly ICalendarDayInput[]>([
+          {
+            spaceID: "space-1",
+            $recurringSlots: signal(recurring),
+            recurringSlots$: of(recurring),
+          },
+        ]),
+        {
+          logError: vi.fn(),
+          logErrorHandler: () => vi.fn(),
+        } as unknown as IErrorLogger,
+        {
+          watchSinglesOnSpecificDay: vi.fn(() => of([])),
+        } as unknown as HappeningService,
+        {
+          watchSpaceDay: vi.fn(() => days$),
+        } as unknown as CalendarDayService,
+      );
+      TestBed.flushEffects();
+      const snapshot = (slotAdjustment: unknown) => {
+        days$.next({
+          id: "2026-10-22",
+          dbo: {
+            happeningIDs: ["hours"],
+            happeningAdjustments: { hours: { slots: { "0": slotAdjustment } } },
+          },
+        });
+        return day.slots?.[0];
+      };
+
+      const moved = { adjustment: { start: { time: "18:30" } } };
+      expect(snapshot(moved)?.adjustment).toEqual(moved);
+      // The change is reset; a reservation and the applied IDs remain.
+      expect(
+        snapshot({ requestIDs: ["~released:1:h:r1"] })?.adjustment,
+      ).toBeUndefined();
+      expect(shared.adjustment).toBeUndefined();
+      // A shared slot that already carries an adjustment is not shown with it.
+      Object.assign(shared, { adjustment: moved });
+      expect(snapshot({ requestIDs: ["r2"] })?.adjustment).toBeUndefined();
+      day.destroy();
+    });
+
     it("attaches a time change or a cancellation", () => {
       const moved = { adjustment: { start: { time: "18:30" } } };
       expect(slotOn(moved)?.adjustment).toEqual(moved);
