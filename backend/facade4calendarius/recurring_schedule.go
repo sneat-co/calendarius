@@ -515,6 +515,7 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 	if err := validateOccurrenceRef(slotID, localDate); err != nil {
 		return err
 	}
+	reservation.StartsAt = reservation.StartsAt.UTC() // validated and stored in UTC
 	if err := reservation.Validate(); err != nil {
 		return err
 	}

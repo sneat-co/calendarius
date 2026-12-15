@@ -130,6 +130,37 @@ func TestReserveSlot_LastDayOfTheCalendar(t *testing.T) {
 	assert.Len(t, day.Data.HappeningAdjustments[id].Slots["0"].Reservations, 1)
 }
 
+func TestReserveSlot_YearZeroIsRefused(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	request := facade4calendariustest.ConformanceRecurringRequest("year-zero")
+	request.TimeZone = "UTC"
+	request.StartDate = "0000-12-01"
+	request.Slots[0].Weekdays = []calendariusmodels.WeekdayCode{calendariusmodels.Sunday} // 0000-12-31 is a Sunday
+	id := rsCreate(t, f, request)
+	held := rsReservation(18, 0, 30, "h", "r1")
+	held.StartsAt = time.Date(0, time.December, 31, 18, 0, 0, 0, time.UTC)
+	err := f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "0000-12-31", held)
+	assert.ErrorIs(t, err, calendariusmodels.ErrInvalidRecurringRequest)
+	assert.ErrorContains(t, err, "years 0001..9999")
+	_, exists := rsDayOn(t, db, "0001-01-01")
+	assert.False(t, exists)
+}
+
+func TestReserveSlot_WholeMinuteIsCheckedInUTC(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newRecurringScheduleTestFacade(t)
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
+	dublin, _ := time.LoadLocation("Europe/Dublin")
+	lmt := rsReservation(18, 0, 30, "h", "r1")
+	lmt.StartsAt = time.Date(1900, time.January, 1, 18, 0, 0, 0, dublin) // 18:25:21Z
+	assert.ErrorIs(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", lmt), calendariusmodels.ErrInvalidRecurringRequest)
+	assert.ErrorIs(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", func() calendariusmodels.SlotReservation {
+		lmt.StartsAt = lmt.StartsAt.UTC()
+		return lmt
+	}()), calendariusmodels.ErrInvalidRecurringRequest)
+}
+
 func TestReleaseMarkersNeverMatchRequestIDs(t *testing.T) {
 	ctx := context.Background()
 	f, db := newRecurringScheduleTestFacade(t)
@@ -264,6 +295,8 @@ func TestReserveSlot_InputValidation(t *testing.T) {
 	ok := rsReservation(18, 0, 30, "h", "r1")
 	invalid := ok
 	invalid.Minutes = 0
+	nonASCII := ok
+	nonASCII.Resource.ItemID = "c_é"
 	for name, err := range map[string]error{
 		"reserve no slot":       f.ReserveSlot(ctx, rsUser, rsSpace, id, "", "2026-10-22", ok),
 		"reserve bad date":      f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "", ok),
@@ -271,6 +304,7 @@ func TestReserveSlot_InputValidation(t *testing.T) {
 		"release no slot":       f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "", "2026-10-22", "h", "r1"),
 		"release spaced holder": f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "h ", "r1"),
 		"release no request ID": f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "h", ""),
+		"reserve non-ASCII ID":  f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", nonASCII),
 	} {
 		assert.ErrorIs(t, err, calendariusmodels.ErrInvalidRecurringRequest, name)
 	}
