@@ -309,7 +309,7 @@ func TestDropCancellationCopies_Failures(t *testing.T) {
 	result, err = DropCancellationCopies(ctx, failingDB{DB: x.db, nilEntries: true}, DropCancellationCopiesOptions{})
 	require.NoError(t, err)
 	require.Len(t, result.Skipped, 1)
-	assert.Contains(t, result.Skipped[0].Reason, "missing required field")
+	assert.Contains(t, result.Skipped[0].Reason, "not valid after the change") // either nil entry, in map order
 
 	// The query itself fails.
 	_, err = DropCancellationCopies(ctx, failingDB{DB: x.db, queryErr: failure}, DropCancellationCopiesOptions{})
