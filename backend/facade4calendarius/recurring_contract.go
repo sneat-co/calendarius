@@ -249,7 +249,6 @@ func (f *RecurringFacade) ExpandOccurrences(ctx context.Context, spaceID, happen
 			Start: occurrence.Start, End: occurrence.End,
 			HappeningID: happeningID, SlotID: occurrence.SlotID, LocalDate: occurrence.LocalDate,
 			OriginalStart: occurrence.OriginalStart, Cancelled: occurrence.Cancelled, Rescheduled: occurrence.Rescheduled,
-			Reservations: occurrence.Reservations,
 		})
 	}
 	return result, nil

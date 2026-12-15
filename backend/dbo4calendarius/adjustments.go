@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -50,12 +49,13 @@ type SlotAdjustment struct {
 // SlotReservation is the stored form of calendariusmodels.SlotReservation,
 // e.g. {"startsAt":"2026-12-21T10:00:00Z","minutes":30,
 // "resource":{"module":"contactus","collection":"contacts","itemID":"c_ana"},
-// "holder":"cmSessions/ab12","requestID":"r1"}.
+// "holder":{"module":"commitius","collection":"cmSessions","itemID":"ab12"},
+// "requestID":"r1"}.
 type SlotReservation struct {
 	StartsAt  time.Time         `json:"startsAt" firestore:"startsAt"` // UTC
 	Minutes   int               `json:"minutes" firestore:"minutes"`
 	Resource  coretypes.ItemRef `json:"resource" firestore:"resource"`
-	Holder    string            `json:"holder" firestore:"holder"`
+	Holder    coretypes.ItemRef `json:"holder" firestore:"holder"`
 	RequestID string            `json:"requestID" firestore:"requestID"`
 }
 
@@ -71,31 +71,21 @@ func NewSlotReservation(v calendariusmodels.SlotReservation) SlotReservation {
 
 // ReleasedReservationKey is the entry a release records in the occurrence's
 // applied RequestIDs so a late retry of the same (holder, requestID) holds
-// nothing, e.g. "~released:2:cm:r1". It starts with the contract's reserved
-// prefix, which request IDs may not take, so it never matches one; the
-// holder's length makes it unambiguous.
-func ReleasedReservationKey(holder, requestID string) string {
+// nothing, e.g. "~released:commitius:cmSessions:ab12:r1". It starts with the
+// contract's reserved prefix, which request IDs may not take, so it never
+// matches one, and calendariusmodels.AppendRequestID keeps these records
+// apart from request IDs. It is unambiguous: the holder's module, collection
+// and itemID are ASCII letters, digits and underscores (never ":"), and the
+// request ID comes last.
+func ReleasedReservationKey(holder coretypes.ItemRef, requestID string) string {
 	return calendariusmodels.RecurringRequestIDReservedPrefix + "released:" +
-		strconv.Itoa(len(holder)) + ":" + holder + ":" + requestID
+		string(holder.ExtID) + ":" + holder.Collection + ":" + holder.ItemID + ":" + requestID
 }
 
 // WasReleased reports whether holder's reservation under requestID was
 // released from this occurrence (within the bounded RequestIDs history).
-func (v *SlotAdjustment) WasReleased(holder, requestID string) bool {
+func (v *SlotAdjustment) WasReleased(holder coretypes.ItemRef, requestID string) bool {
 	return slices.Contains(v.RequestIDs, ReleasedReservationKey(holder, requestID))
-}
-
-// SlotReservationModels returns the contract projections in stored order, or
-// nil when there are none.
-func SlotReservationModels(reservations []SlotReservation) []calendariusmodels.SlotReservation {
-	if len(reservations) == 0 {
-		return nil
-	}
-	result := make([]calendariusmodels.SlotReservation, len(reservations))
-	for i, reservation := range reservations {
-		result[i] = reservation.Model()
-	}
-	return result
 }
 
 // IsEmpty reports whether the adjustment carries nothing for the occurrence:
@@ -117,20 +107,21 @@ func (v *SlotAdjustment) Validate() error {
 			return validation.NewErrBadRecordFieldValue("cancellation", err.Error())
 		}
 	}
+	type holdKey struct {
+		holder    coretypes.ItemRef
+		requestID string
+	}
+	holds := make(map[holdKey]bool, len(v.Reservations))
 	for i, reservation := range v.Reservations {
 		field := fmt.Sprintf("reservations[%d]", i)
-		model := reservation.Model()
-		if err := model.Validate(); err != nil {
+		if err := reservation.Model().Validate(); err != nil {
 			return validation.NewErrBadRecordFieldValue(field, err.Error())
 		}
-		for _, earlier := range v.Reservations[:i] {
-			if earlier.Holder == reservation.Holder && earlier.RequestID == reservation.RequestID {
-				return validation.NewErrBadRecordFieldValue(field, "duplicate holder and requestID")
-			}
-			if model.Conflicts(earlier.Model()) {
-				return validation.NewErrBadRecordFieldValue(field, "overlaps another holder's reservation of the same resource")
-			}
+		key := holdKey{reservation.Holder, reservation.RequestID}
+		if holds[key] {
+			return validation.NewErrBadRecordFieldValue(field, "duplicate holder and requestID")
 		}
+		holds[key] = true
 	}
 	if !slices.IsSortedFunc(v.Reservations, func(a, b SlotReservation) int {
 		return calendariusmodels.CompareSlotReservations(a.Model(), b.Model())
@@ -142,7 +133,7 @@ func (v *SlotAdjustment) Validate() error {
 
 // FindReservation returns the index of the reservation of holder made under
 // requestID, or -1.
-func (v *SlotAdjustment) FindReservation(holder, requestID string) int {
+func (v *SlotAdjustment) FindReservation(holder coretypes.ItemRef, requestID string) int {
 	return slices.IndexFunc(v.Reservations, func(r SlotReservation) bool {
 		return r.Holder == holder && r.RequestID == requestID
 	})

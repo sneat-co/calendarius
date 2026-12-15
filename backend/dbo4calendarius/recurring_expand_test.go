@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
+	"github.com/stretchr/testify/assert"
 )
 
 func byUser(uid string) dbmodels.ByUser { return dbmodels.ByUser{UID: uid} }
@@ -237,4 +238,30 @@ func TestExpandRecurring_FarAdjustmentKeepsOriginalDate(t *testing.T) {
 	if len(got) != 1 || !got[0].Start.Equal(want) || !got[0].Rescheduled {
 		t.Fatalf("got %+v, want start %v", got, want)
 	}
+}
+
+func TestOccurrenceCancelled(t *testing.T) {
+	cancellation := &Cancellation{}
+	legacy := &HappeningAdjustment{Slots: map[string]*SlotAdjustment{"0": {
+		Cancellation: cancellation, Adjustment: &HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{Timing: Timing{Start: DateTime{Date: "2026-10-15"}}}},
+	}}}
+	day := &CalendarDayDbo{HappeningAdjustments: map[string]*HappeningAdjustment{"h": {Slots: map[string]*SlotAdjustment{
+		"0": {Cancellation: cancellation}, "1": {RequestIDs: []string{"r"}},
+	}}}}
+	for name, c := range map[string]struct {
+		slotID, date string
+		legacy       *HappeningAdjustment
+		day          *CalendarDayDbo
+		want         bool
+	}{
+		"legacy happening-level":   {"0", "2026-10-15", legacy, nil, true},
+		"legacy, another date":     {"0", "2026-10-22", legacy, nil, false},
+		"day-level":                {"0", "2026-10-22", nil, day, true},
+		"day-level, not cancelled": {"1", "2026-10-22", legacy, day, false},
+		"no day record":            {"1", "2026-10-22", nil, nil, false},
+		"no adjustment":            {"2", "2026-10-22", nil, day, false},
+	} {
+		assert.Equal(t, c.want, OccurrenceCancelled("h", c.slotID, c.date, c.legacy, c.day), name)
+	}
+	assert.Equal(t, "", LegacyCancelledDate(nil, "0"))
 }

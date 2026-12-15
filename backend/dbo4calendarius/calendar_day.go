@@ -6,6 +6,7 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/validate"
 	"github.com/strongo/validation"
@@ -54,7 +55,43 @@ func (v CalendarDayDbo) Validate() error {
 			return validation.NewErrBadRecordFieldValue(fmt.Sprintf("happeningAdjustments[%v]", happeningID), err.Error())
 		}
 	}
+	reservations := v.Reservations()
+	if len(reservations) > calendariusmodels.SlotReservationsPerDayMax {
+		return validation.NewErrBadRecordFieldValue("happeningAdjustments",
+			fmt.Sprintf("%d reservations, at most %d", len(reservations), calendariusmodels.SlotReservationsPerDayMax))
+	}
+	if a, b, found := calendariusmodels.SlotReservationConflict(reservations); found {
+		return validation.NewErrBadRecordFieldValue("happeningAdjustments",
+			fmt.Sprintf("reservations of %s by %v (%s) and %v (%s) overlap", a.Resource.ItemID, a.Holder, a.RequestID, b.Holder, b.RequestID))
+	}
 	return nil
+}
+
+// Reservations lists every reservation stored on the day, of all happenings
+// and slots, in no particular order.
+func (v CalendarDayDbo) Reservations() (reservations []calendariusmodels.SlotReservation) {
+	v.ForEachReservation(func(_, _ string, reservation calendariusmodels.SlotReservation) {
+		reservations = append(reservations, reservation)
+	})
+	return reservations
+}
+
+// ForEachReservation calls f for every reservation stored on the day with
+// its happening and slot IDs, in no particular order.
+func (v CalendarDayDbo) ForEachReservation(f func(happeningID, slotID string, reservation calendariusmodels.SlotReservation)) {
+	for happeningID, happeningAdjustment := range v.HappeningAdjustments {
+		if happeningAdjustment == nil {
+			continue
+		}
+		for slotID, adjustment := range happeningAdjustment.Slots {
+			if adjustment == nil {
+				continue
+			}
+			for _, reservation := range adjustment.Reservations {
+				f(happeningID, slotID, reservation.Model())
+			}
+		}
+	}
 }
 
 // CalendarDayEntry is a helper type to work with CalendarDayDbo and it's key

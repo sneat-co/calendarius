@@ -19,9 +19,6 @@ type ExpandedOccurrence struct {
 	End           time.Time
 	Cancelled     bool
 	Rescheduled   bool
-	// Reservations of the occurrence (nil when none); they do not affect its
-	// timing.
-	Reservations []calendariusmodels.SlotReservation
 }
 
 // SlotLocation returns the slot's own IANA zone, or fallback when the slot has
@@ -171,6 +168,33 @@ func adjustedStart(slot *HappeningSlot, date string, original time.Time, loc *ti
 	return start, nil
 }
 
+// LegacyCancelledDate is the date of slotID that the legacy happening-level
+// adjustments (HappeningDbo.Adjustments) cancel, or "" when none: such an
+// occurrence is left out of the expansion altogether.
+func LegacyCancelledDate(legacy *HappeningAdjustment, slotID string) string {
+	if legacy != nil {
+		if sa := legacy.Slots[slotID]; sa != nil && sa.Cancellation != nil && sa.Adjustment != nil {
+			return sa.Adjustment.Start.Date
+		}
+	}
+	return ""
+}
+
+// OccurrenceCancelled reports whether the occurrence (slotID, date) of
+// happeningID is cancelled: on its own day record (day may be nil) or,
+// suppressing it, by the legacy happening-level adjustments. ExpandRecurring
+// flags the first and leaves out the second.
+func OccurrenceCancelled(happeningID, slotID, date string, legacy *HappeningAdjustment, day *CalendarDayDbo) bool {
+	if date == LegacyCancelledDate(legacy, slotID) {
+		return true
+	}
+	if day == nil {
+		return false
+	}
+	_, adjustment := day.GetAdjustment(happeningID, slotID)
+	return adjustment != nil && adjustment.Cancellation != nil
+}
+
 // ExpandRecurring expands the weekly slots of happeningID to the occurrences
 // whose EFFECTIVE start is in [from, to), applying per-date day records
 // (keyed by original local date; see RecurringCandidateDates for which dates
@@ -198,12 +222,7 @@ func ExpandRecurring(
 		if err != nil {
 			return nil, fmt.Errorf("slot %s: %w", slotID, err)
 		}
-		legacyCancelled := ""
-		if legacy != nil {
-			if sa := legacy.Slots[slotID]; sa != nil && sa.Cancellation != nil && sa.Adjustment != nil {
-				legacyCancelled = sa.Adjustment.Start.Date
-			}
-		}
+		legacyCancelled := LegacyCancelledDate(legacy, slotID)
 		dates, starts := originalOccurrences(slot, from.Add(-shift), to.Add(shift), loc)
 		for i, date := range dates {
 			if date == legacyCancelled {
@@ -217,7 +236,6 @@ func ExpandRecurring(
 					}
 					occurrence.Rescheduled = !occurrence.Start.Equal(occurrence.OriginalStart)
 					occurrence.Cancelled = adjustment.Cancellation != nil
-					occurrence.Reservations = SlotReservationModels(adjustment.Reservations)
 				}
 			}
 			if occurrence.Start.Before(from) || !occurrence.Start.Before(to) {

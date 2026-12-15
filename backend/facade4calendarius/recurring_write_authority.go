@@ -8,6 +8,7 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
@@ -17,13 +18,16 @@ import (
 // SetExtensionData has no request ID in its existing public contract.
 //
 // Occurrence operations also carry SlotID and LocalDate. Reservation
-// operations carry Holder, and ReserveSlot the Resource, so an authorizer can
-// enforce who may hold or release what (release has no Resource: it is
-// identified by holder and request ID).
+// operations carry Holder; ReserveSlot also carries the complete validated
+// Reservation (StartsAt normalized to UTC, Minutes, Resource, Holder,
+// RequestID), so an authorizer can check the exact interval and contact it
+// approved. Release has no Reservation: it is identified by holder and
+// request ID.
 type RecurringWriteRequest struct {
 	SpaceID, ActorUID, HappeningID, RequestID, Action string
-	SlotID, LocalDate, Holder                         string
-	Resource                                          coretypes.ItemRef
+	SlotID, LocalDate                                 string
+	Holder                                            coretypes.ItemRef
+	Reservation                                       *calendariusmodels.SlotReservation
 }
 
 const (

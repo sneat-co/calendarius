@@ -15,6 +15,7 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendariustest"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
@@ -40,10 +41,13 @@ func newRecurringScheduleTestFacade(t *testing.T) (*RecurringScheduleFacade, dal
 		return tx.Insert(ctx, space.Record)
 	}))
 	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		statuses := map[string]string{facade4calendariustest.ConformanceDeletedContactID: briefs4contactus.ContactStatusDeleted}
 		for _, contactID := range facade4calendariustest.ConformanceReservationContactIDs {
-			data := map[string]any{"title": contactID, "status": "active"}
-			contact := dalrecord.NewRecordWithData(dal4contactus.NewContactKey(space.ID, contactID), &data)
-			if err := tx.Set(ctx, contact); err != nil {
+			statuses[contactID] = briefs4contactus.ContactStatusActive
+		}
+		for contactID, status := range statuses {
+			data := map[string]any{"title": contactID, "status": status}
+			if err := tx.Set(ctx, dalrecord.NewRecordWithData(dal4contactus.NewContactKey(space.ID, contactID), &data)); err != nil {
 				return err
 			}
 		}
@@ -54,6 +58,13 @@ func newRecurringScheduleTestFacade(t *testing.T) (*RecurringScheduleFacade, dal
 
 func TestRecurringScheduleFacadeConformance(t *testing.T) {
 	facade4calendariustest.RunRecurringScheduleFacadeConformance(t, func(t *testing.T) contract4calendarius.RecurringScheduleFacade {
+		f, _ := newRecurringScheduleTestFacade(t)
+		return f
+	})
+}
+
+func TestSlotReservationsFacadeConformance(t *testing.T) {
+	facade4calendariustest.RunSlotReservationsFacadeConformance(t, func(t *testing.T) facade4calendariustest.SlotReservationsConformanceFacade {
 		f, _ := newRecurringScheduleTestFacade(t)
 		return f
 	})
