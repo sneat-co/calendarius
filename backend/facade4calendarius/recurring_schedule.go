@@ -590,16 +590,13 @@ func reserveSlotTx(
 	slotID, localDate string, reservation calendariusmodels.SlotReservation,
 ) (calendariusmodels.SlotReservationDisposition, error) {
 	happeningID := params.Happening.ID
-	if params.Happening.Data.GetSlot(slotID) == nil {
-		return "", contract4calendarius.ErrRecurringHappeningNotFound
-	}
 	reads, err := loadReservationReads(ctx, tx, params.Space.ID, localDate, reservation.Resource.ItemID)
 	if err != nil {
 		return "", err
 	}
 	// Replay and released come from the stored day record, before the
 	// current schedule is consulted: a hold made before the series changed
-	// weekday, time or zone still answers its retries.
+	// weekday, time or zone, or lost the slot, still answers its retries.
 	if _, stored := reads.target.Data.GetAdjustment(happeningID, slotID); stored != nil {
 		if i := stored.FindReservation(reservation.Holder, reservation.RequestID); i >= 0 {
 			if stored.Reservations[i].Model().SameHold(reservation) {

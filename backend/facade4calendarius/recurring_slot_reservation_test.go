@@ -1156,6 +1156,7 @@ func TestReserveSlot_RetryAfterTheSeriesChanged(t *testing.T) {
 		"to another zone": {func(slot *dbo4calendarius.HappeningSlot) {
 			slot.TimeZone = "Pacific/Auckland"
 		}, calendariusmodels.ErrInvalidRecurringRequest},
+		"slot removed": {nil, contract4calendarius.ErrRecurringHappeningNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, db := newRecurringScheduleTestFacade(t)
@@ -1168,7 +1169,12 @@ func TestReserveSlot_RetryAfterTheSeriesChanged(t *testing.T) {
 
 			happening := dbo4calendarius.NewHappeningEntry(rsSpace, id)
 			require.NoError(t, db.Get(ctx, happening.Record))
-			c.change(happening.Data.Slots["0"])
+			if c.change == nil {
+				happening.Data.Slots["1"] = happening.Data.Slots["0"]
+				delete(happening.Data.Slots, "0")
+			} else {
+				c.change(happening.Data.Slots["0"])
+			}
 			require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 				return tx.Set(ctx, happening.Record)
 			}))
