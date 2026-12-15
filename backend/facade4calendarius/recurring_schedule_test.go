@@ -72,10 +72,24 @@ func TestRecurringScheduleFacadeConformance(t *testing.T) {
 	})
 }
 
+// conformanceReservations adds the suite's DeleteHappeningRecord hook to the
+// facade: it deletes the Happening record directly, as an out-of-band delete
+// would, leaving the day records.
+type conformanceReservations struct {
+	*RecurringScheduleFacade
+	db dal.DB
+}
+
+func (c conformanceReservations) DeleteHappeningRecord(ctx context.Context, spaceID, happeningID string) error {
+	return c.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Delete(ctx, dbo4calendarius.NewHappeningKey(coretypes.SpaceID(spaceID), happeningID))
+	})
+}
+
 func TestSlotReservationsFacadeConformance(t *testing.T) {
 	facade4calendariustest.RunSlotReservationsFacadeConformance(t, func(t *testing.T) facade4calendariustest.SlotReservationsConformanceFacade {
-		f, _ := newRecurringScheduleTestFacade(t)
-		return f
+		f, db := newRecurringScheduleTestFacade(t)
+		return conformanceReservations{RecurringScheduleFacade: f, db: db}
 	})
 }
 

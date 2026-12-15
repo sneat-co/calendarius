@@ -76,8 +76,8 @@ func NewSlotReservation(v calendariusmodels.SlotReservation) SlotReservation {
 // contract's reserved prefix, which request IDs may not take, so it never
 // matches one, and calendariusmodels.AppendRequestID keeps these records
 // apart from request IDs. It is unambiguous: the holder's module, collection
-// and itemID are ASCII letters, digits and underscores (never ":"), and the
-// request ID comes last.
+// and itemID never contain ":" (calendariusmodels.ValidateSlotReservationHolder;
+// hyphens and other characters are allowed), and the request ID comes last.
 func ReleasedReservationKey(holder coretypes.ItemRef, requestID string) string {
 	return calendariusmodels.RecurringRequestIDReservedPrefix + "released:" +
 		string(holder.ExtID) + ":" + holder.Collection + ":" + holder.ItemID + ":" + requestID

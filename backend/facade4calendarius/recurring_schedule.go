@@ -575,9 +575,9 @@ var _ contract4calendarius.SlotReservationsFacade = (*RecurringScheduleFacade)(n
 // a released pair (remembered in the occurrence's RequestIDs as
 // dbo4calendarius.ReleasedReservationKey, for its last 20 releases) holds
 // nothing; both are answered from localDate's day record, read first and
-// alone, before the current schedule or any other record is consulted. Only a
-// new hold needs localDate to be a current occurrence, and is refused for a
-// cancelled occurrence, a missing or deleted contact, a full day (by count or
+// alone, before the Happening's state, the current schedule or any other
+// record is consulted. Only a new hold needs an active recurring Happening and
+// localDate to be a current occurrence, and is refused for a cancelled occurrence, a missing or deleted contact, a full day (by count or
 // by the record's size, see dayRecordSize) or a taken interval.
 func (f *RecurringScheduleFacade) ReserveSlot(
 	ctx context.Context,
