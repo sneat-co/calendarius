@@ -1,11 +1,14 @@
-import { Injectable, NgModule, inject, Injector } from '@angular/core';
-import { Firestore as AngularFirestore } from 'firebase/firestore';
-import { SneatApiService } from '@sneat/api';
-import { ICalendarDayBrief, ICalendarDayDbo } from '@sneat/extension-calendarius-contract';
-import { ErrorLogger, IErrorLogger } from '@sneat/core';
-import { ISpaceContext } from '@sneat/space-models';
-import { ModuleSpaceItemService } from '@sneat/space-services';
-import { tap } from 'rxjs';
+import { Injectable, NgModule, inject, Injector } from "@angular/core";
+import { Firestore as AngularFirestore } from "firebase/firestore";
+import { SneatApiService } from "@sneat/api";
+import {
+  ICalendarDayBrief,
+  ICalendarDayDbo,
+} from "@sneat/extension-calendarius-contract";
+import { ErrorLogger, IErrorLogger } from "@sneat/core";
+import { ISpaceContext } from "@sneat/space-models";
+import { ModuleSpaceItemService } from "@sneat/space-services";
+import { tap } from "rxjs";
 
 @Injectable()
 export class CalendarDayService {
@@ -23,8 +26,8 @@ export class CalendarDayService {
     const injector = inject(Injector);
     this.spaceItemService = new ModuleSpaceItemService(
       injector,
-      'calendarius',
-      'days',
+      "calendarius",
+      "days",
       afs,
       sneatApiService,
     );
@@ -36,7 +39,7 @@ export class CalendarDayService {
       .pipe(
         tap((scheduleDay) =>
           console.log(
-            'ScheduleDayService.watchTeamDay() => scheduleDay',
+            "ScheduleDayService.watchTeamDay() => scheduleDay",
             scheduleDay,
             scheduleDay.dbo,
           ),
