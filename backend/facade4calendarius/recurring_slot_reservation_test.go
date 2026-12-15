@@ -174,6 +174,34 @@ func TestReserveSlot_YearZeroIsRefused(t *testing.T) {
 	assert.False(t, exists)
 }
 
+// A year-zero local date is refused whatever the timestamps: here the
+// reservation itself lies in year 1 (it used to reach a nil day record).
+func TestOccurrenceWrites_YearZeroLocalDateIsRefused(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newRecurringScheduleTestFacade(t)
+	request := facade4calendariustest.ConformanceRecurringRequest("year-zero-date")
+	request.TimeZone = "UTC"
+	request.StartDate = "0000-12-01"
+	request.Slots[0].Weekdays = []calendariusmodels.WeekdayCode{calendariusmodels.Sunday} // 0000-12-31 is a Sunday
+	id := rsCreate(t, f, request)
+	held := rsReservation(18, 0, 30, "h", "r1")
+	held.StartsAt = time.Date(1, time.January, 1, 1, 0, 0, 0, time.UTC)
+	for name, call := range map[string]func() error{
+		"reserve": func() error { return rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "0000-12-31", held)) },
+		"release": func() error {
+			return f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "0000-12-31", held.Holder, held.RequestID)
+		},
+		"cancel": func() error { return f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "0000-12-31", "", "c1") },
+		"reschedule": func() error {
+			return f.RescheduleOccurrence(ctx, rsUser, rsSpace, id, "0", "0000-12-31", held.StartsAt, "m1")
+		},
+	} {
+		assert.NotPanics(t, func() {
+			assert.ErrorIs(t, call(), calendariusmodels.ErrInvalidRecurringRequest, name)
+		}, name)
+	}
+}
+
 func TestReserveSlot_WholeMinuteIsCheckedInUTC(t *testing.T) {
 	ctx := context.Background()
 	f, _ := newRecurringScheduleTestFacade(t)
@@ -376,6 +404,15 @@ func TestReserveSlot_DayReads(t *testing.T) {
 	held := rsReservation(18, 0, 30, "h", "r1")
 	assert.ErrorContains(t, rsErr(wrap(reservationDaysTx{fail: true}).ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held)), "simulated get multi error")
 	require.NoError(t, rsErr(wrap(reservationDaysTx{}).ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held)))
+	// Replay and released read localDate's record alone: unreadable
+	// neighbouring records or contact do not stop them.
+	result, err := wrap(reservationDaysTx{fail: true}).ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held)
+	require.NoError(t, err)
+	assert.Equal(t, calendariusmodels.SlotReservationReplayed, result.Disposition)
+	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held.Holder, held.RequestID))
+	result, err = wrap(reservationDaysTx{fail: true}).ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held)
+	require.NoError(t, err)
+	assert.Equal(t, calendariusmodels.SlotReservationReleased, result.Disposition)
 }
 
 // reservationCorruptDayTx corrupts a day record after reading it.
@@ -1049,6 +1086,12 @@ func TestReservationStorageErrors(t *testing.T) {
 	}})
 	result, err := bySet.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(18, 0, 30, "a", "r1"))
 	assert.ErrorContains(t, err, "simulated set error")
+	assert.Empty(t, result.Disposition)
+	byDay := NewRecurringScheduleFacade(financialOccurrenceMockTxDB{DB: db, txWrapper: func(inner dal.ReadwriteTransaction) dal.ReadwriteTransaction {
+		return recurringFailTx{ReadwriteTransaction: inner, failGetCollection: dbo4calendarius.DaysCollection}
+	}})
+	result, err = byDay.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(18, 0, 30, "a", "r1"))
+	assert.ErrorContains(t, err, "simulated get error")
 	assert.Empty(t, result.Disposition)
 	_, err = NewRecurringScheduleFacade(listFailDB{db}).ListSlotReservations(ctx, rsSpace, calendariusmodels.SlotReservationQuery{
 		From: time.Date(2026, time.October, 22, 0, 0, 0, 0, time.UTC), To: time.Date(2026, time.October, 23, 0, 0, 0, 0, time.UTC),

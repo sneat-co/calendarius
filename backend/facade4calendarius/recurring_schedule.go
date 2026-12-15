@@ -231,8 +231,9 @@ func validateOccurrenceRef(slotID, localDate string) error {
 	if slotID == "" {
 		return fmt.Errorf("%w: slotID is required", calendariusmodels.ErrInvalidRecurringRequest)
 	}
-	if _, err := time.Parse(time.DateOnly, localDate); err != nil {
-		return fmt.Errorf("%w: localDate must be YYYY-MM-DD", calendariusmodels.ErrInvalidRecurringRequest)
+	if date, err := time.Parse(time.DateOnly, localDate); err != nil || date.Year() < 1 {
+		// Day records exist for years 0001..9999 only (reservationDayDates).
+		return fmt.Errorf("%w: localDate must be YYYY-MM-DD in years 0001..9999", calendariusmodels.ErrInvalidRecurringRequest)
 	}
 	return nil
 }
@@ -322,26 +323,28 @@ func reservationDayDates(localDate string) []string {
 	return dates
 }
 
-// reservationReads are what ReserveSlot reads, in one GetMulti, before it
-// writes: the neighbouring day records, localDate's among them, and the
-// reserved contact.
+// reservationReads are what ReserveSlot reads for a new hold, after it has
+// read localDate's record (target) alone: the neighbouring day records, in
+// one GetMulti with the reserved contact.
 type reservationReads struct {
-	days    []dbo4calendarius.CalendarDayEntry
+	days    []dbo4calendarius.CalendarDayEntry // target among them
 	target  dbo4calendarius.CalendarDayEntry
 	contact dalrecord.Record
 }
 
-// loadReservationReads reads the day records of reservationDayDates and the
-// Contactus contact record; missing records stay empty. contactID must be a
-// valid contact ID (SlotReservation.Validate).
-func loadReservationReads(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, localDate, contactID string) (r reservationReads, err error) {
-	dates := reservationDayDates(localDate)
-	records := make([]dalrecord.Record, 0, len(dates)+1)
+// loadReservationReads reads the day records of reservationDayDates other
+// than target's and the Contactus contact record; missing records stay
+// empty. contactID must be a valid contact ID (SlotReservation.Validate).
+func loadReservationReads(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, target dbo4calendarius.CalendarDayEntry, contactID string) (r reservationReads, err error) {
+	r.target = target
+	dates := reservationDayDates(target.ID)
+	records := make([]dalrecord.Record, 0, len(dates))
 	for _, date := range dates {
-		day := dbo4calendarius.NewCalendarDayEntry(spaceID, date)
-		if date == localDate {
-			r.target = day
+		if date == target.ID {
+			r.days = append(r.days, target)
+			continue
 		}
+		day := dbo4calendarius.NewCalendarDayEntry(spaceID, date)
 		r.days = append(r.days, day)
 		records = append(records, day.Record)
 	}
@@ -590,14 +593,15 @@ func reserveSlotTx(
 	slotID, localDate string, reservation calendariusmodels.SlotReservation,
 ) (calendariusmodels.SlotReservationDisposition, error) {
 	happeningID := params.Happening.ID
-	reads, err := loadReservationReads(ctx, tx, params.Space.ID, localDate, reservation.Resource.ItemID)
+	// Replay and released come from localDate's stored day record alone,
+	// read first, before the current schedule or any other record is
+	// consulted: a hold made before the series changed weekday, time or zone,
+	// or lost the slot, still answers its retries.
+	target, err := loadCalendarDay(ctx, tx, params.Space.ID, localDate)
 	if err != nil {
 		return "", err
 	}
-	// Replay and released come from the stored day record, before the
-	// current schedule is consulted: a hold made before the series changed
-	// weekday, time or zone, or lost the slot, still answers its retries.
-	if _, stored := reads.target.Data.GetAdjustment(happeningID, slotID); stored != nil {
+	if _, stored := target.Data.GetAdjustment(happeningID, slotID); stored != nil {
 		if i := stored.FindReservation(reservation.Holder, reservation.RequestID); i >= 0 {
 			if stored.Reservations[i].Model().SameHold(reservation) {
 				return calendariusmodels.SlotReservationReplayed, nil
@@ -618,6 +622,10 @@ func reserveSlotTx(
 		return "", fmt.Errorf("%w: slot %s has no stored time zone; reservations need one", calendariusmodels.ErrInvalidRecurringRequest, slotID)
 	}
 	if err = reservation.ValidateLocalDay(localDate, o.loc); err != nil {
+		return "", err
+	}
+	reads, err := loadReservationReads(ctx, tx, params.Space.ID, target, reservation.Resource.ItemID)
+	if err != nil {
 		return "", err
 	}
 	if dbo4calendarius.OccurrenceCancelled(happeningID, slotID, localDate, &params.Happening.Data.Adjustments, reads.target.Data) {
