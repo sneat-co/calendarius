@@ -71,7 +71,7 @@ func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
 				case RecurringWriteReserveSlot:
 					return rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "guarded", "guarded-op")))
 				case RecurringWriteReleaseReservation:
-					return f.ReleaseSlotReservation(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsHolder("guarded"), "guarded-op")
+					return rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsHolder("guarded"), "guarded-op"))
 				default:
 					return f.SetExtensionData(ctx, rsSpace, created.HappeningID, "test", json.RawMessage(`{"v":1}`))
 				}

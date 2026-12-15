@@ -87,7 +87,7 @@ func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
 			case "default_reserve":
 				err = rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsReservation(18, 30, 30, "ordinary", "ordinary-reserve")))
 			case "default_release":
-				err = f.ReleaseSlotReservation(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsHolder("ordinary"), "ordinary-release")
+				err = rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsHolder("ordinary"), "ordinary-release"))
 			case "default_extension":
 				err = f.SetExtensionData(context.Background(), rsSpace, made.HappeningID, "owner", json.RawMessage(`{"changed":true}`))
 			}

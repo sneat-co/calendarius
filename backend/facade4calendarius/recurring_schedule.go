@@ -29,6 +29,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/strongoapp/with"
+	"github.com/strongo/validation"
 )
 
 // RecurringScheduleFacade implements the recurring-schedule contract
@@ -190,13 +191,25 @@ func (f *RecurringScheduleFacade) recurringHappeningWorkerFor(
 	write RecurringWriteRequest,
 	mutate happeningMutation,
 ) error {
-	return f.happeningWorkerFor(ctx, write,
+	userCtx, err := f.validatedWrite(ctx, write)
+	if err != nil {
+		return err
+	}
+	request := dto4calendarius.HappeningRequest{
+		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(write.SpaceID)},
+		HappeningID:  write.HappeningID,
+	}
+	err = dal4calendarius.RunHappeningSpaceWorkerWithWriteAuthorization(userCtx, request,
+		func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			return f.authorizeRecurringWrite(txCtx, tx, write)
+		},
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 			if err := checkActiveRecurringHappening(params); err != nil {
 				return err
 			}
 			return mutate(txCtx, tx, params)
 		})
+	return mapEventFacadeError(err)
 }
 
 // checkActiveRecurringHappening refuses a Happening that is missing, not
@@ -213,37 +226,50 @@ func checkActiveRecurringHappening(params *dal4calendarius.HappeningWorkerParams
 	return nil
 }
 
-// happeningWorkerFor validates and authorizes write, then runs mutate on the
-// Happening whatever its state (it may be missing or closed).
-func (f *RecurringScheduleFacade) happeningWorkerFor(
-	ctx context.Context,
-	write RecurringWriteRequest,
-	mutate happeningMutation,
-) error {
-	userID, spaceID, happeningID, requestID := write.ActorUID, write.SpaceID, write.HappeningID, write.RequestID
-	userCtx, err := f.userContext(ctx, userID)
+// validatedWrite resolves the acting user of write and validates its Space,
+// Happening and request IDs.
+func (f *RecurringScheduleFacade) validatedWrite(ctx context.Context, write RecurringWriteRequest) (facade.ContextWithUser, error) {
+	userCtx, err := f.userContext(ctx, write.ActorUID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err = validateRecurringSpaceID(spaceID); err != nil {
-		return err
+	if err = validateRecurringSpaceID(write.SpaceID); err != nil {
+		return nil, err
 	}
-	if err = calendariusmodels.ValidateRecurringHappeningID(happeningID); err != nil {
-		return err
+	if err = calendariusmodels.ValidateRecurringHappeningID(write.HappeningID); err != nil {
+		return nil, err
 	}
-	if err = calendariusmodels.ValidateRecurringRequestID(requestID); err != nil {
-		return err
+	if err = calendariusmodels.ValidateRecurringRequestID(write.RequestID); err != nil {
+		return nil, err
 	}
-	request := dto4calendarius.HappeningRequest{
-		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(spaceID)},
-		HappeningID:  happeningID,
+	return userCtx, nil
+}
+
+// errHappeningRead wraps a failure to read the Happening, as opposed to a
+// refusal of the Happening that was read.
+var errHappeningRead = errors.New("failed to get happening")
+
+// loadReservationHappening reads the Happening for a new hold and applies the
+// guards every happening write gets (dal4calendarius' happening worker): a
+// source-linked task or another extension's managed entry is refused, and so
+// is a missing, non-recurring or closed Happening.
+func loadReservationHappening(
+	ctx context.Context, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams, happeningID string,
+) (*dal4calendarius.HappeningWorkerParams, error) {
+	params := &dal4calendarius.HappeningWorkerParams{
+		CalendariusSpaceWorkerParams: spaceParams,
+		Happening:                    dbo4calendarius.NewHappeningEntry(spaceParams.Space.ID, happeningID),
 	}
-	err = dal4calendarius.RunHappeningSpaceWorkerWithWriteAuthorization(userCtx, request,
-		func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
-			return f.authorizeRecurringWrite(txCtx, tx, write)
-		},
-		mutate)
-	return mapEventFacadeError(err)
+	if err := tx.Get(ctx, params.Happening.Record); err != nil && !dalrecord.IsNotFound(err) {
+		return nil, fmt.Errorf("%w: %w", errHappeningRead, err)
+	}
+	if params.Happening.Data.SourceLinkedDateTask != nil {
+		return nil, validation.NewBadRequestError(fmt.Errorf("source-linked date task must be changed through its source owner"))
+	}
+	if err := dal4calendarius.GuardManagedEntry(params.Happening.Data); err != nil {
+		return nil, err
+	}
+	return params, checkActiveRecurringHappening(params)
 }
 
 // validateOccurrenceRef validates the (slotID, localDate) arguments of an
@@ -390,10 +416,49 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 	return false
 }
 
-// dayRecordSize is the contract's capacity measure of a day record
-// (calendariusmodels.SlotReservationDayBytesMax): the length of its Go JSON
-// encoding. A record that cannot be encoded counts as full, so it takes no
-// new hold.
+// reservationDayBytesMax is Calendarius' storage budget for new holds (the
+// contract leaves it to the provider): a day record whose dayRecordSize is at
+// or above it takes no new reservation (ErrDayReservationCapacity). Releases
+// and ordinary calendar writes are not limited by it.
+//
+// Measure: the byte length of the day record's Go JSON encoding. It differs
+// from the stored size: JSON escaping can make a string several times longer
+// (e.g. "&" encodes as "\u0026"), which only makes a day full sooner.
+//
+// Budget, in Firestore's document size accounting (a string is its UTF-8
+// length + 1, a field name too, a number or timestamp 8; a document is at
+// most 1 MiB): a reservation at the limits is about 17 (startsAt) + 16
+// (minutes) + 118 (resource) + 227 (holder) + 111 (requestID) = 489 bytes,
+// so calendariusmodels.SlotReservationsPerDayMax of them take about 98 KB. A
+// release record at the limits is about 305 bytes, and an occurrence keeps at
+// most 20 of them (about 6.1 KB) besides 20 request IDs of up to 201 bytes
+// (about 4 KB). Nothing bounds how many occurrences a day record carries, so
+// release records alone could fill it: one active hold at a time, 20 releases
+// on each of 175 occurrences are over 1 MiB. Counting active reservations is
+// therefore not enough, and the whole record is budgeted: below 512 KiB
+// (JSON) it may take a hold, which adds at most one reservation (about
+// 0.5 KB). Quoting, field names and timestamps make the JSON form of this
+// record longer than its stored form (only small integers encode shorter), so
+// the stored document stays well under 1 MiB. Releasing an outstanding hold
+// never grows the record (a release record is smaller than the reservation
+// it replaces); a fence (a release when nothing is held) is stored only
+// where a hold could be (takesNewHolds: a day below this budget, a current
+// occurrence of an open Happening) and adds one release record, within the
+// same 20 per occurrence, so it is bounded like a hold. So the
+// other half of the document stays for the day's ordinary cancellations,
+// changes, fences and their histories.
+const reservationDayBytesMax = 512 << 10
+
+// dayFull reports whether a day record takes no new hold: it holds
+// SlotReservationsPerDayMax or its size reached reservationDayBytesMax.
+func dayFull(day *dbo4calendarius.CalendarDayDbo) bool {
+	return len(day.Reservations()) >= calendariusmodels.SlotReservationsPerDayMax ||
+		dayRecordSize(day) >= reservationDayBytesMax
+}
+
+// dayRecordSize is the capacity measure of a day record
+// (reservationDayBytesMax): the length of its Go JSON encoding. A record that
+// cannot be encoded counts as full, so it takes no new hold.
 func dayRecordSize(day *dbo4calendarius.CalendarDayDbo) int {
 	raw, err := json.Marshal(day)
 	if err != nil {
@@ -566,19 +631,21 @@ func (f *RecurringScheduleFacade) CancelHappening(
 
 var _ contract4calendarius.SlotReservationsFacade = (*RecurringScheduleFacade)(nil)
 
-// ReserveSlot implements contract4calendarius.SlotReservationsFacade. The
-// day records of localDate-2 .. localDate+2 and the contact are read, every
-// reservation on them is checked for another holder of the same resource,
-// and the reservation is written to localDate's record, all in one
-// transaction: concurrent reservations of one resource serialise on those
-// records. Idempotency is (Holder, RequestID): a stored pair is a replay, and
-// a released pair (remembered in the occurrence's RequestIDs as
-// dbo4calendarius.ReleasedReservationKey, for its last 20 releases) holds
-// nothing; both are answered from localDate's day record, read first and
-// alone, before the Happening's state, the current schedule or any other
-// record is consulted. Only a new hold needs an active recurring Happening and
-// localDate to be a current occurrence, and is refused for a cancelled occurrence, a missing or deleted contact, a full day (by count or
-// by the record's size, see dayRecordSize) or a taken interval.
+// ReserveSlot implements contract4calendarius.SlotReservationsFacade. It runs
+// in a Space-level transaction. Idempotency is (Holder, RequestID): a stored
+// pair is a replay, and a released pair (remembered in the occurrence's
+// RequestIDs as dbo4calendarius.ReleasedReservationKey, for its last 20
+// releases) holds nothing; both are answered from localDate's day record,
+// read first and alone, before the Happening or any other record is read.
+// Only a new hold reads the Happening (with the guards every happening write
+// gets) and needs it active and recurring, with localDate a current
+// occurrence; it is refused for a cancelled occurrence (decided from what is
+// already read), a missing or deleted contact, a full day (by count or by
+// reservationDayBytesMax) or a taken interval. For a new hold the day records
+// of localDate-2 .. localDate+2 and the contact are read, every reservation on
+// them is checked for another holder of the same resource, and the
+// reservation is written to localDate's record, all in one transaction:
+// concurrent reservations of one resource serialise on those records.
 func (f *RecurringScheduleFacade) ReserveSlot(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate string,
@@ -596,16 +663,24 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 		SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: reservation.RequestID, Action: RecurringWriteReserveSlot,
 		SlotID: slotID, LocalDate: localDate, Holder: reservation.Holder, Reservation: &shown,
 	}
-	// Replay and released are answered whatever the Happening's state, so a
-	// retry after it was cancelled or deleted still learns what it holds;
-	// reserveSlotTx refuses new holds on a missing or closed Happening.
-	err = f.happeningWorkerFor(ctx, write,
-		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-			disposition, err := reserveSlotTx(txCtx, tx, params, slotID, localDate, reservation)
+	userCtx, err := f.validatedWrite(ctx, write)
+	if err != nil {
+		return result, err
+	}
+	// A Space-level transaction: replay and released are answered from the
+	// day record before the Happening is read at all, so a retry after it was
+	// cancelled, deleted or became unreadable still learns what it holds;
+	// reserveSlotTx reads and checks the Happening only for a new hold.
+	err = dal4calendarius.RunCalendariusSpaceWorker(userCtx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(spaceID)},
+		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.CalendariusSpaceWorkerParams) error {
+			if err := f.authorizeRecurringWrite(txCtx, tx, write); err != nil {
+				return err
+			}
+			disposition, err := reserveSlotTx(txCtx, tx, params, happeningID, slotID, localDate, reservation)
 			result.Disposition = disposition
 			return err
 		})
-	if err != nil {
+	if err = mapEventFacadeError(err); err != nil {
 		return calendariusmodels.SlotReservationMutation{}, err
 	}
 	return result, nil
@@ -614,16 +689,15 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 // reserveSlotTx is ReserveSlot's transaction: it returns the disposition
 // once the reservation is held (or known to be released), else an error.
 func reserveSlotTx(
-	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams,
-	slotID, localDate string, reservation calendariusmodels.SlotReservation,
+	ctx context.Context, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams,
+	happeningID, slotID, localDate string, reservation calendariusmodels.SlotReservation,
 ) (calendariusmodels.SlotReservationDisposition, error) {
-	happeningID := params.Happening.ID
 	// Replay and released come from localDate's stored day record alone,
 	// read first, before the Happening's state, the current schedule or any
 	// other record is consulted: a hold made before the Happening was
 	// cancelled or deleted, or the series changed weekday, time or zone, or
 	// lost the slot, still answers its retries.
-	target, err := loadCalendarDay(ctx, tx, params.Space.ID, localDate)
+	target, err := loadCalendarDay(ctx, tx, spaceParams.Space.ID, localDate)
 	if err != nil {
 		return "", err
 	}
@@ -641,7 +715,8 @@ func reserveSlotTx(
 	}
 	// Only new holds from here on, on an active Happening and against the
 	// current schedule.
-	if err = checkActiveRecurringHappening(params); err != nil {
+	params, err := loadReservationHappening(ctx, tx, spaceParams, happeningID)
+	if err != nil {
 		return "", err
 	}
 	o, err := occurrenceSlot(params, slotID, localDate)
@@ -654,19 +729,18 @@ func reserveSlotTx(
 	if err = reservation.ValidateLocalDay(localDate, o.loc); err != nil {
 		return "", err
 	}
+	if dbo4calendarius.OccurrenceCancelled(happeningID, slotID, localDate, &params.Happening.Data.Adjustments, target.Data) {
+		return "", contract4calendarius.ErrOccurrenceCancelled
+	}
 	reads, err := loadReservationReads(ctx, tx, params.Space.ID, target, reservation.Resource.ItemID)
 	if err != nil {
 		return "", err
-	}
-	if dbo4calendarius.OccurrenceCancelled(happeningID, slotID, localDate, &params.Happening.Data.Adjustments, reads.target.Data) {
-		return "", contract4calendarius.ErrOccurrenceCancelled
 	}
 	if !reads.contact.Exists() || contactDeleted(reads.contact) {
 		return "", fmt.Errorf("%w: contact %q is not an active contact of space %s",
 			calendariusmodels.ErrInvalidRecurringRequest, reservation.Resource.ItemID, params.Space.ID)
 	}
-	if len(reads.target.Data.Reservations()) >= calendariusmodels.SlotReservationsPerDayMax ||
-		dayRecordSize(reads.target.Data) >= calendariusmodels.SlotReservationDayBytesMax {
+	if dayFull(reads.target.Data) {
 		return "", contract4calendarius.ErrDayReservationCapacity
 	}
 	if reservationConflict(reads.days, reservation) {
@@ -684,34 +758,41 @@ func reserveSlotTx(
 }
 
 // ReleaseSlotReservation implements contract4calendarius.SlotReservationsFacade.
-// It authorizes at Space level and reads the day record directly, never the
-// Happening, so it works on closed and deleted happenings and on a slot or
-// date that is no longer an occurrence. The release is remembered in the
-// occurrence's RequestIDs, so the slot adjustment and the day record stay.
+// It authorizes at Space level and reads the day record first, so it works on
+// closed and deleted happenings and on a slot or date that is no longer an
+// occurrence. The release is remembered in the occurrence's RequestIDs, so
+// the slot adjustment and the day record stay. When nothing is held under
+// (holder, requestID) the pair is remembered all the same (fenced), so a
+// ReserveSlot of it still in flight conflicts with this transaction, retries
+// and answers released. Only then is the Happening read: where ReserveSlot
+// could not store a new hold now (takesNewHolds), no reserve in flight can
+// store one either, so nothing is recorded (absent). Fences are therefore
+// stored only on a current occurrence of an open Happening whose day record
+// is below its budget, one release record each within the occurrence's 20.
 func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate string,
 	holder coretypes.ItemRef,
 	requestID string,
-) error {
+) (result calendariusmodels.SlotReleaseMutation, err error) {
 	userCtx, err := f.userContext(ctx, userID)
 	if err != nil {
-		return err
+		return result, err
 	}
 	if err = validateRecurringSpaceID(spaceID); err != nil {
-		return err
+		return result, err
 	}
 	if err = calendariusmodels.ValidateRecurringHappeningID(happeningID); err != nil {
-		return err
+		return result, err
 	}
 	if err = validateOccurrenceRef(slotID, localDate); err != nil {
-		return err
+		return result, err
 	}
 	if err = calendariusmodels.ValidateSlotReservationHolder(holder); err != nil {
-		return err
+		return result, err
 	}
 	if err = calendariusmodels.ValidateSlotReservationRequestID(requestID); err != nil {
-		return err
+		return result, err
 	}
 	space := coretypes.SpaceID(spaceID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
@@ -723,29 +804,74 @@ func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 			}); err != nil {
 				return err
 			}
-			day, err := loadCalendarDay(txCtx, tx, space, localDate)
-			if err != nil {
-				return err
-			}
-			_, adjustment := day.Data.GetAdjustment(happeningID, slotID)
-			if adjustment == nil {
-				return nil // nothing reserved
-			}
-			i := adjustment.FindReservation(holder, requestID)
-			if i < 0 {
-				return nil // already released or never held
-			}
-			adjustment.Reservations = slices.Delete(adjustment.Reservations, i, i+1)
-			adjustment.RequestIDs = calendariusmodels.AppendRequestID(adjustment.RequestIDs, dbo4calendarius.ReleasedReservationKey(holder, requestID))
-			if err = day.Data.Validate(); err != nil {
-				return fmt.Errorf("calendar day record is not valid: %w", err)
-			}
-			if err = tx.Set(txCtx, day.Record); err != nil {
-				return fmt.Errorf("failed to save calendar day record: %w", err)
-			}
-			return nil
+			disposition, err := releaseSlotTx(txCtx, tx, params, happeningID, slotID, localDate, holder, requestID)
+			result.Disposition = disposition
+			return err
 		})
-	return mapEventFacadeError(err)
+	if err = mapEventFacadeError(err); err != nil {
+		return calendariusmodels.SlotReleaseMutation{}, err
+	}
+	return result, nil
+}
+
+// releaseSlotTx is ReleaseSlotReservation's transaction.
+func releaseSlotTx(
+	ctx context.Context, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams,
+	happeningID, slotID, localDate string, holder coretypes.ItemRef, requestID string,
+) (calendariusmodels.SlotReleaseDisposition, error) {
+	day, err := loadCalendarDay(ctx, tx, spaceParams.Space.ID, localDate)
+	if err != nil {
+		return "", err
+	}
+	disposition := calendariusmodels.SlotReleaseFenced
+	_, adjustment := day.Data.GetAdjustment(happeningID, slotID)
+	if adjustment != nil {
+		if i := adjustment.FindReservation(holder, requestID); i >= 0 {
+			adjustment.Reservations = slices.Delete(adjustment.Reservations, i, i+1)
+			disposition = calendariusmodels.SlotReleaseRemoved
+		} else if adjustment.WasReleased(holder, requestID) {
+			return calendariusmodels.SlotReleaseFenced, nil // already remembered
+		}
+	}
+	if disposition == calendariusmodels.SlotReleaseFenced {
+		takes, err := takesNewHolds(ctx, tx, spaceParams, day, happeningID, slotID, localDate)
+		if err != nil {
+			return "", err
+		}
+		if !takes {
+			return calendariusmodels.SlotReleaseAbsent, nil // no reserve in flight can hold anything
+		}
+		adjustment = slotAdjustmentForWrite(day.Data, happeningID, slotID)
+	}
+	adjustment.RequestIDs = calendariusmodels.AppendRequestID(adjustment.RequestIDs, dbo4calendarius.ReleasedReservationKey(holder, requestID))
+	if err = saveCalendarDay(ctx, tx, day, happeningID); err != nil {
+		return "", err
+	}
+	return disposition, nil
+}
+
+// takesNewHolds reports whether ReserveSlot could store a new hold on the
+// occurrence (slotID, localDate) now, with day its loaded day record: the
+// Happening passes loadReservationHappening's guards, the occurrence is
+// current, has a stored zone and is not cancelled, and the day is not full.
+// Only a failure to read the Happening is an error.
+func takesNewHolds(
+	ctx context.Context, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams,
+	day dbo4calendarius.CalendarDayEntry, happeningID, slotID, localDate string,
+) (bool, error) {
+	params, err := loadReservationHappening(ctx, tx, spaceParams, happeningID)
+	if err != nil {
+		if errors.Is(err, errHappeningRead) {
+			return false, err
+		}
+		return false, nil
+	}
+	o, err := occurrenceSlot(params, slotID, localDate)
+	if err != nil || o.slot.TimeZone == "" {
+		return false, nil
+	}
+	return !dbo4calendarius.OccurrenceCancelled(happeningID, slotID, localDate, &params.Happening.Data.Adjustments, day.Data) &&
+		!dayFull(day.Data), nil
 }
 
 // ListSlotReservations implements contract4calendarius.SlotReservationsFacade:
