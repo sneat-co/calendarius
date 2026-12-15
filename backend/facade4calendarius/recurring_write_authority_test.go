@@ -12,6 +12,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	contract "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendariustest"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -75,11 +76,21 @@ func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
 					return f.SetExtensionData(ctx, rsSpace, created.HappeningID, "test", json.RawMessage(`{"v":1}`))
 				}
 			}
-			require.NoError(t, op())
+			if action == RecurringWriteReleaseReservation {
+				// A real hold, so the denied release has something to remove.
+				result, err := f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "guarded", "guarded-op"))
+				require.NoError(t, err)
+				require.Equal(t, calendariusmodels.SlotReservationAcquired, result.Disposition)
+			} else {
+				require.NoError(t, op())
+			}
+			// snapshot is the Happening, the occurrence's day record (its
+			// reservations and request ID history) and the listed holds.
 			snapshot := func() string {
 				row := dbo4calendarius.NewHappeningEntry(coretypes.SpaceID(rsSpace), created.HappeningID)
 				require.NoError(t, db.Get(ctx, row.Record))
-				b, err := json.Marshal(row.Data)
+				day, _ := rsDay(t, db)
+				b, err := json.Marshal([]any{row.Data, day.Data, rsListed(t, f, created.HappeningID)})
 				require.NoError(t, err)
 				return string(b)
 			}
@@ -89,6 +100,12 @@ func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
 			require.ErrorIs(t, op(), revoked)
 			require.Equal(t, beforeCalls+1, calls)
 			require.Equal(t, before, snapshot())
+			if action == RecurringWriteReleaseReservation {
+				require.Len(t, rsListed(t, f, created.HappeningID), 1, "the denied release kept the hold")
+				denied = false
+				require.NoError(t, op())
+				require.Empty(t, rsListed(t, f, created.HappeningID), "an allowed release removes it")
+			}
 		})
 	}
 }
