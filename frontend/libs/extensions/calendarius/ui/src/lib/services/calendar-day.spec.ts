@@ -155,4 +155,90 @@ describe("CalendarDay", () => {
       day.destroy();
     });
   });
+
+  describe("recurring slot adjustments", () => {
+    const weekly: ISlotUIContext = {
+      repeats: "weekly",
+      wd: "th",
+      slot: {
+        id: "0",
+        repeats: "weekly",
+        weekdays: ["th"],
+        start: { time: "18:00" },
+        end: { time: "19:00" },
+      },
+      title: "Mentor hours",
+      timing: { start: { time: "18:00" }, end: { time: "19:00" } },
+      happening: {
+        id: "hours",
+        space: { id: "space-1" },
+        brief: { type: "recurring", title: "Mentor hours" },
+      } as ISlotUIContext["happening"],
+    } as ISlotUIContext;
+
+    const slotOn = (slotAdjustment: unknown): ISlotUIContext | undefined => {
+      const recurring: RecurringSlotsWithMonthly = {
+        byWeekday: { th: [{ ...weekly }] },
+      };
+      const injector = TestBed.inject(Injector);
+      const $inputs = signal<readonly ICalendarDayInput[]>([
+        {
+          spaceID: "space-1",
+          $recurringSlots: signal(recurring),
+          recurringSlots$: of(recurring),
+        },
+      ]);
+      const dbo = {
+        happeningIDs: ["hours"],
+        happeningAdjustments: { hours: { slots: { "0": slotAdjustment } } },
+      };
+      const day = new CalendarDay(
+        new Date(2026, 9, 22),
+        injector,
+        $inputs,
+        {
+          logError: vi.fn(),
+          logErrorHandler: () => vi.fn(),
+        } as unknown as IErrorLogger,
+        {
+          watchSinglesOnSpecificDay: vi.fn(() => of([])),
+        } as unknown as HappeningService,
+        {
+          watchSpaceDay: vi.fn(() => of({ id: "2026-10-22", dbo })),
+        } as unknown as CalendarDayService,
+      );
+      TestBed.flushEffects();
+      const slot = day.slots?.[0];
+      day.destroy();
+      return slot;
+    };
+
+    it("does not mark a slot holding only reservations as adjusted", () => {
+      const slot = slotOn({
+        reservations: [
+          {
+            startsAt: { seconds: 1792688400, nanoseconds: 0 },
+            minutes: 30,
+            resource: {
+              module: "contactus",
+              collection: "contacts",
+              itemID: "c_ana",
+            },
+            holder: "sessions/a",
+            requestID: "r1",
+          },
+        ],
+        requestIDs: ["r0"],
+      });
+      expect(slot?.title).toBe("Mentor hours");
+      expect(slot?.adjustment).toBeUndefined();
+    });
+
+    it("attaches a time change or a cancellation", () => {
+      const moved = { adjustment: { start: { time: "18:30" } } };
+      expect(slotOn(moved)?.adjustment).toEqual(moved);
+      const canceled = { canceled: { at: "2026-10-01", by: {} } };
+      expect(slotOn(canceled)?.adjustment).toEqual(canceled);
+    });
+  });
 });

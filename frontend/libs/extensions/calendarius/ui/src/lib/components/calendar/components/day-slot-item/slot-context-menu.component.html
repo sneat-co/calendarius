@@ -49,7 +49,7 @@
       </ion-item>
     }
 
-    @if (slotContext()?.adjustment) {
+    @if (slotContext()?.adjustment?.adjustment) {
       <ion-item
         tappable
         (click)="cancelAdjustment($event)"

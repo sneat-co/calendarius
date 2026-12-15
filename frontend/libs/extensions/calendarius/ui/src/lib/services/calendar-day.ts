@@ -248,7 +248,9 @@ export class CalendarDay {
         const adjustment =
           this.calendarDayDbo?.happeningAdjustments?.[recurring.happening.id]
             ?.slots?.[recurring.slot.id];
-        if (adjustment) {
+        // A slot adjustment holding only reservations or applied request IDs
+        // changes nothing on screen.
+        if (adjustment?.adjustment || adjustment?.canceled) {
           return Object.assign(recurring, { adjustment });
         }
       }
