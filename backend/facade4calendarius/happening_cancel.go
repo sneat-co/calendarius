@@ -170,9 +170,10 @@ func addCancellationToCalendarDayAdjustments(
 			happeningAdjustment.Slots = make(map[string]*dbo4calendarius.SlotAdjustment, 1)
 		}
 		happeningAdjustment.Slots[request.SlotID] = slotAdjustment
-	} else if slotAdjustment.Adjustment == nil && len(slotAdjustment.Reservations) > 0 {
-		// A slot adjustment holding only reservations: add the same-slot copy
-		// so the cancellation suppresses the occurrence as above.
+	} else if slotAdjustment.Adjustment == nil && slotAdjustment.Cancellation == nil {
+		// A slot adjustment holding only reservations or applied request IDs:
+		// add the same-slot copy so the cancellation suppresses the occurrence
+		// as above.
 		slot := params.Happening.Data.GetSlot(request.SlotID)
 		if slot == nil {
 			return fmt.Errorf("%w: slot not found by SlotID=%v", facade.ErrBadRequest, request.SlotID)

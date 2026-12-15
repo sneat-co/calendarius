@@ -102,7 +102,7 @@ func otherContact(r SlotReservation) SlotReservation {
 func TestSlotAdjustment_IsEmptyWithReservations(t *testing.T) {
 	onlyReservations := &SlotAdjustment{Reservations: []SlotReservation{testReservation(0, "h", "r1")}}
 	assert.False(t, onlyReservations.IsEmpty())
-	assert.True(t, (&SlotAdjustment{RequestIDs: []string{"r"}}).IsEmpty())
+	assert.False(t, (&SlotAdjustment{RequestIDs: []string{"r"}}).IsEmpty(), "applied request IDs are kept")
 }
 
 func TestSlotAdjustment_ValidateReservations(t *testing.T) {

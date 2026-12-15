@@ -54,9 +54,10 @@ func cancelAdjustment(
 	if slotAdjustment == nil {
 		return nil // nothing to cancel
 	}
-	if len(slotAdjustment.Reservations) > 0 {
-		// Reservations are consumers' holds, not part of the adjustment: keep
-		// them (and the applied request IDs) and drop the change itself.
+	if len(slotAdjustment.Reservations) > 0 || len(slotAdjustment.RequestIDs) > 0 {
+		// Reservations are consumers' holds and the applied request IDs keep
+		// retries idempotent; neither is part of the change: keep them and
+		// drop the change itself.
 		slotAdjustment.Adjustment, slotAdjustment.Cancellation = nil, nil
 		if err = tx.Set(ctx, calendarDay.Record); err != nil {
 			return fmt.Errorf("failed to save calendar day record without the adjustment: %w", err)

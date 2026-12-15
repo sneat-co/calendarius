@@ -98,7 +98,7 @@ func SlotReservationModels(reservations []SlotReservation) []calendariusmodels.S
 // IsEmpty reports whether the adjustment carries nothing for the occurrence:
 // no cancellation, no slot change and no reservation.
 func (v *SlotAdjustment) IsEmpty() bool {
-	return v.Cancellation == nil && v.Adjustment.IsEmpty() && len(v.Reservations) == 0
+	return v.Cancellation == nil && v.Adjustment.IsEmpty() && len(v.Reservations) == 0 && len(v.RequestIDs) == 0
 }
 
 func (v *SlotAdjustment) Validate() error {

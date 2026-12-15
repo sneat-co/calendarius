@@ -518,3 +518,65 @@ func TestRemoveCancellationFromCalendarDay_SavesWhatRemains(t *testing.T) {
 	assert.Equal(t, []string{"other"}, day.Data.HappeningIDs)
 	assert.NotContains(t, day.Data.HappeningAdjustments, id)
 }
+
+func TestLegacyWritersKeepAppliedRequestIDs(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
+	happeningRequest := dto4calendarius.HappeningRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: rsSpace}, HappeningID: id}
+	adjustRequest := dto4calendarius.HappeningDateSlotIDRequest{HappeningRequest: happeningRequest, Date: "2026-10-22", SlotID: "0"}
+	cancelled := func() bool {
+		t.Helper()
+		dublin, _ := time.LoadLocation("Europe/Dublin")
+		from := time.Date(2026, time.October, 22, 0, 0, 0, 0, dublin)
+		occurrences, err := f.ExpandOccurrences(ctx, rsSpace, id, "", from, from.AddDate(0, 0, 1))
+		require.NoError(t, err)
+		require.Len(t, occurrences, 1)
+		return occurrences[0].Cancelled
+	}
+
+	// Resetting a cancel made under a request ID keeps the ID, so a late
+	// retry of that cancel does not cancel the occurrence again.
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "away", "cancel-1"))
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return cancelAdjustment(ctx, tx, nil, adjustRequest)
+	}))
+	day, _ := rsDay(t, db)
+	adjustment := day.Data.HappeningAdjustments[id].Slots["0"]
+	assert.Nil(t, adjustment.Cancellation)
+	assert.Equal(t, []string{"cancel-1"}, adjustment.RequestIDs)
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "away", "cancel-1"))
+	assert.False(t, cancelled(), "a retried cancel stays a no-op")
+
+	// A legacy single-date cancel of that history-only entry stores the
+	// same-slot copy the legacy expander needs, and revoking it keeps the IDs.
+	happening := dbo4calendarius.NewHappeningEntry(rsSpace, id)
+	require.NoError(t, db.Get(ctx, happening.Record))
+	params := &dal4calendarius.HappeningWorkerParams{Happening: happening}
+	cancellation := dbo4calendarius.Cancellation{At: time.Unix(1, 0).UTC(), By: dbmodels.ByUser{UID: rsUser}}
+	cancelRequest := dto4calendarius.CancelHappeningRequest{HappeningRequest: happeningRequest, Date: "2026-10-22", SlotID: "0"}
+	inDay := func(work func(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry) error) {
+		t.Helper()
+		require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			day := dbo4calendarius.NewCalendarDayEntry(rsSpace, "2026-10-22")
+			if err := tx.Get(ctx, day.Record); err != nil {
+				return err
+			}
+			return work(ctx, tx, day)
+		}))
+	}
+	inDay(func(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry) error {
+		return addCancellationToCalendarDayAdjustments(ctx, tx, cancelRequest, params, cancellation, day)
+	})
+	day, _ = rsDay(t, db)
+	adjustment = day.Data.HappeningAdjustments[id].Slots["0"]
+	require.NotNil(t, adjustment.Adjustment)
+	assert.Equal(t, "2026-10-22", adjustment.Adjustment.Start.Date)
+	inDay(func(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry) error {
+		return removeCancellationFromCalendarDay(ctx, tx, id, "0", day)
+	})
+	day, _ = rsDay(t, db)
+	adjustment = day.Data.HappeningAdjustments[id].Slots["0"]
+	assert.Nil(t, adjustment.Cancellation)
+	assert.Equal(t, []string{"cancel-1"}, adjustment.RequestIDs)
+}
