@@ -224,7 +224,11 @@ describe("CalendarDay", () => {
               collection: "contacts",
               itemID: "c_ana",
             },
-            holder: "sessions/a",
+            holder: {
+              module: "commitius",
+              collection: "cmSessions",
+              itemID: "a",
+            },
             requestID: "r1",
           },
         ],
