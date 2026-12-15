@@ -156,17 +156,19 @@ func (f *RecurringScheduleFacade) recurringHappeningWorker(
 	userID, spaceID, happeningID, requestID, action string,
 	mutate happeningMutation,
 ) error {
-	return f.recurringHappeningWorkerWith(ctx, userID, spaceID, happeningID, requestID, action, false, mutate)
+	return f.recurringHappeningWorkerFor(ctx, RecurringWriteRequest{
+		SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: requestID, Action: action,
+	}, mutate)
 }
 
-// recurringHappeningWorkerWith is recurringHappeningWorker; allowClosed lets
-// mutate run on a cancelled or deleted recurring happening too.
-func (f *RecurringScheduleFacade) recurringHappeningWorkerWith(
+// recurringHappeningWorkerFor is recurringHappeningWorker for a fully
+// described write.
+func (f *RecurringScheduleFacade) recurringHappeningWorkerFor(
 	ctx context.Context,
-	userID, spaceID, happeningID, requestID, action string,
-	allowClosed bool,
+	write RecurringWriteRequest,
 	mutate happeningMutation,
 ) error {
+	userID, spaceID, happeningID, requestID := write.ActorUID, write.SpaceID, write.HappeningID, write.RequestID
 	if err := calendariusmodels.ValidateRecurringRequestID(requestID); err != nil {
 		return err
 	}
@@ -176,14 +178,14 @@ func (f *RecurringScheduleFacade) recurringHappeningWorkerWith(
 	}
 	err := dal4calendarius.RunHappeningSpaceWorkerWithWriteAuthorization(f.userContext(ctx, userID), request,
 		func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
-			return f.authorizeRecurringWrite(txCtx, tx, RecurringWriteRequest{SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: requestID, Action: action})
+			return f.authorizeRecurringWrite(txCtx, tx, write)
 		},
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 			happening := params.Happening.Data
 			if !params.Happening.Record.Exists() || happening.Type != dbo4calendarius.HappeningTypeRecurring {
 				return contract4calendarius.ErrRecurringHappeningNotFound
 			}
-			if !allowClosed && happening.Status != dbo4calendarius.HappeningStatusActive {
+			if happening.Status != dbo4calendarius.HappeningStatusActive {
 				return contract4calendarius.ErrRecurringHappeningClosed
 			}
 			return mutate(txCtx, tx, params)
@@ -222,9 +224,9 @@ func loadCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, spaceID c
 	return day, nil
 }
 
-// loadOccurrenceDay checks that (slotID, localDate) is an original occurrence
-// of the happening and loads its day record.
-func loadOccurrenceDay(txCtx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, slotID, localDate string) (o occurrenceDay, err error) {
+// occurrenceSlot checks that (slotID, localDate) is an original occurrence of
+// the happening and returns its slot, zone and original start.
+func occurrenceSlot(params *dal4calendarius.HappeningWorkerParams, slotID, localDate string) (o occurrenceDay, err error) {
 	if o.slot = params.Happening.Data.GetSlot(slotID); o.slot == nil {
 		return o, contract4calendarius.ErrRecurringHappeningNotFound
 	}
@@ -235,14 +237,15 @@ func loadOccurrenceDay(txCtx context.Context, tx dal.ReadwriteTransaction, param
 	if o.original, ok = dbo4calendarius.WeeklyOccurrenceStart(o.slot, localDate, o.loc); !ok {
 		return o, contract4calendarius.ErrOccurrenceNotFound
 	}
-	if o.day, err = loadCalendarDay(txCtx, tx, params.Space.ID, localDate); err != nil {
-		return o, err
-	}
-	day := o.day.Data
+	return o, nil
+}
+
+// slotAdjustmentForWrite returns the slot adjustment of happeningID on day,
+// creating it (and its parents) when missing.
+func slotAdjustmentForWrite(day *dbo4calendarius.CalendarDayDbo, happeningID, slotID string) *dbo4calendarius.SlotAdjustment {
 	if day.HappeningAdjustments == nil {
 		day.HappeningAdjustments = make(map[string]*dbo4calendarius.HappeningAdjustment, 1)
 	}
-	happeningID := params.Happening.ID
 	happeningAdjustment := day.HappeningAdjustments[happeningID]
 	if happeningAdjustment == nil {
 		happeningAdjustment = &dbo4calendarius.HappeningAdjustment{}
@@ -251,11 +254,65 @@ func loadOccurrenceDay(txCtx context.Context, tx dal.ReadwriteTransaction, param
 	if happeningAdjustment.Slots == nil {
 		happeningAdjustment.Slots = make(map[string]*dbo4calendarius.SlotAdjustment, 1)
 	}
-	if o.adjustment = happeningAdjustment.Slots[slotID]; o.adjustment == nil {
-		o.adjustment = &dbo4calendarius.SlotAdjustment{}
-		happeningAdjustment.Slots[slotID] = o.adjustment
+	adjustment := happeningAdjustment.Slots[slotID]
+	if adjustment == nil {
+		adjustment = &dbo4calendarius.SlotAdjustment{}
+		happeningAdjustment.Slots[slotID] = adjustment
 	}
+	return adjustment
+}
+
+// loadOccurrenceDay checks that (slotID, localDate) is an original occurrence
+// of the happening and loads its day record.
+func loadOccurrenceDay(txCtx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, slotID, localDate string) (o occurrenceDay, err error) {
+	if o, err = occurrenceSlot(params, slotID, localDate); err != nil {
+		return o, err
+	}
+	if o.day, err = loadCalendarDay(txCtx, tx, params.Space.ID, localDate); err != nil {
+		return o, err
+	}
+	o.adjustment = slotAdjustmentForWrite(o.day.Data, params.Happening.ID, slotID)
 	return o, nil
+}
+
+// loadReservationDays reads the day records of localDate-1, localDate and
+// localDate+1 (in that order) in one call; missing records stay empty.
+// localDate must be a valid YYYY-MM-DD date.
+func loadReservationDays(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, localDate string) ([3]dbo4calendarius.CalendarDayEntry, error) {
+	day, _ := time.Parse(time.DateOnly, localDate)
+	var days [3]dbo4calendarius.CalendarDayEntry
+	records := make([]dalrecord.Record, len(days))
+	for i := range days {
+		days[i] = dbo4calendarius.NewCalendarDayEntry(spaceID, day.AddDate(0, 0, i-1).Format(time.DateOnly))
+		records[i] = days[i].Record
+	}
+	if err := tx.GetMulti(ctx, records); err != nil {
+		return days, fmt.Errorf("failed to get calendar day records: %w", err)
+	}
+	return days, nil
+}
+
+// reservationConflict reports whether any reservation stored on days blocks
+// reservation (another holder, same resource, overlapping interval).
+func reservationConflict(days [3]dbo4calendarius.CalendarDayEntry, reservation calendariusmodels.SlotReservation) bool {
+	for _, day := range days {
+		for _, happeningAdjustment := range day.Data.HappeningAdjustments {
+			if happeningAdjustment == nil {
+				continue
+			}
+			for _, adjustment := range happeningAdjustment.Slots {
+				if adjustment == nil {
+					continue
+				}
+				for _, existing := range adjustment.Reservations {
+					if reservation.Conflicts(existing.Model()) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 // saveCalendarDay lists happeningID on the day, validates and saves it.
@@ -284,7 +341,11 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 	if err := validateOccurrenceRef(slotID, localDate); err != nil {
 		return err
 	}
-	return f.recurringHappeningWorker(ctx, userID, spaceID, happeningID, requestID, action,
+	write := RecurringWriteRequest{
+		SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: requestID, Action: action,
+		SlotID: slotID, LocalDate: localDate,
+	}
+	return f.recurringHappeningWorkerFor(ctx, write,
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
 			o, err := loadOccurrenceDay(txCtx, tx, params, slotID, localDate)
 			if err != nil {
@@ -409,11 +470,13 @@ func (f *RecurringScheduleFacade) CancelHappening(
 }
 
 // ReserveSlot implements contract4calendarius.RecurringScheduleFacade. The
-// reservation is checked against the occurrence's day record and written to it
-// in one transaction, so two reservations of a happening on one day
-// serialise on that record. Idempotency is (Holder, RequestID) in the
-// reservation list; the occurrence's RequestIDs history is not used, so a
-// release under the same request ID is never mistaken for a replay.
+// day records of localDate-1, localDate and localDate+1 are read, every
+// reservation on them is checked for another holder of the same resource,
+// and the reservation is written to localDate's record, all in one
+// transaction: concurrent reservations of one resource serialise on those
+// records. Idempotency is (Holder, RequestID): a stored pair is a replay, and
+// a released pair (remembered in the occurrence's RequestIDs as
+// dbo4calendarius.ReleasedReservationKey) holds nothing.
 func (f *RecurringScheduleFacade) ReserveSlot(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate string,
@@ -425,39 +488,53 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 	if err := reservation.Validate(); err != nil {
 		return err
 	}
-	return f.recurringHappeningWorker(ctx, userID, spaceID, happeningID, reservation.RequestID, RecurringWriteReserveSlot,
+	write := RecurringWriteRequest{
+		SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: reservation.RequestID, Action: RecurringWriteReserveSlot,
+		SlotID: slotID, LocalDate: localDate, Holder: reservation.Holder, Resource: reservation.Resource,
+	}
+	return f.recurringHappeningWorkerFor(ctx, write,
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-			o, err := loadOccurrenceDay(txCtx, tx, params, slotID, localDate)
+			o, err := occurrenceSlot(params, slotID, localDate)
 			if err != nil {
 				return err
+			}
+			if o.slot.TimeZone == "" {
+				return fmt.Errorf("%w: slot %s has no stored time zone; reservations need one", calendariusmodels.ErrInvalidRecurringRequest, slotID)
 			}
 			if err = reservation.ValidateLocalDay(localDate, o.loc); err != nil {
 				return err
 			}
-			if i := o.adjustment.FindReservation(reservation.Holder, reservation.RequestID); i >= 0 {
-				if o.adjustment.Reservations[i].Model().SameInterval(reservation) {
+			days, err := loadReservationDays(txCtx, tx, params.Space.ID, localDate)
+			if err != nil {
+				return err
+			}
+			adjustment := slotAdjustmentForWrite(days[1].Data, happeningID, slotID)
+			if i := adjustment.FindReservation(reservation.Holder, reservation.RequestID); i >= 0 {
+				if adjustment.Reservations[i].Model().SameInterval(reservation) {
 					return nil // identical repeat
 				}
 				return fmt.Errorf("%w: holder %q already reserved another interval under request %q",
 					contract4calendarius.ErrRequestIDConflict, reservation.Holder, reservation.RequestID)
 			}
-			for _, existing := range o.adjustment.Reservations {
-				if existing.Holder != reservation.Holder && existing.Model().Overlaps(reservation) {
-					return contract4calendarius.ErrSlotTaken
-				}
+			if adjustment.WasReleased(reservation.Holder, reservation.RequestID) {
+				return nil // released: a late retry holds nothing
 			}
-			o.adjustment.Reservations = append(o.adjustment.Reservations, dbo4calendarius.NewSlotReservation(reservation))
-			slices.SortFunc(o.adjustment.Reservations, func(a, b dbo4calendarius.SlotReservation) int {
+			if reservationConflict(days, reservation) {
+				return contract4calendarius.ErrSlotTaken
+			}
+			adjustment.Reservations = append(adjustment.Reservations, dbo4calendarius.NewSlotReservation(reservation))
+			slices.SortFunc(adjustment.Reservations, func(a, b dbo4calendarius.SlotReservation) int {
 				return calendariusmodels.CompareSlotReservations(a.Model(), b.Model())
 			})
-			return saveCalendarDay(txCtx, tx, o.day, happeningID)
+			return saveCalendarDay(txCtx, tx, days[1], happeningID)
 		})
 }
 
 // ReleaseSlotReservation implements contract4calendarius.RecurringScheduleFacade.
-// It runs on closed happenings and does not require (slotID, localDate) to be
-// an occurrence any more. A slot adjustment left with nothing is removed, and
-// the day record is deleted when no adjustment is left on it.
+// It authorizes at Space level and reads the day record directly, never the
+// Happening, so it works on closed and deleted happenings and on a slot or
+// date that is no longer an occurrence. The release is remembered in the
+// occurrence's RequestIDs, so the slot adjustment and the day record stay.
 func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate, holder, requestID string,
@@ -468,34 +545,33 @@ func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 	if err := calendariusmodels.ValidateSlotReservationHolder(holder); err != nil {
 		return err
 	}
-	return f.recurringHappeningWorkerWith(ctx, userID, spaceID, happeningID, requestID, RecurringWriteReleaseReservation, true,
-		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-			day, err := loadCalendarDay(txCtx, tx, params.Space.ID, localDate)
+	if err := calendariusmodels.ValidateRecurringRequestID(requestID); err != nil {
+		return err
+	}
+	space := coretypes.SpaceID(spaceID)
+	err := dal4spaceus.RunModuleSpaceWorkerWithUserCtx(
+		f.userContext(ctx, userID), space, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo),
+		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+			if err := f.authorizeRecurringWrite(txCtx, tx, RecurringWriteRequest{
+				SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: requestID, Action: RecurringWriteReleaseReservation,
+				SlotID: slotID, LocalDate: localDate, Holder: holder,
+			}); err != nil {
+				return err
+			}
+			day, err := loadCalendarDay(txCtx, tx, space, localDate)
 			if err != nil {
 				return err
 			}
-			happeningAdjustment, adjustment := day.Data.GetAdjustment(happeningID, slotID)
+			_, adjustment := day.Data.GetAdjustment(happeningID, slotID)
 			if adjustment == nil {
 				return nil // nothing reserved
 			}
 			i := adjustment.FindReservation(holder, requestID)
 			if i < 0 {
-				return nil // already released
+				return nil // already released or never held
 			}
 			adjustment.Reservations = slices.Delete(adjustment.Reservations, i, i+1)
-			if adjustment.IsEmpty() && len(adjustment.RequestIDs) == 0 {
-				delete(happeningAdjustment.Slots, slotID)
-			}
-			if happeningAdjustment.IsEmpty() {
-				delete(day.Data.HappeningAdjustments, happeningID)
-				day.Data.HappeningIDs = slices.DeleteFunc(day.Data.HappeningIDs, func(id string) bool { return id == happeningID })
-			}
-			if len(day.Data.HappeningAdjustments) == 0 {
-				if err = tx.Delete(txCtx, day.Key); err != nil {
-					return fmt.Errorf("failed to delete calendar day record: %w", err)
-				}
-				return nil
-			}
+			adjustment.RequestIDs = calendariusmodels.AppendRequestID(adjustment.RequestIDs, dbo4calendarius.ReleasedReservationKey(holder, requestID))
 			if err = day.Data.Validate(); err != nil {
 				return fmt.Errorf("calendar day record is not valid: %w", err)
 			}
@@ -504,4 +580,5 @@ func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 			}
 			return nil
 		})
+	return mapEventFacadeError(err)
 }

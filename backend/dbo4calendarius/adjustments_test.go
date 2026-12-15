@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/assert"
@@ -80,7 +81,22 @@ func TestCancellation_Validate(t *testing.T) {
 }
 
 func testReservation(minute int, holder, requestID string) SlotReservation {
-	return SlotReservation{StartsAt: time.Date(2026, 12, 21, 10, minute, 0, 0, time.UTC), Minutes: 30, Holder: holder, RequestID: requestID}
+	return SlotReservation{StartsAt: time.Date(2026, 12, 21, 10, minute, 0, 0, time.UTC), Minutes: 30, Resource: testResource, Holder: holder, RequestID: requestID}
+}
+
+var testResource = coretypes.ItemRef{ExtID: "contactus", Collection: "contacts", ItemID: "c_ana"}
+
+func TestSlotAdjustment_WasReleased(t *testing.T) {
+	adjustment := &SlotAdjustment{RequestIDs: []string{"r1", ReleasedReservationKey("h", "r2")}}
+	assert.True(t, adjustment.WasReleased("h", "r2"))
+	assert.False(t, adjustment.WasReleased("h", "r1"), "a bare request ID is another writer's")
+	assert.Equal(t, "reservation:3:a:b:c", ReleasedReservationKey("a:b", "c"))
+	assert.NotEqual(t, ReleasedReservationKey("a:b", "c"), ReleasedReservationKey("a", "b:c"))
+}
+
+func otherContact(r SlotReservation) SlotReservation {
+	r.Resource.ItemID = "c_bob"
+	return r
 }
 
 func TestSlotAdjustment_IsEmptyWithReservations(t *testing.T) {
@@ -92,8 +108,9 @@ func TestSlotAdjustment_IsEmptyWithReservations(t *testing.T) {
 func TestSlotAdjustment_ValidateReservations(t *testing.T) {
 	valid := &SlotAdjustment{Reservations: []SlotReservation{
 		testReservation(0, "a", "r1"),
-		testReservation(0, "a", "r2"),  // the holder may overlap itself
-		testReservation(30, "b", "r1"), // adjacent to another holder
+		testReservation(0, "a", "r2"),                // the holder may overlap itself
+		testReservation(30, "b", "r1"),               // adjacent to another holder
+		otherContact(testReservation(30, "c", "r1")), // another resource may overlap
 	}}
 	assert.NoError(t, valid.Validate())
 	for name, reservations := range map[string][]SlotReservation{
@@ -109,12 +126,13 @@ func TestSlotAdjustment_ValidateReservations(t *testing.T) {
 
 func TestSlotReservation_Conversions(t *testing.T) {
 	dublin, _ := time.LoadLocation("Europe/Dublin")
-	model := calendariusmodels.SlotReservation{StartsAt: time.Date(2026, 12, 21, 10, 0, 0, 0, dublin), Minutes: 30, Holder: "cmSessions/ab12", RequestID: "r1"}
+	model := calendariusmodels.SlotReservation{StartsAt: time.Date(2026, 12, 21, 10, 0, 0, 0, dublin), Minutes: 30, Resource: testResource, Holder: "cmSessions/ab12", RequestID: "r1"}
 	stored := NewSlotReservation(model)
 	assert.Equal(t, time.UTC, stored.StartsAt.Location())
 	raw, err := json.Marshal(stored)
 	assert.NoError(t, err)
-	assert.JSONEq(t, `{"startsAt":"2026-12-21T10:00:00Z","minutes":30,"holder":"cmSessions/ab12","requestID":"r1"}`, string(raw))
+	assert.JSONEq(t, `{"startsAt":"2026-12-21T10:00:00Z","minutes":30,`+
+		`"resource":{"module":"contactus","collection":"contacts","itemID":"c_ana"},"holder":"cmSessions/ab12","requestID":"r1"}`, string(raw))
 	assert.True(t, stored.Model().StartsAt.Equal(model.StartsAt))
 	assert.Nil(t, SlotReservationModels(nil))
 	assert.Equal(t, []calendariusmodels.SlotReservation{stored.Model()}, SlotReservationModels([]SlotReservation{stored}))

@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/strongo/validation"
 )
 
@@ -46,22 +48,38 @@ type SlotAdjustment struct {
 }
 
 // SlotReservation is the stored form of calendariusmodels.SlotReservation,
-// e.g. {"startsAt":"2026-12-21T10:00:00Z","minutes":30,"holder":"cmSessions/ab12","requestID":"r1"}.
+// e.g. {"startsAt":"2026-12-21T10:00:00Z","minutes":30,
+// "resource":{"module":"contactus","collection":"contacts","itemID":"c_ana"},
+// "holder":"cmSessions/ab12","requestID":"r1"}.
 type SlotReservation struct {
-	StartsAt  time.Time `json:"startsAt" firestore:"startsAt"` // UTC
-	Minutes   int       `json:"minutes" firestore:"minutes"`
-	Holder    string    `json:"holder" firestore:"holder"`
-	RequestID string    `json:"requestID" firestore:"requestID"`
+	StartsAt  time.Time         `json:"startsAt" firestore:"startsAt"` // UTC
+	Minutes   int               `json:"minutes" firestore:"minutes"`
+	Resource  coretypes.ItemRef `json:"resource" firestore:"resource"`
+	Holder    string            `json:"holder" firestore:"holder"`
+	RequestID string            `json:"requestID" firestore:"requestID"`
 }
 
 // Model returns the contract projection of the stored reservation.
 func (v SlotReservation) Model() calendariusmodels.SlotReservation {
-	return calendariusmodels.SlotReservation{StartsAt: v.StartsAt, Minutes: v.Minutes, Holder: v.Holder, RequestID: v.RequestID}
+	return calendariusmodels.SlotReservation{StartsAt: v.StartsAt, Minutes: v.Minutes, Resource: v.Resource, Holder: v.Holder, RequestID: v.RequestID}
 }
 
 // NewSlotReservation returns the stored form of a contract reservation.
 func NewSlotReservation(v calendariusmodels.SlotReservation) SlotReservation {
-	return SlotReservation{StartsAt: v.StartsAt.UTC(), Minutes: v.Minutes, Holder: v.Holder, RequestID: v.RequestID}
+	return SlotReservation{StartsAt: v.StartsAt.UTC(), Minutes: v.Minutes, Resource: v.Resource, Holder: v.Holder, RequestID: v.RequestID}
+}
+
+// ReleasedReservationKey is the entry a release records in the occurrence's
+// applied RequestIDs so a late retry of the same (holder, requestID) holds
+// nothing. The holder's length makes the key unambiguous.
+func ReleasedReservationKey(holder, requestID string) string {
+	return "reservation:" + strconv.Itoa(len(holder)) + ":" + holder + ":" + requestID
+}
+
+// WasReleased reports whether holder's reservation under requestID was
+// released from this occurrence (within the bounded RequestIDs history).
+func (v *SlotAdjustment) WasReleased(holder, requestID string) bool {
+	return slices.Contains(v.RequestIDs, ReleasedReservationKey(holder, requestID))
 }
 
 // SlotReservationModels returns the contract projections in stored order, or
@@ -103,8 +121,8 @@ func (v *SlotAdjustment) Validate() error {
 			if earlier.Holder == reservation.Holder && earlier.RequestID == reservation.RequestID {
 				return validation.NewErrBadRecordFieldValue(field, "duplicate holder and requestID")
 			}
-			if earlier.Holder != reservation.Holder && earlier.Model().Overlaps(model) {
-				return validation.NewErrBadRecordFieldValue(field, "overlaps a reservation of another holder")
+			if model.Conflicts(earlier.Model()) {
+				return validation.NewErrBadRecordFieldValue(field, "overlaps another holder's reservation of the same resource")
 			}
 		}
 	}

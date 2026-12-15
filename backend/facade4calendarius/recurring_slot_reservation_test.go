@@ -18,31 +18,39 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendariustest"
+	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// rsReservation is a reservation on the Thursday 2026-10-22 occurrence of the
-// conformance happening (18:00-19:00 Europe/Dublin, UTC+1 that day).
+// rsReservation is a reservation of the conformance contact on the Thursday
+// 2026-10-22 occurrence of the conformance happening (18:00-19:00
+// Europe/Dublin, UTC+1 that day).
 func rsReservation(hour, minute, minutes int, holder, requestID string) calendariusmodels.SlotReservation {
 	dublin, _ := time.LoadLocation("Europe/Dublin")
 	return calendariusmodels.SlotReservation{
 		StartsAt: time.Date(2026, time.October, 22, hour, minute, 0, 0, dublin),
-		Minutes:  minutes, Holder: holder, RequestID: requestID,
+		Minutes:  minutes, Resource: facade4calendariustest.ConformanceReservationResource,
+		Holder: holder, RequestID: requestID,
 	}
 }
 
-func rsDay(t *testing.T, db dal.DB) (dbo4calendarius.CalendarDayEntry, bool) {
+func rsDayOn(t *testing.T, db dal.DB, date string) (dbo4calendarius.CalendarDayEntry, bool) {
 	t.Helper()
-	day := dbo4calendarius.NewCalendarDayEntry(rsSpace, "2026-10-22")
+	day := dbo4calendarius.NewCalendarDayEntry(rsSpace, date)
 	err := db.Get(context.Background(), day.Record)
 	if dalrecord.IsNotFound(err) {
 		return day, false
 	}
 	require.NoError(t, err)
 	return day, true
+}
+
+func rsDay(t *testing.T, db dal.DB) (dbo4calendarius.CalendarDayEntry, bool) {
+	t.Helper()
+	return rsDayOn(t, db, "2026-10-22")
 }
 
 func rsSaveDay(t *testing.T, db dal.DB, day dbo4calendarius.CalendarDayEntry) {
@@ -52,96 +60,129 @@ func rsSaveDay(t *testing.T, db dal.DB, day dbo4calendarius.CalendarDayEntry) {
 	}))
 }
 
-func TestReserveSlot_StoresApprovedShapeAndReleaseCleansUp(t *testing.T) {
+func rsCreate(t *testing.T, f *RecurringScheduleFacade, request calendariusmodels.CreateRecurringHappeningRequest) string {
+	t.Helper()
+	created, err := f.CreateRecurringHappening(context.Background(), rsUser, rsSpace, request)
+	require.NoError(t, err)
+	return created.HappeningID
+}
+
+// rsAucklandRequest is a Friday 06:00 Pacific/Auckland happening: its
+// 2026-10-23 occurrence (NZDT) is the same instant as the Dublin Thursday
+// 2026-10-22 18:00 (IST) one, on the next day's record.
+func rsAucklandRequest(requestID string) calendariusmodels.CreateRecurringHappeningRequest {
+	request := facade4calendariustest.ConformanceRecurringRequest(requestID)
+	request.TimeZone = "Pacific/Auckland"
+	request.Slots[0].Weekdays = []calendariusmodels.WeekdayCode{calendariusmodels.Friday}
+	request.Slots[0].Start = "06:00"
+	return request
+}
+
+func TestReserveSlot_StoresApprovedShapeAndReleaseIsFinal(t *testing.T) {
 	ctx := context.Background()
 	f, db := newRecurringScheduleTestFacade(t)
-	created, err := f.CreateRecurringHappening(ctx, rsUser, rsSpace, facade4calendariustest.ConformanceRecurringRequest("c"))
-	require.NoError(t, err)
-	id := created.HappeningID
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
 
-	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(18, 30, 30, "cmSessions/ab12", "r1")))
+	held := rsReservation(18, 30, 30, "cmSessions/ab12", "r1")
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held))
 	day, exists := rsDay(t, db)
 	require.True(t, exists)
 	adjustment := day.Data.HappeningAdjustments[id].Slots["0"]
 	raw, err := json.Marshal(adjustment)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"reservations":[{"startsAt":"2026-10-22T17:30:00Z","minutes":30,"holder":"cmSessions/ab12","requestID":"r1"}]}`, string(raw))
+	assert.JSONEq(t, `{"reservations":[{"startsAt":"2026-10-22T17:30:00Z","minutes":30,`+
+		`"resource":{"module":"contactus","collection":"contacts","itemID":"c_ana"},`+
+		`"holder":"cmSessions/ab12","requestID":"r1"}]}`, string(raw))
 	assert.Equal(t, []string{id}, day.Data.HappeningIDs)
-	assert.False(t, adjustment.IsEmpty())
 
-	// The only reservation of the day: releasing it deletes the day record.
-	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "cmSessions/ab12", "r1"))
-	_, exists = rsDay(t, db)
-	assert.False(t, exists)
-
-	// Released under the same request ID, it can be reserved again (the
-	// occurrence's RequestIDs history is not used for reservations).
-	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(18, 30, 30, "cmSessions/ab12", "r1")))
-	day, _ = rsDay(t, db)
-	assert.Len(t, day.Data.HappeningAdjustments[id].Slots["0"].Reservations, 1)
-
-	// With a cancellation on the same occurrence the slot adjustment stays.
-	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "away", "cancel"))
+	// Releasing remembers the pair on the occurrence, so the slot adjustment
+	// and the day stay, and a late retry of the reservation holds nothing.
 	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "cmSessions/ab12", "r1"))
 	day, exists = rsDay(t, db)
 	require.True(t, exists)
 	adjustment = day.Data.HappeningAdjustments[id].Slots["0"]
-	assert.NotNil(t, adjustment.Cancellation)
 	assert.Empty(t, adjustment.Reservations)
-	assert.Equal(t, []string{"cancel"}, adjustment.RequestIDs)
+	assert.Equal(t, []string{dbo4calendarius.ReleasedReservationKey("cmSessions/ab12", "r1")}, adjustment.RequestIDs)
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held))
+	day, _ = rsDay(t, db)
+	assert.Empty(t, day.Data.HappeningAdjustments[id].Slots["0"].Reservations)
+
+	// A fresh request ID holds again, and a cancel keeps it and the history.
+	held.RequestID = "r2"
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held))
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "away", "cancel"))
+	day, _ = rsDay(t, db)
+	adjustment = day.Data.HappeningAdjustments[id].Slots["0"]
+	assert.NotNil(t, adjustment.Cancellation)
+	assert.Len(t, adjustment.Reservations, 1)
+	assert.Equal(t, []string{dbo4calendarius.ReleasedReservationKey("cmSessions/ab12", "r1"), "cancel"}, adjustment.RequestIDs)
 }
 
-func TestReleaseSlotReservation_KeepsOtherHappeningsAndRequestIDs(t *testing.T) {
+func TestReserveSlot_ZonelessSlotIsRefusedAndTheSlotZoneDecidesTheDay(t *testing.T) {
 	ctx := context.Background()
 	f, db := newRecurringScheduleTestFacade(t)
-	created, err := f.CreateRecurringHappening(ctx, rsUser, rsSpace, facade4calendariustest.ConformanceRecurringRequest("c"))
+	dublin, _ := time.LoadLocation("Europe/Dublin")
+
+	// A slot at 00:30 Dublin: on 2026-10-22 (IST) that is 23:30Z on the 21st,
+	// yet it is the 22nd's occurrence and is stored on the 22nd's record.
+	request := facade4calendariustest.ConformanceRecurringRequest("night")
+	request.Slots[0].Start = "00:30"
+	id := rsCreate(t, f, request)
+	night := rsReservation(0, 30, 30, "h", "r1")
+	require.Equal(t, "2026-10-21T23:30:00Z", night.StartsAt.UTC().Format(time.RFC3339))
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", night))
+	day, _ := rsDay(t, db)
+	assert.Len(t, day.Data.HappeningAdjustments[id].Slots["0"].Reservations, 1)
+	from := time.Date(2026, time.October, 21, 0, 0, 0, 0, dublin)
+	occurrences, err := f.ExpandOccurrences(ctx, rsSpace, id, "", from, from.AddDate(0, 0, 2))
 	require.NoError(t, err)
-	id := created.HappeningID
-	held := dbo4calendarius.NewSlotReservation(rsReservation(18, 0, 30, "h", "r1"))
-	day := dbo4calendarius.NewCalendarDayEntry(rsSpace, "2026-10-22")
-	day.Data.HappeningIDs = []string{"other", id}
-	day.Data.HappeningAdjustments = map[string]*dbo4calendarius.HappeningAdjustment{
-		"other": {Slots: map[string]*dbo4calendarius.SlotAdjustment{"x": {Reservations: []dbo4calendarius.SlotReservation{held}}}},
-		id: {Slots: map[string]*dbo4calendarius.SlotAdjustment{
-			"0": {Reservations: []dbo4calendarius.SlotReservation{held}},
-			"1": {Reservations: []dbo4calendarius.SlotReservation{held}, RequestIDs: []string{"old"}},
-		}},
-	}
-	rsSaveDay(t, db, day)
+	require.Len(t, occurrences, 1)
+	assert.Equal(t, "2026-10-22", occurrences[0].LocalDate)
+	assert.Len(t, occurrences[0].Reservations, 1)
+	// 23:30Z on the 22nd is 00:30 on the 23rd in Dublin: not the 22nd's.
+	late := rsReservation(0, 30, 30, "h", "r2")
+	late.StartsAt = time.Date(2026, time.October, 22, 23, 30, 0, 0, time.UTC)
+	assert.ErrorIs(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", late), calendariusmodels.ErrInvalidRecurringRequest)
 
-	// Slot "1" keeps its applied request IDs, so its entry stays.
-	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "1", "2026-10-22", "h", "r1"))
-	day, _ = rsDay(t, db)
-	require.NotNil(t, day.Data.HappeningAdjustments[id].Slots["1"])
-	assert.Equal(t, []string{"old"}, day.Data.HappeningAdjustments[id].Slots["1"].RequestIDs)
+	// A legacy slot without a stored zone: ExpandOccurrences would take the
+	// caller's zone, ReserveSlot has none, so it refuses rather than guess.
+	legacyID := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("legacy"))
+	legacy := dbo4calendarius.NewHappeningEntry(rsSpace, legacyID)
+	require.NoError(t, db.Get(ctx, legacy.Record))
+	legacy.Data.Slots["0"].TimeZone = ""
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, legacy.Record)
+	}))
+	assert.ErrorIs(t, f.ReserveSlot(ctx, rsUser, rsSpace, legacyID, "0", "2026-10-22", rsReservation(18, 0, 30, "h", "r3")), calendariusmodels.ErrInvalidRecurringRequest)
+}
 
-	// A slot that was never adjusted on that day is a no-op.
-	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "7", "2026-10-22", "h", "r1"))
+func TestReleaseSlotReservation_DeletedHappeningKeepsBlocking(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	retired := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("old-hours"))
+	current := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("new-hours"))
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, retired, "0", "2026-10-22", rsReservation(18, 0, 30, "booking/a", "a1")))
 
-	// Slot "0" goes; the happening's adjustment stays for slot "1".
-	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "h", "r1"))
-	day, _ = rsDay(t, db)
-	assert.Nil(t, day.Data.HappeningAdjustments[id].Slots["0"])
+	// The mentor retires the availability happening while the booking stands.
+	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, db), rsUser)
+	require.NoError(t, DeleteHappening(userCtx, dto4calendarius.HappeningRequest{
+		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: rsSpace}, HappeningID: retired, HappeningType: dbo4calendarius.HappeningTypeRecurring,
+	}))
+	_, err := f.GetRecurring(ctx, rsSpace, retired)
+	require.Error(t, err, "the happening is deleted")
+	day, _ := rsDay(t, db)
+	assert.Len(t, day.Data.HappeningAdjustments[retired].Slots["0"].Reservations, 1)
 
-	// Without any adjustment left the happening leaves the day; another
-	// happening's adjustment keeps the record.
-	delete(day.Data.HappeningAdjustments[id].Slots, "1")
-	day.Data.HappeningAdjustments[id].Slots["0"] = &dbo4calendarius.SlotAdjustment{Reservations: []dbo4calendarius.SlotReservation{held}}
-	rsSaveDay(t, db, day)
-	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "h", "r1"))
-	day, exists := rsDay(t, db)
-	require.True(t, exists)
-	assert.Equal(t, []string{"other"}, day.Data.HappeningIDs)
-	assert.NotContains(t, day.Data.HappeningAdjustments, id)
-	assert.Len(t, day.Data.HappeningAdjustments["other"].Slots["x"].Reservations, 1)
+	other := rsReservation(18, 15, 30, "booking/b", "b1")
+	assert.ErrorIs(t, f.ReserveSlot(ctx, rsUser, rsSpace, current, "0", "2026-10-22", other), contract4calendarius.ErrSlotTaken)
+	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, retired, "0", "2026-10-22", "booking/a", "a1"))
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, current, "0", "2026-10-22", other))
 }
 
 func TestReserveSlot_InputValidation(t *testing.T) {
 	ctx := context.Background()
 	f, _ := newRecurringScheduleTestFacade(t)
-	created, err := f.CreateRecurringHappening(ctx, rsUser, rsSpace, facade4calendariustest.ConformanceRecurringRequest("c"))
-	require.NoError(t, err)
-	id := created.HappeningID
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
 	ok := rsReservation(18, 0, 30, "h", "r1")
 	invalid := ok
 	invalid.Minutes = 0
@@ -151,26 +192,69 @@ func TestReserveSlot_InputValidation(t *testing.T) {
 		"reserve bad interval":  f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", invalid),
 		"release no slot":       f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "", "2026-10-22", "h", "r1"),
 		"release spaced holder": f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "h ", "r1"),
+		"release no request ID": f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "h", ""),
 	} {
 		assert.ErrorIs(t, err, calendariusmodels.ErrInvalidRecurringRequest, name)
 	}
 }
 
-// failDelete extends recurringFailTx for the release paths.
-type recurringFailDeleteTx struct {
-	recurringFailTx
+// reservationDaysTx fails GetMulti, or corrupts the first (previous-day)
+// record after reading it with nil adjustments a stored record cannot have.
+type reservationDaysTx struct {
+	dal.ReadwriteTransaction
+	fail bool
 }
 
-func (recurringFailDeleteTx) Delete(context.Context, *dalrecord.Key) error {
-	return errors.New("simulated delete error")
+func (tx reservationDaysTx) GetMulti(ctx context.Context, records []dalrecord.Record) error {
+	if records[0].Key().Collection() != dbo4calendarius.DaysCollection {
+		return tx.ReadwriteTransaction.GetMulti(ctx, records)
+	}
+	if tx.fail {
+		return errors.New("simulated get multi error")
+	}
+	err := tx.ReadwriteTransaction.GetMulti(ctx, records)
+	day := records[0].Data().(*dbo4calendarius.CalendarDayDbo)
+	day.HappeningAdjustments = map[string]*dbo4calendarius.HappeningAdjustment{
+		"nil-happening": nil,
+		"nil-slot":      {Slots: map[string]*dbo4calendarius.SlotAdjustment{"x": nil}},
+	}
+	return err
+}
+
+func TestReserveSlot_DayReads(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
+	wrap := func(tx reservationDaysTx) *RecurringScheduleFacade {
+		return NewRecurringScheduleFacade(financialOccurrenceMockTxDB{DB: db, txWrapper: func(inner dal.ReadwriteTransaction) dal.ReadwriteTransaction {
+			tx.ReadwriteTransaction = inner
+			return tx
+		}})
+	}
+	held := rsReservation(18, 0, 30, "h", "r1")
+	assert.ErrorContains(t, wrap(reservationDaysTx{fail: true}).ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held), "simulated get multi error")
+	require.NoError(t, wrap(reservationDaysTx{}).ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held))
+}
+
+// reservationCorruptDayTx corrupts a day record after reading it.
+type reservationCorruptDayTx struct {
+	dal.ReadwriteTransaction
+}
+
+// Get makes another happening's adjustment invalid after the day record is
+// read (a stored record cannot be invalid).
+func (tx reservationCorruptDayTx) Get(ctx context.Context, r dalrecord.Record) error {
+	err := tx.ReadwriteTransaction.Get(ctx, r)
+	if day, ok := r.Data().(*dbo4calendarius.CalendarDayDbo); ok && err == nil {
+		day.HappeningAdjustments["other"] = &dbo4calendarius.HappeningAdjustment{Slots: map[string]*dbo4calendarius.SlotAdjustment{"x": {Cancellation: &dbo4calendarius.Cancellation{}}}}
+	}
+	return err
 }
 
 func TestReleaseSlotReservation_TransactionErrors(t *testing.T) {
 	ctx := context.Background()
 	f, db := newRecurringScheduleTestFacade(t)
-	created, err := f.CreateRecurringHappening(ctx, rsUser, rsSpace, facade4calendariustest.ConformanceRecurringRequest("c"))
-	require.NoError(t, err)
-	id := created.HappeningID
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
 	wrap := func(wrapper func(inner dal.ReadwriteTransaction) dal.ReadwriteTransaction) *RecurringScheduleFacade {
 		return NewRecurringScheduleFacade(financialOccurrenceMockTxDB{DB: db, txWrapper: wrapper})
 	}
@@ -184,17 +268,8 @@ func TestReleaseSlotReservation_TransactionErrors(t *testing.T) {
 	assert.ErrorContains(t, release(byDays), "simulated get error")
 
 	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", rsReservation(18, 0, 30, "h", "r1")))
-	byDelete := wrap(func(inner dal.ReadwriteTransaction) dal.ReadwriteTransaction {
-		return recurringFailDeleteTx{recurringFailTx{ReadwriteTransaction: inner}}
-	})
-	assert.ErrorContains(t, release(byDelete), "simulated delete error")
-
-	// Another happening's adjustment keeps the day: saving it can fail, and a
-	// corrupt other adjustment blocks the write.
-	day, _ := rsDay(t, db)
-	day.Data.HappeningIDs = append(day.Data.HappeningIDs, "other")
-	day.Data.HappeningAdjustments["other"] = &dbo4calendarius.HappeningAdjustment{Slots: map[string]*dbo4calendarius.SlotAdjustment{"x": {Cancellation: &dbo4calendarius.Cancellation{At: time.Unix(1, 0).UTC(), By: dbmodels.ByUser{UID: "u"}}}}}
-	rsSaveDay(t, db, day)
+	// A slot that was never adjusted on that day is a no-op.
+	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "7", "2026-10-22", "h", "r1"))
 	bySet := wrap(func(inner dal.ReadwriteTransaction) dal.ReadwriteTransaction {
 		return recurringFailTx{ReadwriteTransaction: inner, failSet: true}
 	})
@@ -203,42 +278,58 @@ func TestReleaseSlotReservation_TransactionErrors(t *testing.T) {
 		return reservationCorruptDayTx{inner}
 	})
 	assert.ErrorContains(t, release(corrupt), "not valid")
+	day, _ := rsDay(t, db)
+	assert.Len(t, day.Data.HappeningAdjustments[id].Slots["0"].Reservations, 1, "failed releases must not change the day")
 }
 
-// reservationCorruptDayTx makes another happening's adjustment invalid after
-// the day record is read (a stored record cannot be invalid).
-type reservationCorruptDayTx struct {
-	dal.ReadwriteTransaction
-}
-
-func (tx reservationCorruptDayTx) Get(ctx context.Context, r dalrecord.Record) error {
-	err := tx.ReadwriteTransaction.Get(ctx, r)
-	if day, ok := r.Data().(*dbo4calendarius.CalendarDayDbo); ok && err == nil {
-		day.HappeningAdjustments["other"].Slots["x"].Cancellation = &dbo4calendarius.Cancellation{}
-	}
-	return err
-}
-
-func TestReserveSlot_ConcurrentReservationsSerialise(t *testing.T) {
+func TestRecurringWriteAuthority_ReservationFields(t *testing.T) {
 	ctx := context.Background()
-	f, db := newRecurringScheduleTestFacade(t)
-	created, err := f.CreateRecurringHappening(ctx, rsUser, rsSpace, facade4calendariustest.ConformanceRecurringRequest("c"))
+	_, db := newRecurringScheduleTestFacade(t)
+	var seen []RecurringWriteRequest
+	f, err := NewRecurringScheduleFacadeWithWriteAuthorization(db, func(_ context.Context, _ dal.ReadwriteTransaction, r RecurringWriteRequest) error {
+		seen = append(seen, r)
+		return nil
+	})
 	require.NoError(t, err)
-	id := created.HappeningID
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("guarded"))
+	held := rsReservation(18, 0, 30, "booking/a", "a1")
+	require.NoError(t, f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", held))
+	require.NoError(t, f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "booking/a", "a1"))
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "", "cancel"))
+	require.Len(t, seen, 4)
+	assert.Equal(t, RecurringWriteRequest{
+		SpaceID: rsSpace, ActorUID: rsUser, HappeningID: id, RequestID: "a1", Action: RecurringWriteReserveSlot,
+		SlotID: "0", LocalDate: "2026-10-22", Holder: "booking/a", Resource: facade4calendariustest.ConformanceReservationResource,
+	}, seen[1])
+	assert.Equal(t, RecurringWriteRequest{
+		SpaceID: rsSpace, ActorUID: rsUser, HappeningID: id, RequestID: "a1", Action: RecurringWriteReleaseReservation,
+		SlotID: "0", LocalDate: "2026-10-22", Holder: "booking/a",
+	}, seen[2])
+	assert.Equal(t, "2026-10-22", seen[3].LocalDate)
+	assert.Equal(t, "0", seen[3].SlotID)
+}
 
-	const buyers = 8
-	errs := make([]error, buyers)
+// raceReservations runs reservations at the same moment and returns their
+// errors.
+func raceReservations(f *RecurringScheduleFacade, reserve ...func(*RecurringScheduleFacade) error) []error {
+	errs := make([]error, len(reserve))
+	start := make(chan struct{})
 	var wg sync.WaitGroup
-	for i := range buyers {
+	for i, run := range reserve {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			// Every buyer wants an interval overlapping every other one.
-			errs[i] = f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22",
-				rsReservation(18, i, 30, fmt.Sprintf("buyer/%d", i), "r"))
+			<-start
+			errs[i] = run(f)
 		}()
 	}
+	close(start)
 	wg.Wait()
+	return errs
+}
+
+func requireExactlyOneCommitted(t *testing.T, errs []error) {
+	t.Helper()
 	succeeded := 0
 	for i, err := range errs {
 		switch {
@@ -246,12 +337,79 @@ func TestReserveSlot_ConcurrentReservationsSerialise(t *testing.T) {
 			succeeded++
 		case errors.Is(err, contract4calendarius.ErrSlotTaken), sneatcoretesting.IsTransactionConflict(err):
 		default:
-			t.Errorf("buyer %d: unexpected error %v", i, err)
+			t.Errorf("reservation %d: unexpected error %v", i, err)
 		}
 	}
-	assert.Equal(t, 1, succeeded, "exactly one of the overlapping reservations commits: %v", errs)
-	day, _ := rsDay(t, db)
-	assert.Len(t, day.Data.HappeningAdjustments[id].Slots["0"].Reservations, 1)
+	require.Equal(t, 1, succeeded, "exactly one of the conflicting reservations commits: %v", errs)
+}
+
+func countReservations(t *testing.T, db dal.DB, dates ...string) int {
+	t.Helper()
+	n := 0
+	for _, date := range dates {
+		day, exists := rsDayOn(t, db, date)
+		if !exists {
+			continue
+		}
+		for _, happeningAdjustment := range day.Data.HappeningAdjustments {
+			for _, adjustment := range happeningAdjustment.Slots {
+				n += len(adjustment.Reservations)
+			}
+		}
+	}
+	return n
+}
+
+func TestReserveSlot_ConcurrentReservationsOfOneContactSerialise(t *testing.T) {
+	ctx := context.Background()
+	reserveAs := func(happeningID, slotID, localDate string, r calendariusmodels.SlotReservation) func(*RecurringScheduleFacade) error {
+		return func(f *RecurringScheduleFacade) error {
+			return f.ReserveSlot(ctx, rsUser, rsSpace, happeningID, slotID, localDate, r)
+		}
+	}
+	for range 10 {
+		t.Run("one slot, eight buyers", func(t *testing.T) {
+			f, db := newRecurringScheduleTestFacade(t)
+			id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
+			var runs []func(*RecurringScheduleFacade) error
+			for i := range 8 {
+				runs = append(runs, reserveAs(id, "0", "2026-10-22", rsReservation(18, i, 30, fmt.Sprintf("buyer/%d", i), "r")))
+			}
+			requireExactlyOneCommitted(t, raceReservations(f, runs...))
+			assert.Equal(t, 1, countReservations(t, db, "2026-10-22"))
+		})
+		t.Run("two happenings", func(t *testing.T) {
+			f, db := newRecurringScheduleTestFacade(t)
+			first := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("first"))
+			second := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("second"))
+			requireExactlyOneCommitted(t, raceReservations(f,
+				reserveAs(first, "0", "2026-10-22", rsReservation(18, 0, 30, "booking/a", "a")),
+				reserveAs(second, "0", "2026-10-22", rsReservation(18, 10, 30, "booking/b", "b"))))
+			assert.Equal(t, 1, countReservations(t, db, "2026-10-22"))
+		})
+		t.Run("two slots", func(t *testing.T) {
+			f, db := newRecurringScheduleTestFacade(t)
+			request := facade4calendariustest.ConformanceRecurringRequest("slots")
+			request.Slots = append(request.Slots, calendariusmodels.RecurringWeeklySlot{
+				ID: "late", Weekdays: []calendariusmodels.WeekdayCode{calendariusmodels.Thursday}, Start: "18:30", DurationMinutes: 60,
+			})
+			id := rsCreate(t, f, request)
+			requireExactlyOneCommitted(t, raceReservations(f,
+				reserveAs(id, "0", "2026-10-22", rsReservation(18, 15, 30, "booking/a", "a")),
+				reserveAs(id, "late", "2026-10-22", rsReservation(18, 30, 30, "booking/b", "b"))))
+			assert.Equal(t, 1, countReservations(t, db, "2026-10-22"))
+		})
+		t.Run("neighbouring day records", func(t *testing.T) {
+			f, db := newRecurringScheduleTestFacade(t)
+			dublinID := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("dublin"))
+			aucklandID := rsCreate(t, f, rsAucklandRequest("auckland"))
+			inAuckland := rsReservation(18, 0, 30, "booking/b", "b")
+			requireExactlyOneCommitted(t, raceReservations(f,
+				reserveAs(dublinID, "0", "2026-10-22", rsReservation(18, 0, 30, "booking/a", "a")),
+				reserveAs(aucklandID, "0", "2026-10-23", inAuckland)))
+			assert.Equal(t, 1, countReservations(t, db, "2026-10-22", "2026-10-23"))
+		})
+	}
 }
 
 func TestLegacyWritersKeepReservations(t *testing.T) {

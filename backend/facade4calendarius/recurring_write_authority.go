@@ -15,8 +15,15 @@ import (
 // RecurringWriteRequest describes the actual owning operation. Values are
 // derived by Calendarius, never accepted as a caller's authority assertion.
 // SetExtensionData has no request ID in its existing public contract.
+//
+// Occurrence operations also carry SlotID and LocalDate. Reservation
+// operations carry Holder, and ReserveSlot the Resource, so an authorizer can
+// enforce who may hold or release what (release has no Resource: it is
+// identified by holder and request ID).
 type RecurringWriteRequest struct {
 	SpaceID, ActorUID, HappeningID, RequestID, Action string
+	SlotID, LocalDate, Holder                         string
+	Resource                                          coretypes.ItemRef
 }
 
 const (
