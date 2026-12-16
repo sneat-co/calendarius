@@ -427,9 +427,11 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 // reservationDayBytesMax and reservationDayIndexEntriesMax are Calendarius'
 // storage budgets for new holds (the contract leaves them to the provider):
 // a day record whose dayRecordMeasure reaches either takes no new
-// reservation (ErrDayReservationCapacity). Releases and confirmations are
-// never refused for capacity and never grow the record (a confirmed hold
-// drops its expiresAt); ordinary calendar writes are not limited by them.
+// reservation (ErrDayReservationCapacity). Releases and confirmations of
+// live leases are never refused for capacity, and neither grows the record
+// (a confirmed hold drops its expiresAt); a confirm of an expired lease is
+// checked as a new hold (checkNewHold), so a full day refuses it.
+// Ordinary calendar writes are not limited by them.
 //
 // They bound what holds add, not what ordinary writes add: the ordinary
 // calendar data on the same record is not bounded per day (an occurrence
@@ -896,8 +898,9 @@ func checkEligible(
 // stored on target, in tx, and prunes target's expired leases (the caller
 // then stores reservation on target). It checks eligibility (checkEligible),
 // then reads the day records of localDate-2 .. localDate+2 and the contact,
-// and refuses a missing or deleted contact, a full day (by live count or by
-// reservationDayBytesMax, after the expired leases are pruned from target)
+// and refuses a missing or deleted contact, a full day (dayFull: by live
+// count, size or index entries, after the expired leases are pruned from
+// target)
 // or an interval a live hold of another holder takes: concurrent
 // reservations of one resource serialise on those records. When it passes,
 // it also removes from the other records every expired lease that conflicts
