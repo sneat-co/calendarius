@@ -428,7 +428,7 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 // length + 1, a field name too, a number or timestamp 8; a document is at
 // most 1 MiB): a reservation at the limits is about 17 (startsAt) + 16
 // (minutes) + 118 (resource) + 227 (holder) + 111 (requestID) + 18
-// (expiresAt) + 74 (leaseID) = 581 bytes, so
+// (expiresAt) + 73 (leaseID: an 8-byte name and up to 65) = 580 bytes, so
 // calendariusmodels.SlotReservationsPerDayMax of them take about 116 KB. Reservations record nothing else. The ordinary
 // calendar data on the same record is not bounded per day: an occurrence
 // keeps up to 20 applied request IDs of up to 201 bytes (about 4 KB) besides

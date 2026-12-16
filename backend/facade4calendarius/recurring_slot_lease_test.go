@@ -84,6 +84,25 @@ func TestConfirmSlotReservation_RefusalStoreFailure(t *testing.T) {
 	assert.ErrorContains(t, err, contract4calendarius.ErrRecurringHappeningClosed.Error())
 }
 
+// An expired lease whose contact was deleted meanwhile is refused as a new
+// hold would be, and removed.
+func TestConfirmSlotReservation_ExpiredLeaseOfADeletedContact(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("c"))
+	mine := rsReservation(18, 0, 30, "a", "a1")
+	require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine, rsHold)))
+	leaseID := rsLeaseOn(f, rsSpace, "2026-10-22", mine.Holder, mine.RequestID)
+	rsAdvance(f, rsHold)
+	setContactStatus(t, db, facade4calendariustest.ConformanceReservationResource.ItemID, briefs4contactus.ContactStatusDeleted)
+	_, err := f.ConfirmSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
+	assert.ErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired)
+	assert.NotErrorIs(t, err, calendariusmodels.ErrInvalidRecurringRequest)
+	assert.ErrorContains(t, err, "not an active contact")
+	_, exists := rsDay(t, db)
+	assert.False(t, exists, "the refused lease was removed")
+}
+
 // A live lease whose occurrence or Happening can no longer be booked is
 // voided and removed, so the consumer cancels instead of capturing (Opus M3,
 // Neon M2, Astra M1); a failure to read is returned as it is.
