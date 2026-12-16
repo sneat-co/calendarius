@@ -59,7 +59,7 @@ func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
 			request := dto4calendarius.HappeningRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(rsSpace)}, HappeningID: made.HappeningID, HappeningType: dbo4calendarius.HappeningTypeRecurring}
 			// A real hold on the occurrence's day, so the snapshot covers a
 			// day record and the release has something to remove.
-			require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "ordinary", "ordinary-release"))))
+			require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "ordinary", "ordinary-release"), rsHold)))
 			setCalendarTestGate(t, db, "example.product")
 			before := ordinaryCalendarSnapshot(t, db, made.HappeningID)
 			switch action {
@@ -85,7 +85,7 @@ func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
 			case "default_cancel":
 				err = f.CancelHappening(ctx, rsUser, rsSpace, made.HappeningID, "skip", "ordinary-cancel")
 			case "default_reserve":
-				err = rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsReservation(18, 30, 30, "ordinary", "ordinary-reserve")))
+				err = rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsReservation(18, 30, 30, "ordinary", "ordinary-reserve"), rsHold))
 			case "default_release":
 				err = rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsHolder("ordinary"), "ordinary-release"))
 			case "default_extension":
@@ -100,7 +100,7 @@ func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
 func TestOrdinaryCalendarRechecksGateOnOwningRetry(t *testing.T) {
 	_, db := newRecurringScheduleTestFacade(t)
 	retry := &recurringAuthRetryDB{DB: db, afterFirst: func() { setCalendarTestGate(t, db, "example.product") }}
-	f := NewRecurringScheduleFacade(retry)
+	f := rsFacade(retry)
 	_, err := f.CreateRecurringHappening(context.Background(), rsUser, rsSpace, facade4calendariustest.ConformanceRecurringRequest("gate-on-retry"))
 	require.Error(t, err)
 	require.Equal(t, 2, retry.attempts)

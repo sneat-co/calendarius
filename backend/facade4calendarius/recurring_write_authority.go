@@ -20,9 +20,10 @@ import (
 // Occurrence operations also carry SlotID and LocalDate. Reservation
 // operations carry Holder; ReserveSlot also carries the complete validated
 // Reservation (StartsAt normalized to UTC, Minutes, Resource, Holder,
-// RequestID), so an authorizer can check the exact interval and contact it
-// approved. Release has no Reservation: it is identified by holder and
-// request ID.
+// RequestID; ExpiresAt is zero, the lease is set inside the write), so an
+// authorizer can check the exact interval and contact it approved. Confirm
+// and release have no Reservation: they are identified by holder and request
+// ID.
 type RecurringWriteRequest struct {
 	SpaceID, ActorUID, HappeningID, RequestID, Action string
 	SlotID, LocalDate                                 string
@@ -38,6 +39,7 @@ const (
 	RecurringWriteCancel               = "cancel"
 	RecurringWriteSetExtension         = "set_extension"
 	RecurringWriteReserveSlot          = "reserve_slot"
+	RecurringWriteConfirmReservation   = "confirm_slot_reservation"
 	RecurringWriteReleaseReservation   = "release_slot_reservation"
 )
 

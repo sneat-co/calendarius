@@ -3,6 +3,9 @@ package dbo4calendarius
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"time"
+
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -65,6 +68,45 @@ func (v CalendarDayDbo) Validate() error {
 			fmt.Sprintf("reservations of %s by %v (%s) and %v (%s) overlap", a.Resource.ItemID, a.Holder, a.RequestID, b.Holder, b.RequestID))
 	}
 	return nil
+}
+
+// PruneExpiredReservations removes the leases that expired at now
+// (calendariusmodels.SlotReservation.LiveAt), dropping each slot or happening
+// adjustment it leaves empty (with its happening ID).
+func (v *CalendarDayDbo) PruneExpiredReservations(now time.Time) {
+	for happeningID, happeningAdjustment := range v.HappeningAdjustments {
+		if happeningAdjustment == nil {
+			continue
+		}
+		for slotID, adjustment := range happeningAdjustment.Slots {
+			if adjustment == nil {
+				continue
+			}
+			for i := len(adjustment.Reservations) - 1; i >= 0; i-- {
+				if !adjustment.Reservations[i].Model().LiveAt(now) {
+					v.RemoveReservation(happeningID, slotID, i)
+				}
+			}
+		}
+	}
+}
+
+// RemoveReservation removes the i-th reservation of the slot adjustment
+// (happeningID, slotID), which must exist, and drops the slot adjustment and
+// then the happening adjustment (with its happening ID) when that leaves them
+// empty.
+func (v *CalendarDayDbo) RemoveReservation(happeningID, slotID string, i int) {
+	happeningAdjustment := v.HappeningAdjustments[happeningID]
+	adjustment := happeningAdjustment.Slots[slotID]
+	adjustment.Reservations = slices.Delete(adjustment.Reservations, i, i+1)
+	if !adjustment.IsEmpty() {
+		return
+	}
+	delete(happeningAdjustment.Slots, slotID)
+	if happeningAdjustment.IsEmpty() {
+		delete(v.HappeningAdjustments, happeningID)
+		v.HappeningIDs = slices.DeleteFunc(v.HappeningIDs, func(id string) bool { return id == happeningID })
+	}
 }
 
 // Reservations lists every reservation stored on the day, of all happenings

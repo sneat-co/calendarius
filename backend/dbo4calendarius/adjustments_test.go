@@ -98,14 +98,35 @@ func testReservation(minute int, holder, requestID string) SlotReservation {
 
 var testResource = coretypes.ItemRef{ExtID: "contactus", Collection: "contacts", ItemID: "c_ana"}
 
-func TestSlotAdjustment_WasReleased(t *testing.T) {
-	adjustment := &SlotAdjustment{RequestIDs: []string{"r1", ReleasedReservationKey(testHolder("h"), "r2")}}
-	assert.True(t, adjustment.WasReleased(testHolder("h"), "r2"))
-	assert.False(t, adjustment.WasReleased(testHolder("h"), "r1"), "a bare request ID is another writer's")
-	assert.False(t, adjustment.WasReleased(coretypes.ItemRef{ExtID: "togethered", Collection: "orders", ItemID: "h"}, "r2"), "another module's holder")
-	assert.Equal(t, "~released:commitius:orders:a_b:c", ReleasedReservationKey(testHolder("a_b"), "c"))
-	assert.Error(t, calendariusmodels.ValidateRecurringRequestID(ReleasedReservationKey(testHolder("h"), "r2")), "no request ID can match it")
-	assert.NotEqual(t, ReleasedReservationKey(testHolder("a"), "b:c"), ReleasedReservationKey(testHolder("a_b"), "c"))
+func TestCalendarDayDbo_PruneExpiredReservations(t *testing.T) {
+	now := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	lease := func(r SlotReservation, expiresAt time.Time) SlotReservation {
+		r.ExpiresAt = &expiresAt
+		return r
+	}
+	day := testDay(
+		[]SlotReservation{lease(testReservation(0, "a", "r1"), now), lease(testReservation(30, "a", "r2"), now.Add(time.Minute))},
+		[]SlotReservation{lease(testReservation(0, "b", "r1"), now.Add(-time.Minute))},
+		[]SlotReservation{testReservation(0, "c", "r1")}, // confirmed
+		[]SlotReservation{lease(testReservation(0, "d", "r1"), now)},
+	)
+	day.HappeningAdjustments["h4"].Slots["0"].RequestIDs = []string{"ordinary"}
+	day.HappeningAdjustments["h1"].Slots["nil slot"] = nil
+	day.HappeningAdjustments["nil happening"] = nil
+	day.PruneExpiredReservations(now)
+	assert.Equal(t, []string{"h1", "h3", "h4"}, day.HappeningIDs, "h2 had only an expired lease")
+	assert.NotContains(t, day.HappeningAdjustments, "h2")
+	assert.Equal(t, []SlotReservation{lease(testReservation(30, "a", "r2"), now.Add(time.Minute))}, day.HappeningAdjustments["h1"].Slots["0"].Reservations,
+		"a lease is expired from ExpiresAt on")
+	assert.Len(t, day.HappeningAdjustments["h3"].Slots["0"].Reservations, 1, "a confirmed hold never expires")
+	assert.Equal(t, &SlotAdjustment{RequestIDs: []string{"ordinary"}, Reservations: []SlotReservation{}}, day.HappeningAdjustments["h4"].Slots["0"],
+		"an adjustment with anything else stays")
+
+	two := testDay([]SlotReservation{testReservation(0, "a", "r1")})
+	two.HappeningAdjustments["h1"].Slots["1"] = &SlotAdjustment{RequestIDs: []string{"x"}}
+	two.RemoveReservation("h1", "0", 0)
+	assert.Equal(t, []string{"h1"}, two.HappeningIDs, "the happening keeps another slot's adjustment")
+	assert.NotContains(t, two.HappeningAdjustments["h1"].Slots, "0")
 }
 
 func otherContact(r SlotReservation) SlotReservation {
@@ -181,8 +202,18 @@ func TestSlotReservation_Conversions(t *testing.T) {
 	assert.NoError(t, err)
 	assert.JSONEq(t, `{"startsAt":"2026-12-21T10:00:00Z","minutes":30,`+
 		`"resource":{"module":"contactus","collection":"contacts","itemID":"c_ana"},`+
-		`"holder":{"module":"commitius","collection":"orders","itemID":"ab12"},"requestID":"r1"}`, string(raw))
+		`"holder":{"module":"commitius","collection":"orders","itemID":"ab12"},"requestID":"r1"}`, string(raw),
+		"a confirmed hold stores no expiresAt")
 	assert.True(t, stored.Model().StartsAt.Equal(model.StartsAt))
+	assert.True(t, stored.Model().Confirmed())
+
+	model.ExpiresAt = time.Date(2026, 12, 16, 10, 30, 0, 0, dublin)
+	lease := NewSlotReservation(model)
+	assert.Equal(t, time.UTC, lease.ExpiresAt.Location())
+	raw, err = json.Marshal(lease)
+	assert.NoError(t, err)
+	assert.Contains(t, string(raw), `"expiresAt":"2026-12-16T10:30:00Z"`)
+	assert.True(t, lease.Model().ExpiresAt.Equal(model.ExpiresAt))
 
 	adjustment := &SlotAdjustment{Reservations: []SlotReservation{stored, testReservation(30, "b", "r2")}}
 	assert.Equal(t, 1, adjustment.FindReservation(testHolder("b"), "r2"))

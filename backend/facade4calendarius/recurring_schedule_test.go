@@ -30,7 +30,25 @@ func newRecurringScheduleTestFacade(t *testing.T) (*RecurringScheduleFacade, dal
 	for _, spaceID := range []string{facade4calendariustest.RecurringScheduleConformanceSpaceID, facade4calendariustest.ConformanceSecondSpaceID} {
 		seedRecurringScheduleTestSpace(t, db, coretypes.SpaceID(spaceID))
 	}
-	return NewRecurringScheduleFacade(db), db
+	return rsFacade(db), db
+}
+
+// rsNow is the test facades' clock; rsHold is the lease they take.
+var rsNow = time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)
+
+const rsHold = facade4calendariustest.ConformanceReservationHold
+
+// rsFacade is a recurring-schedule facade on db whose clock stands at rsNow.
+func rsFacade(db dal.DB) *RecurringScheduleFacade {
+	f := NewRecurringScheduleFacade(db)
+	f.now = func() time.Time { return rsNow }
+	return f
+}
+
+// rsAdvance moves f's clock on by d.
+func rsAdvance(f *RecurringScheduleFacade, d time.Duration) {
+	at := f.now().Add(d)
+	f.now = func() time.Time { return at }
 }
 
 // seedRecurringScheduleTestSpace stores a Space with the conformance user as
@@ -72,12 +90,17 @@ func TestRecurringScheduleFacadeConformance(t *testing.T) {
 	})
 }
 
-// conformanceReservations adds the suite's DeleteHappeningRecord hook to the
-// facade: it deletes the Happening record directly, as an out-of-band delete
-// would, leaving the day records.
+// conformanceReservations adds the suite's test hooks to the facade:
+// AdvanceClock moves the facade's clock, and DeleteHappeningRecord deletes the
+// Happening record directly, as an out-of-band delete would, leaving the day
+// records.
 type conformanceReservations struct {
 	*RecurringScheduleFacade
 	db dal.DB
+}
+
+func (c conformanceReservations) AdvanceClock(d time.Duration) {
+	rsAdvance(c.RecurringScheduleFacade, d)
 }
 
 func (c conformanceReservations) DeleteHappeningRecord(ctx context.Context, spaceID, happeningID string) error {
@@ -259,7 +282,15 @@ type recurringFailTx struct {
 	dal.ReadwriteTransaction
 	failGetCollection string
 	failSet           bool
+	failDelete        bool
 	corruptDay        bool
+}
+
+func (tx recurringFailTx) Delete(ctx context.Context, key *dalrecord.Key) error {
+	if tx.failDelete {
+		return errors.New("simulated delete error")
+	}
+	return tx.ReadwriteTransaction.Delete(ctx, key)
 }
 
 func (tx recurringFailTx) Get(ctx context.Context, r dalrecord.Record) error {

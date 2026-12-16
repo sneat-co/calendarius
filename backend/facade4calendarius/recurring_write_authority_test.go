@@ -69,7 +69,7 @@ func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
 				case RecurringWriteCancel:
 					return f.CancelHappening(ctx, rsUser, rsSpace, created.HappeningID, "reason", "guarded-op")
 				case RecurringWriteReserveSlot:
-					return rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "guarded", "guarded-op")))
+					return rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "guarded", "guarded-op"), rsHold))
 				case RecurringWriteReleaseReservation:
 					return rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsHolder("guarded"), "guarded-op"))
 				default:
@@ -78,7 +78,7 @@ func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
 			}
 			if action == RecurringWriteReleaseReservation {
 				// A real hold, so the denied release has something to remove.
-				result, err := f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "guarded", "guarded-op"))
+				result, err := f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "guarded", "guarded-op"), rsHold)
 				require.NoError(t, err)
 				require.Equal(t, calendariusmodels.SlotReservationAcquired, result.Disposition)
 			} else {

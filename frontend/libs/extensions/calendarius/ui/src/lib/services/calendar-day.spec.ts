@@ -281,7 +281,7 @@ describe("CalendarDay", () => {
       expect(snapshot(moved)?.adjustment).toEqual(moved);
       // The change is reset; a reservation and the applied IDs remain.
       expect(
-        snapshot({ requestIDs: ["~released:1:h:r1"] })?.adjustment,
+        snapshot({ requestIDs: ["r1"] })?.adjustment,
       ).toBeUndefined();
       expect(shared.adjustment).toBeUndefined();
       // A shared slot that already carries an adjustment is not shown with it.

@@ -50,43 +50,35 @@ type SlotAdjustment struct {
 // e.g. {"startsAt":"2026-12-21T10:00:00Z","minutes":30,
 // "resource":{"module":"contactus","collection":"contacts","itemID":"c_ana"},
 // "holder":{"module":"commitius","collection":"orders","itemID":"o_ab12"},
-// "requestID":"r1"}.
+// "requestID":"r1","expiresAt":"2026-12-16T10:30:00Z"}. ExpiresAt is set
+// on a lease and absent once the hold is confirmed (a pointer, so a confirmed
+// hold stores no field in either encoding).
 type SlotReservation struct {
 	StartsAt  time.Time         `json:"startsAt" firestore:"startsAt"` // UTC
 	Minutes   int               `json:"minutes" firestore:"minutes"`
 	Resource  coretypes.ItemRef `json:"resource" firestore:"resource"`
 	Holder    coretypes.ItemRef `json:"holder" firestore:"holder"`
 	RequestID string            `json:"requestID" firestore:"requestID"`
+	ExpiresAt *time.Time        `json:"expiresAt,omitempty" firestore:"expiresAt,omitempty"` // UTC
 }
 
 // Model returns the contract projection of the stored reservation.
 func (v SlotReservation) Model() calendariusmodels.SlotReservation {
-	return calendariusmodels.SlotReservation{StartsAt: v.StartsAt, Minutes: v.Minutes, Resource: v.Resource, Holder: v.Holder, RequestID: v.RequestID}
+	r := calendariusmodels.SlotReservation{StartsAt: v.StartsAt, Minutes: v.Minutes, Resource: v.Resource, Holder: v.Holder, RequestID: v.RequestID}
+	if v.ExpiresAt != nil {
+		r.ExpiresAt = *v.ExpiresAt
+	}
+	return r
 }
 
 // NewSlotReservation returns the stored form of a contract reservation.
 func NewSlotReservation(v calendariusmodels.SlotReservation) SlotReservation {
-	return SlotReservation{StartsAt: v.StartsAt.UTC(), Minutes: v.Minutes, Resource: v.Resource, Holder: v.Holder, RequestID: v.RequestID}
-}
-
-// ReleasedReservationKey is the entry a release records in the occurrence's
-// applied RequestIDs so a late retry of the same (holder, requestID) holds
-// nothing while the record is among the occurrence's last
-// calendariusmodels.RecurringRequestIDHistoryMin release records, e.g. "~released:commitius:orders:o_ab12:r1". It starts with the
-// contract's reserved prefix, which request IDs may not take, so it never
-// matches one, and calendariusmodels.AppendRequestID keeps these records
-// apart from request IDs. It is unambiguous: the holder's module, collection
-// and itemID never contain ":" (calendariusmodels.ValidateSlotReservationHolder;
-// hyphens and other characters are allowed), and the request ID comes last.
-func ReleasedReservationKey(holder coretypes.ItemRef, requestID string) string {
-	return calendariusmodels.RecurringRequestIDReservedPrefix + "released:" +
-		string(holder.ExtID) + ":" + holder.Collection + ":" + holder.ItemID + ":" + requestID
-}
-
-// WasReleased reports whether holder's reservation under requestID was
-// released from this occurrence (within the bounded RequestIDs history).
-func (v *SlotAdjustment) WasReleased(holder coretypes.ItemRef, requestID string) bool {
-	return slices.Contains(v.RequestIDs, ReleasedReservationKey(holder, requestID))
+	r := SlotReservation{StartsAt: v.StartsAt.UTC(), Minutes: v.Minutes, Resource: v.Resource, Holder: v.Holder, RequestID: v.RequestID}
+	if !v.Confirmed() {
+		expiresAt := v.ExpiresAt.UTC()
+		r.ExpiresAt = &expiresAt
+	}
+	return r
 }
 
 // IsEmpty reports whether the adjustment carries nothing for the occurrence:

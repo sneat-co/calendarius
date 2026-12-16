@@ -225,7 +225,7 @@ func TestDatedRevokeLeavesACancelledSeriesCancelled(t *testing.T) {
 			}
 			nextWeek := rsReservation(18, 0, 30, "h", "r1")
 			nextWeek.StartsAt = nextWeek.StartsAt.AddDate(0, 0, 7)
-			_, err := x.f.ReserveSlot(context.Background(), rsUser, rsSpace, x.id, "0", "2026-10-29", nextWeek)
+			_, err := x.f.ReserveSlot(context.Background(), rsUser, rsSpace, x.id, "0", "2026-10-29", nextWeek, rsHold)
 			require.ErrorIs(t, err, contract4calendarius.ErrRecurringHappeningClosed, "a cancelled series takes no new holds")
 
 			require.NoError(t, RevokeHappeningCancellation(x.userCtx, whole))
