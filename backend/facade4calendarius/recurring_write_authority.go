@@ -9,6 +9,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
@@ -85,9 +86,22 @@ func (f *RecurringFacade) authorizeRecurringWrite(ctx context.Context, tx dal.Re
 		r.Reservation = &reservation
 	}
 	if err := f.writeAuthorize(ctx, tx, r); err != nil {
+		if isFinalConfirmRefusal(err) {
+			// A denial, not a committed refusal: the lease stays stored, so
+			// the consumer must not read it as final (contract: only a
+			// committed confirm refusal wraps either sentinel).
+			err = fmt.Errorf("%w: %v", ErrRecurringWriteUnauthorized, err)
+		}
 		return &recurringWriteAuthorizationError{err}
 	}
 	return nil
+}
+
+// isFinalConfirmRefusal reports whether err wraps
+// ErrSlotReservationExpired or ErrSlotReservationVoided, which only
+// ConfirmSlotReservation's committed refusal may return.
+func isFinalConfirmRefusal(err error) bool {
+	return errors.Is(err, contract4calendarius.ErrSlotReservationExpired) || errors.Is(err, contract4calendarius.ErrSlotReservationVoided)
 }
 func recurringContextActor(ctx context.Context) string {
 	// The generic Core getter panics when no user is bound. Only accept an

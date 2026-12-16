@@ -1428,14 +1428,29 @@ func TestReserveSlot_ExpiredLeasesFreeTheDay(t *testing.T) {
 	assert.Len(t, day.Data.Reservations(), 1)
 }
 
+// dayRecordSize is the size half of dayRecordMeasure.
+func dayRecordSize(day *dbo4calendarius.CalendarDayDbo) int {
+	size, _ := dayRecordMeasure(day)
+	return size
+}
+
+// dayIndexEntries is the index-entry half of dayRecordMeasure.
+func dayIndexEntries(day *dbo4calendarius.CalendarDayDbo) int {
+	_, entries := dayRecordMeasure(day)
+	return entries
+}
+
 // A day record that cannot be encoded counts as full.
-func TestDayRecordSize_UnencodableIsFull(t *testing.T) {
+func TestDayRecordMeasure_UnencodableIsFull(t *testing.T) {
 	day := &dbo4calendarius.CalendarDayDbo{HappeningAdjustments: map[string]*dbo4calendarius.HappeningAdjustment{
 		"h": {Slots: map[string]*dbo4calendarius.SlotAdjustment{"0": {
 			Cancellation: &dbo4calendarius.Cancellation{At: time.Date(10001, time.January, 1, 0, 0, 0, 0, time.UTC)},
 		}}},
 	}}
-	assert.Equal(t, math.MaxInt, dayRecordSize(day))
+	size, entries := dayRecordMeasure(day)
+	assert.Equal(t, math.MaxInt, size)
+	assert.Equal(t, math.MaxInt, entries)
+	assert.True(t, dayFull(day))
 }
 
 // A live hold's replay comes from the stored day record: after the series

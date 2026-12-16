@@ -39,8 +39,17 @@ import (
 type RecurringScheduleFacade struct {
 	*RecurringFacade
 	// now is the clock that reservation leases are set and judged by, read
-	// once per transaction attempt (time.Now; tests replace it).
+	// once per transaction attempt through clock (time.Now when nil, as in a
+	// facade built as a struct literal; tests replace it).
 	now func() time.Time
+}
+
+// clock reads the facade's clock: now, or time.Now when it is unset.
+func (f *RecurringScheduleFacade) clock() time.Time {
+	if f.now == nil {
+		return time.Now()
+	}
+	return f.now()
 }
 
 var _ contract4calendarius.RecurringScheduleFacade = (*RecurringScheduleFacade)(nil)
@@ -415,58 +424,113 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 	return false
 }
 
-// reservationDayBytesMax is Calendarius' storage budget for new holds (the
-// contract leaves it to the provider): a day record whose dayRecordSize is at
-// or above it takes no new reservation (ErrDayReservationCapacity). Releases
-// and ordinary calendar writes are not limited by it.
+// reservationDayBytesMax and reservationDayIndexEntriesMax are Calendarius'
+// storage budgets for new holds (the contract leaves them to the provider):
+// a day record whose dayRecordMeasure reaches either takes no new
+// reservation (ErrDayReservationCapacity). Releases and confirmations are
+// never refused for capacity and never grow the record (a confirmed hold
+// drops its expiresAt); ordinary calendar writes are not limited by them.
 //
-// Measure: the byte length of the day record's Go JSON encoding. It differs
+// They bound what holds add, not what ordinary writes add: the ordinary
+// calendar data on the same record is not bounded per day (an occurrence
+// keeps up to 20 applied request IDs of up to 201 bytes besides its
+// cancellation and time change, and nothing bounds how many occurrences a
+// day record carries), so it can fill a record by itself, with or without
+// holds, as before reservations. Counting live reservations is therefore
+// not enough, and the whole record is measured, after the day's expired
+// leases are pruned: below both budgets it may take a hold, which adds at
+// most one reservation.
+//
+// Size: the byte length of the day record's Go JSON encoding. It differs
 // from the stored size: JSON escaping can make a string several times longer
-// (e.g. "&" encodes as "\u0026"), which only makes a day full sooner.
+// (e.g. "&" encodes as "\u0026"), and quoting, field names and timestamps
+// make the JSON form longer than the stored one (only small integers encode
+// shorter), which only makes a day full sooner. In Firestore's document size
+// accounting (a string is its UTF-8 length + 1, a field name too, a number or
+// timestamp 8; a document is at most 1 MiB) a reservation at the limits is
+// about 17 (startsAt) + 16 (minutes) + 118 (resource) + 227 (holder) + 111
+// (requestID) + 18 (expiresAt) + 73 (leaseID: an 8-byte name and up to 65) =
+// 580 bytes, so calendariusmodels.SlotReservationsPerDayMax of them take
+// about 116 KB. Below 512 KiB (JSON) a hold adds about 0.6 KB, so the stored
+// document stays well under 1 MiB, and the other half stays for the day's
+// ordinary writes.
 //
-// Budget, in Firestore's document size accounting (a string is its UTF-8
-// length + 1, a field name too, a number or timestamp 8; a document is at
-// most 1 MiB): a reservation at the limits is about 17 (startsAt) + 16
-// (minutes) + 118 (resource) + 227 (holder) + 111 (requestID) + 18
-// (expiresAt) + 73 (leaseID: an 8-byte name and up to 65) = 580 bytes, so
-// calendariusmodels.SlotReservationsPerDayMax of them take about 116 KB. Reservations record nothing else. The ordinary
-// calendar data on the same record is not bounded per day: an occurrence
-// keeps up to 20 applied request IDs of up to 201 bytes (about 4 KB) besides
-// its cancellation and time change, and nothing bounds how many occurrences
-// a day record carries. Counting live reservations is therefore not enough,
-// and the whole record is budgeted: below 512 KiB (JSON), after the day's
-// expired leases are pruned, it may take a hold, which adds at most one
-// reservation (about 0.6 KB). Quoting, field names and timestamps make the
-// JSON form of this record longer than its stored form (only small integers
-// encode shorter), so the stored document stays well under 1 MiB. Releasing
-// or confirming a hold never grows the record (a confirmed hold drops its
-// expiresAt), so the other half of the document stays for the day's
-// ordinary cancellations, changes and their histories.
-//
-// Index entries (Firestore: at most 40,000 per document, and 8 MiB of index
-// data) are not budgeted: 200 holds take about 2,000, but the ordinary data
-// a day record carries is unbounded, as it was before reservations, so a
-// day with about 1,000 adjusted occurrences can reach the limit with or
-// without holds. That is main's existing limit, not one reservations add.
-const reservationDayBytesMax = 512 << 10
+// Index entries (Firestore: at most 40,000 per document; the founder ruled
+// that a day record must never reach that, and nothing is exempted from
+// automatic indexing; day records have no composite indexes): an upper
+// bound by indexEntries, which follows Firestore's documented single-field
+// rules and over-counts what Firestore does not index separately (the
+// fields of a map that is an array element, repeated array values), so a
+// day only fills sooner. A hold adds at most 41 by that count (its
+// reservation, the maps and array that hold it, and its happeningIDs
+// element), so a record that takes a hold stays below 30,041, and 200
+// holds at the limits alone take 7,404. The 30,000 threshold leaves about
+// 9,950 entries of headroom after the last accepted hold: about 160 more
+// fully loaded occurrence adjustments (a cancellation, a time change and
+// 20 request IDs: 61 by the same count), and more in fact since the count
+// is an upper bound. Firestore's other per-document index limit, 8 MiB of
+// index data (each entry carries its value, truncated at 1,500 bytes,
+// besides the document and field names), is not measured.
+const (
+	reservationDayBytesMax        = 512 << 10
+	reservationDayIndexEntriesMax = 30_000
+)
 
 // dayFull reports whether a day record, with its expired leases pruned,
-// takes no new hold: it holds SlotReservationsPerDayMax or its size reached
-// reservationDayBytesMax.
+// takes no new hold: it holds SlotReservationsPerDayMax, or its size or
+// index entries reached reservationDayBytesMax or
+// reservationDayIndexEntriesMax.
 func dayFull(day *dbo4calendarius.CalendarDayDbo) bool {
-	return len(day.Reservations()) >= calendariusmodels.SlotReservationsPerDayMax ||
-		dayRecordSize(day) >= reservationDayBytesMax
+	if len(day.Reservations()) >= calendariusmodels.SlotReservationsPerDayMax {
+		return true
+	}
+	size, entries := dayRecordMeasure(day)
+	return size >= reservationDayBytesMax || entries >= reservationDayIndexEntriesMax
 }
 
-// dayRecordSize is the capacity measure of a day record
-// (reservationDayBytesMax): the length of its Go JSON encoding. A record that
-// cannot be encoded counts as full, so it takes no new hold.
-func dayRecordSize(day *dbo4calendarius.CalendarDayDbo) int {
+// dayRecordMeasure is the capacity measure of a day record: the length of
+// its Go JSON encoding and the index entries of that document
+// (indexEntries of each top-level field). A record that cannot be encoded
+// counts as full, so it takes no new hold.
+func dayRecordMeasure(day *dbo4calendarius.CalendarDayDbo) (size, entries int) {
 	raw, err := json.Marshal(day)
-	if err != nil {
-		return math.MaxInt
+	var fields map[string]any
+	if err == nil {
+		err = json.Unmarshal(raw, &fields)
 	}
-	return len(raw)
+	if err != nil {
+		return math.MaxInt, math.MaxInt
+	}
+	for _, value := range fields {
+		entries += indexEntries(value)
+	}
+	return len(raw), entries
+}
+
+// indexEntries is an upper bound of the single-field index entries a
+// Firestore field with the decoded JSON value takes under automatic
+// indexing: 2 for a value (ascending and descending), and a map or an array
+// also its contents: a map each subfield's entries, an array 1 per scalar
+// element (array-contains) and, for an element that is a map or an array,
+// its full count as if it were a field.
+func indexEntries(value any) int {
+	entries := 2
+	switch value := value.(type) {
+	case map[string]any:
+		for _, field := range value {
+			entries += indexEntries(field)
+		}
+	case []any:
+		for _, element := range value {
+			switch element.(type) {
+			case map[string]any, []any:
+				entries += indexEntries(element)
+			default:
+				entries++
+			}
+		}
+	}
+	return entries
 }
 
 // contactDeleted reports whether a read Contactus contact record has status
@@ -574,7 +638,7 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			}
 			// An ordinary write prunes the day's expired leases too, before
 			// the slot adjustment to edit is taken (pruning can drop it).
-			if o.day.Data.PruneExpiredReservations(f.now()) {
+			if o.day.Data.PruneExpiredReservations(f.clock()) {
 				o.adjustment = slotAdjustmentForWrite(o.day.Data, happeningID, slotID)
 			}
 			if err = change(o.slot, o.loc, o.original, o.adjustment, params.UserID()); err != nil {
@@ -730,7 +794,7 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 			if err := f.authorizeRecurringWrite(txCtx, tx, write); err != nil {
 				return err
 			}
-			now := f.now()
+			now := f.clock()
 			var err error
 			result, err = reserveSlotTx(txCtx, tx, params, happeningID, slotID, localDate, reservation,
 				calendariusmodels.SlotReservationExpiresAt(now, hold), now)
@@ -922,7 +986,7 @@ func (f *RecurringScheduleFacade) runReservationPairWrite(
 			}); err != nil {
 				return err
 			}
-			return worker(txCtx, tx, params, f.now())
+			return worker(txCtx, tx, params, f.clock())
 		}))
 }
 
@@ -933,7 +997,9 @@ func (f *RecurringScheduleFacade) runReservationPairWrite(
 // (checkEligible and its contact) and an expired lease still stored as a new
 // hold (checkNewHold) without itself. A refusal of either removes the lease,
 // commits that, and returns ErrSlotReservationVoided or
-// ErrSlotReservationExpired with the cause in the message.
+// ErrSlotReservationExpired with the cause in the message. No other error
+// wraps either: a failure (authorization, storage) has an unknown outcome,
+// and a retry of the same lease tells it.
 func (f *RecurringScheduleFacade) ConfirmSlotReservation(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate string,
@@ -949,6 +1015,11 @@ func (f *RecurringScheduleFacade) ConfirmSlotReservation(
 			result, refusal, err = confirmSlotTx(ctx, tx, params, happeningID, slotID, localDate, holder, requestID, leaseID, now)
 			return err
 		})
+	if err != nil && isFinalConfirmRefusal(err) {
+		// Not the committed refusal (that is refusal, returned below), so
+		// its outcome is unknown: keep the message, not the sentinel.
+		err = fmt.Errorf("confirm slot reservation: %v", err)
+	}
 	if err == nil {
 		err = refusal
 	}
@@ -1112,7 +1183,7 @@ func (f *RecurringScheduleFacade) ListSlotReservations(
 	if err := f.db.GetMulti(ctx, records); err != nil {
 		return nil, fmt.Errorf("load calendar days: %w", err)
 	}
-	now := f.now()
+	now := f.clock()
 	var result []calendariusmodels.OccurrenceSlotReservation
 	for _, day := range days {
 		day.Data.ForEachReservation(func(happeningID, slotID string, r calendariusmodels.SlotReservation) {

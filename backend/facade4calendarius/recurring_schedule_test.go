@@ -123,6 +123,19 @@ func (c conformanceReservations) DeleteHappeningRecord(ctx context.Context, spac
 	})
 }
 
+// SetContactDeleted rewrites the seeded contact record with status deleted
+// or active, as Contactus would.
+func (c conformanceReservations) SetContactDeleted(ctx context.Context, spaceID, contactID string, deleted bool) error {
+	status := briefs4contactus.ContactStatusActive
+	if deleted {
+		status = briefs4contactus.ContactStatusDeleted
+	}
+	data := map[string]any{"title": contactID, "status": status}
+	return c.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(dal4contactus.NewContactKey(coretypes.SpaceID(spaceID), contactID), &data))
+	})
+}
+
 func TestSlotReservationsFacadeConformance(t *testing.T) {
 	facade4calendariustest.RunSlotReservationsFacadeConformance(t, func(t *testing.T) facade4calendariustest.SlotReservationsConformanceFacade {
 		f, db := newRecurringScheduleTestFacade(t)

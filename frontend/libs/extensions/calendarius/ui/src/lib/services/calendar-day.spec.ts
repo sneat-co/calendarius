@@ -214,6 +214,9 @@ describe("CalendarDay", () => {
     };
 
     it("does not mark a slot holding only reservations as adjusted", () => {
+      // The full stored shape of a reservation (ISlotReservation, leaseID
+      // required). Type it as ISlotAdjustment once the contract release with
+      // reservations is published; the pinned 0.29.0 predates them.
       const slot = slotOn({
         reservations: [
           {
@@ -230,6 +233,7 @@ describe("CalendarDay", () => {
               itemID: "a",
             },
             requestID: "r1",
+            leaseID: "lease-r1",
           },
         ],
         requestIDs: ["r0"],
