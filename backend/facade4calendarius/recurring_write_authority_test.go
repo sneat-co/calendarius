@@ -28,7 +28,7 @@ func TestRecurringWriteAuthorityConstructor(t *testing.T) {
 	require.ErrorIs(t, err, ErrRecurringWriteUnauthorized)
 }
 func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
-	for _, action := range []string{RecurringWriteCreate, RecurringWriteCancelOccurrence, RecurringWriteRescheduleOccurrence, RecurringWriteSetParticipants, RecurringWriteCancel, RecurringWriteSetExtension, RecurringWriteReserveSlot, RecurringWriteReleaseReservation} {
+	for _, action := range []string{RecurringWriteCreate, RecurringWriteCancelOccurrence, RecurringWriteRescheduleOccurrence, RecurringWriteSetParticipants, RecurringWriteCancel, RecurringWriteSetExtension, RecurringWriteReserveSlot, RecurringWriteConfirmReservation, RecurringWriteReleaseReservation} {
 		t.Run(action, func(t *testing.T) {
 			_, db := newRecurringScheduleTestFacade(t)
 			setCalendarTestGate(t, db, "example.product")
@@ -70,14 +70,17 @@ func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
 					return f.CancelHappening(ctx, rsUser, rsSpace, created.HappeningID, "reason", "guarded-op")
 				case RecurringWriteReserveSlot:
 					return rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "guarded", "guarded-op"), rsHold))
+				case RecurringWriteConfirmReservation:
+					return rsErr(f.ConfirmSlotReservation(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsHolder("guarded"), "guarded-op"))
 				case RecurringWriteReleaseReservation:
 					return rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsHolder("guarded"), "guarded-op"))
 				default:
 					return f.SetExtensionData(ctx, rsSpace, created.HappeningID, "test", json.RawMessage(`{"v":1}`))
 				}
 			}
-			if action == RecurringWriteReleaseReservation {
-				// A real hold, so the denied release has something to remove.
+			holdAction := action == RecurringWriteReleaseReservation || action == RecurringWriteConfirmReservation
+			if holdAction {
+				// A real lease, so the denied write has something to change.
 				result, err := f.ReserveSlot(ctx, rsUser, rsSpace, created.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "guarded", "guarded-op"), rsHold)
 				require.NoError(t, err)
 				require.Equal(t, calendariusmodels.SlotReservationAcquired, result.Disposition)
@@ -105,6 +108,14 @@ func TestRecurringWriteAuthorityAllOperationsAndReplays(t *testing.T) {
 				denied = false
 				require.NoError(t, op())
 				require.Empty(t, rsListed(t, f, created.HappeningID), "an allowed release removes it")
+			}
+			if action == RecurringWriteConfirmReservation {
+				listed := rsListed(t, f, created.HappeningID)
+				require.Len(t, listed, 1)
+				require.False(t, listed[0].Reservation.Confirmed(), "the denied confirmation kept the lease")
+				denied = false
+				require.NoError(t, op())
+				require.True(t, rsListed(t, f, created.HappeningID)[0].Reservation.Confirmed(), "an allowed confirmation makes it permanent")
 			}
 		})
 	}

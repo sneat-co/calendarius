@@ -49,7 +49,7 @@ func ordinaryCalendarSnapshot(t *testing.T, db dal.DB, id string) string {
 }
 
 func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
-	for _, action := range []string{"public_create", "public_title", "public_cancel", "public_delete", "default_create", "default_create_replay", "default_cancel_occurrence", "default_move", "default_participants", "default_cancel", "default_extension", "default_reserve", "default_release"} {
+	for _, action := range []string{"public_create", "public_title", "public_cancel", "public_delete", "default_create", "default_create_replay", "default_cancel_occurrence", "default_move", "default_participants", "default_cancel", "default_extension", "default_reserve", "default_confirm", "default_release"} {
 		t.Run(action, func(t *testing.T) {
 			f, db := newRecurringScheduleTestFacade(t)
 			ctx := facade.NewContextWithUserID(facade.WithSneatDB(context.Background(), db), rsUser)
@@ -86,6 +86,8 @@ func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
 				err = f.CancelHappening(ctx, rsUser, rsSpace, made.HappeningID, "skip", "ordinary-cancel")
 			case "default_reserve":
 				err = rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsReservation(18, 30, 30, "ordinary", "ordinary-reserve"), rsHold))
+			case "default_confirm":
+				err = rsErr(f.ConfirmSlotReservation(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsHolder("ordinary"), "ordinary-release"))
 			case "default_release":
 				err = rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsHolder("ordinary"), "ordinary-release"))
 			case "default_extension":
