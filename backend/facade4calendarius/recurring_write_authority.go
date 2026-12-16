@@ -89,12 +89,25 @@ func (f *RecurringFacade) authorizeRecurringWrite(ctx context.Context, tx dal.Re
 		if isFinalConfirmRefusal(err) {
 			// A denial, not a committed refusal: the lease stays stored, so
 			// the consumer must not read it as final (contract: only a
-			// committed confirm refusal wraps either sentinel).
-			err = fmt.Errorf("%w: %v", ErrRecurringWriteUnauthorized, err)
+			// committed confirm refusal wraps either sentinel). It keeps the
+			// unauthorized class (facade.ErrUnauthorized, which the facade
+			// maps to ErrEventHappeningUnauthorized) and the message.
+			err = fmt.Errorf("%w: %w: %v", ErrRecurringWriteUnauthorized, facade.ErrUnauthorized, err)
 		}
 		return &recurringWriteAuthorizationError{err}
 	}
 	return nil
+}
+
+// withoutFinalRefusal returns err, or, when err wraps either final confirm
+// sentinel (isFinalConfirmRefusal) though it is not a committed refusal, an
+// error with op and err's message that wraps nothing: no reservation method
+// returns those sentinels for a failure, whose outcome is unknown.
+func withoutFinalRefusal(op string, err error) error {
+	if isFinalConfirmRefusal(err) {
+		return fmt.Errorf("%s: %v", op, err)
+	}
+	return err
 }
 
 // isFinalConfirmRefusal reports whether err wraps

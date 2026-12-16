@@ -457,9 +457,11 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 // document stays well under 1 MiB, and the other half stays for the day's
 // ordinary writes.
 //
-// Index entries (Firestore: at most 40,000 per document; the founder ruled
-// that a day record must never reach that, and nothing is exempted from
-// automatic indexing; day records have no composite indexes): an upper
+// Index entries (Firestore: at most 40,000 per document; nothing is exempted
+// from automatic indexing, and day records have no composite indexes). What
+// this budgets is reservations: ordinary calendar writes do not consult it
+// and can still bring a record toward 40,000 by themselves; bounding them is
+// https://github.com/sneat-co/calendarius/issues/228. The count is an upper
 // bound by indexEntries, which follows Firestore's documented single-field
 // rules and over-counts what Firestore does not index separately (the
 // fields of a map that is an array element, repeated array values), so a
@@ -468,9 +470,11 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 // element), so a record that takes a hold stays below 30,041, and 200
 // holds at the limits alone take 7,404. The 30,000 threshold leaves about
 // 9,950 entries of headroom after the last accepted hold: about 160 more
-// fully loaded occurrence adjustments (a cancellation, a time change and
-// 20 request IDs: 61 by the same count), and more in fact since the count
-// is an upper bound. Firestore's other per-document index limit, 8 MiB of
+// occurrence adjustments with a cancellation, a time change and 20 request
+// IDs (61 each by the same count; richer adjustments, e.g. a reschedule
+// that keeps the duration and weekdays, take more, so fewer fit), and more
+// in fact since the count is an upper bound. The headroom is not a
+// guarantee for ordinary writes (calendarius#228). Firestore's other per-document index limit, 8 MiB of
 // index data (each entry carries its value, truncated at 1,500 bytes,
 // besides the document and field names), is not measured.
 const (
@@ -802,7 +806,7 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 				calendariusmodels.SlotReservationExpiresAt(now, hold), now)
 			return err
 		})
-	if err = mapEventFacadeError(err); err != nil {
+	if err = withoutFinalRefusal("reserve slot", mapEventFacadeError(err)); err != nil {
 		return calendariusmodels.SlotReservationMutation{}, err
 	}
 	return result, nil
@@ -1018,11 +1022,9 @@ func (f *RecurringScheduleFacade) ConfirmSlotReservation(
 			result, refusal, err = confirmSlotTx(ctx, tx, params, happeningID, slotID, localDate, holder, requestID, leaseID, now)
 			return err
 		})
-	if err != nil && isFinalConfirmRefusal(err) {
-		// Not the committed refusal (that is refusal, returned below), so
-		// its outcome is unknown: keep the message, not the sentinel.
-		err = fmt.Errorf("confirm slot reservation: %v", err)
-	}
+	// Not the committed refusal (that is refusal, returned below): its
+	// outcome is unknown.
+	err = withoutFinalRefusal("confirm slot reservation", err)
 	if err == nil {
 		err = refusal
 	}
@@ -1123,7 +1125,7 @@ func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 			result.Disposition, err = releaseSlotTx(ctx, tx, params, happeningID, slotID, localDate, holder, requestID, leaseID, now)
 			return err
 		})
-	if err != nil {
+	if err = withoutFinalRefusal("release slot reservation", err); err != nil {
 		return calendariusmodels.SlotReleaseMutation{}, err
 	}
 	return result, nil
@@ -1184,7 +1186,7 @@ func (f *RecurringScheduleFacade) ListSlotReservations(
 		}
 	}
 	if err := f.db.GetMulti(ctx, records); err != nil {
-		return nil, fmt.Errorf("load calendar days: %w", err)
+		return nil, withoutFinalRefusal("list slot reservations", fmt.Errorf("load calendar days: %w", err))
 	}
 	now := f.clock()
 	var result []calendariusmodels.OccurrenceSlotReservation

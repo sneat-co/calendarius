@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	contract4calendarius "github.com/sneat-co/sneat-ext-contracts/calendarius/facade4calendarius"
@@ -56,7 +57,8 @@ func TestConfirmSlotReservation_AuthorizerSentinelsAreDenials(t *testing.T) {
 			require.Error(t, err)
 			assert.NotErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired)
 			assert.NotErrorIs(t, err, contract4calendarius.ErrSlotReservationVoided)
-			assert.ErrorIs(t, err, ErrRecurringWriteUnauthorized)
+			assert.ErrorIs(t, err, contract4calendarius.ErrEventHappeningUnauthorized, "the unauthorized class is kept (Opus confirm m2)")
+			assert.ErrorContains(t, err, ErrRecurringWriteUnauthorized.Error())
 			assert.ErrorContains(t, err, denial.Error(), "the authorizer's message is kept")
 			assert.Empty(t, result.Disposition)
 			listed := rsListed(t, f, id)
@@ -87,10 +89,11 @@ func (d ackLostDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker
 }
 
 // A write whose acknowledgement is lost has committed: the error is
-// ambiguous (never a final sentinel, even if the transport's error wraps
-// one), and a retry of the same command tells the outcome: a reserve and a
-// confirm answer replayed with the original lease ID, a release absent
-// (Astra M1).
+// ambiguous (never a final sentinel, from any method, even if the
+// transport's error wraps one), and a retry of the same command tells the
+// outcome: a reserve and a confirm answer replayed with the original lease
+// ID, a committed confirm refusal Expired, a release absent (Astra M1 and
+// m1, Neon m2).
 func TestSlotReservations_LostAcknowledgementRetries(t *testing.T) {
 	ctx := context.Background()
 	f, db := newRecurringScheduleTestFacade(t)
@@ -100,11 +103,21 @@ func TestSlotReservations_LostAcknowledgementRetries(t *testing.T) {
 		g.now = f.now
 		return g
 	}
+	// transport is a transport error that happens to wrap a final sentinel:
+	// still not a committed refusal.
+	transport := fmt.Errorf("commit: %w", contract4calendarius.ErrSlotReservationVoided)
+	notFinal := func(t *testing.T, err error) {
+		t.Helper()
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, contract4calendarius.ErrSlotReservationVoided)
+		assert.NotErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired)
+		assert.ErrorContains(t, err, transport.Error())
+	}
 	deadline := errors.New("commit: deadline exceeded")
 	mine := rsReservation(18, 0, 30, "a", "a1")
 
-	_, err := lost(deadline).ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine, rsHold)
-	require.ErrorIs(t, err, deadline)
+	_, err := lost(transport).ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine, rsHold)
+	notFinal(t, err)
 	leaseID := rsLeaseOn(f, rsSpace, "2026-10-22", mine.Holder, mine.RequestID)
 	require.NotEqual(t, rsNoLease, leaseID, "the reserve committed")
 	result, err := f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine, rsHold)
@@ -112,25 +125,52 @@ func TestSlotReservations_LostAcknowledgementRetries(t *testing.T) {
 	assert.Equal(t, calendariusmodels.SlotReservationReplayed, result.Disposition)
 	assert.Equal(t, leaseID, result.Reservation.LeaseID, "the retry returns the lease ID the lost answer carried")
 
-	// A transport error that happens to wrap a final sentinel is still not
-	// a committed refusal.
-	transport := fmt.Errorf("commit: %w", contract4calendarius.ErrSlotReservationVoided)
 	_, err = lost(transport).ConfirmSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
-	require.Error(t, err)
-	assert.NotErrorIs(t, err, contract4calendarius.ErrSlotReservationVoided)
-	assert.NotErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired)
-	assert.ErrorContains(t, err, transport.Error())
+	notFinal(t, err)
 	require.True(t, rsListed(t, f, id)[0].Reservation.Confirmed(), "the confirm committed")
 	result, err = f.ConfirmSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
 	require.NoError(t, err)
 	assert.Equal(t, calendariusmodels.SlotReservationReplayed, result.Disposition)
 	assert.Equal(t, leaseID, result.Reservation.LeaseID)
 
-	_, err = lost(deadline).ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
-	require.ErrorIs(t, err, deadline)
+	_, err = lost(transport).ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
+	notFinal(t, err)
 	released, err := f.ReleaseSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
 	require.NoError(t, err)
 	assert.Equal(t, calendariusmodels.SlotReleaseAbsent, released.Disposition, "the release committed")
+
+	// A committed refusal whose answer (Voided) was lost: the retry finds
+	// the lease gone and answers Expired.
+	other := rsReservation(19, 0, 30, "b", "b1")
+	require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", other, rsHold)))
+	otherLease := rsLeaseOn(f, rsSpace, "2026-10-22", other.Holder, other.RequestID)
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", "2026-10-22", "closed", "cancel-1"))
+	_, err = lost(deadline).ConfirmSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", other.Holder, other.RequestID, otherLease)
+	require.ErrorIs(t, err, deadline)
+	assert.NotErrorIs(t, err, contract4calendarius.ErrSlotReservationVoided)
+	assert.Equal(t, rsNoLease, rsLeaseOn(f, rsSpace, "2026-10-22", other.Holder, other.RequestID), "the refusal committed")
+	_, err = f.ConfirmSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", other.Holder, other.RequestID, otherLease)
+	assert.ErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired)
+}
+
+// sentinelListDB fails every read of several records with err.
+type sentinelListDB struct {
+	dal.DB
+	err error
+}
+
+func (d sentinelListDB) GetMulti(context.Context, []dalrecord.Record) error { return d.err }
+
+// A list that fails with an error wrapping a final sentinel does not return
+// the sentinel (Astra m1).
+func TestListSlotReservations_FailureIsNeverFinal(t *testing.T) {
+	_, db := newRecurringScheduleTestFacade(t)
+	transport := fmt.Errorf("read: %w", contract4calendarius.ErrSlotReservationExpired)
+	_, err := rsFacade(sentinelListDB{DB: db, err: transport}).ListSlotReservations(context.Background(), rsSpace, calendariusmodels.SlotReservationQuery{
+		From: time.Date(2026, time.October, 22, 0, 0, 0, 0, time.UTC), To: time.Date(2026, time.October, 23, 0, 0, 0, 0, time.UTC),
+	})
+	require.ErrorContains(t, err, transport.Error())
+	assert.NotErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired)
 }
 
 // A facade built as a struct literal, without a clock, reads time.Now
@@ -212,6 +252,44 @@ func dbo4calendariusDayOf(day *dbo4calendarius.CalendarDayDbo, n int) *dbo4calen
 	return first
 }
 
+// rsAddSmallOccurrence adds to day an ordinary adjustment of its own
+// happening with 20 short request IDs: many index entries, few bytes.
+func rsAddSmallOccurrence(day dbo4calendarius.CalendarDayEntry, n int) {
+	adjustment := &dbo4calendarius.SlotAdjustment{}
+	for i := range calendariusmodels.RecurringRequestIDHistoryMin {
+		adjustment.RequestIDs = append(adjustment.RequestIDs, fmt.Sprintf("r%02d", i))
+	}
+	busy := fmt.Sprintf("busy%04d", n)
+	day.Data.HappeningIDs = append(day.Data.HappeningIDs, busy)
+	day.Data.HappeningAdjustments[busy] = &dbo4calendarius.HappeningAdjustment{Slots: map[string]*dbo4calendarius.SlotAdjustment{"0": adjustment}}
+}
+
+// A lease that expires on a day ordinary writes filled to the index budget
+// meanwhile is refused as a new hold would be: Expired, with the capacity
+// cause in the message, and removed (Neon confirm m1).
+func TestConfirmSlotReservation_ExpiredLeaseOnAFullDay(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	id := rsCreate(t, f, facade4calendariustest.ConformanceRecurringRequest("busy"))
+	mine := rsReservation(18, 0, 30, "a", "a1")
+	require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine, rsHold)))
+	leaseID := rsLeaseOn(f, rsSpace, "2026-10-22", mine.Holder, mine.RequestID)
+	// Full even without the lease itself, which the re-check ignores (it
+	// adds at most 41 entries).
+	day, _ := rsDay(t, db)
+	for n := 0; dayIndexEntries(day.Data) < reservationDayIndexEntriesMax+41; n++ {
+		rsAddSmallOccurrence(day, n)
+	}
+	rsSaveDay(t, db, day)
+	rsAdvance(f, rsHold)
+
+	_, err := f.ConfirmSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
+	require.ErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired)
+	assert.NotErrorIs(t, err, contract4calendarius.ErrDayReservationCapacity)
+	assert.ErrorContains(t, err, contract4calendarius.ErrDayReservationCapacity.Error())
+	assert.Equal(t, rsNoLease, rsLeaseOn(f, rsSpace, "2026-10-22", mine.Holder, mine.RequestID), "the refused lease was removed")
+}
+
 // A day record of many small ordinary adjustments reaches the index-entry
 // budget long before the byte budget or the hold count: it takes no new
 // hold on any happening, while an outstanding live lease still replays, is
@@ -225,15 +303,7 @@ func TestReserveSlot_DayIndexBudget(t *testing.T) {
 	outstanding := rsReservation(18, 0, 30, "a", "a1")
 	require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, id, "0", "2026-10-22", outstanding, rsHold)))
 
-	addOccurrence := func(day dbo4calendarius.CalendarDayEntry, n int) {
-		adjustment := &dbo4calendarius.SlotAdjustment{}
-		for i := range calendariusmodels.RecurringRequestIDHistoryMin {
-			adjustment.RequestIDs = append(adjustment.RequestIDs, fmt.Sprintf("r%02d", i))
-		}
-		busy := fmt.Sprintf("busy%04d", n)
-		day.Data.HappeningIDs = append(day.Data.HappeningIDs, busy)
-		day.Data.HappeningAdjustments[busy] = &dbo4calendarius.HappeningAdjustment{Slots: map[string]*dbo4calendarius.SlotAdjustment{"0": adjustment}}
-	}
+	addOccurrence := rsAddSmallOccurrence
 	day, _ := rsDay(t, db)
 	perOccurrence := dayIndexEntries(day.Data)
 	addOccurrence(day, 0)

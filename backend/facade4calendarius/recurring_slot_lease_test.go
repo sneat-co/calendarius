@@ -41,7 +41,9 @@ func rsConfirm(f *RecurringScheduleFacade, id string, r calendariusmodels.SlotRe
 
 // A refused late confirm removes the lease and commits that: once the
 // competing hold goes, a redelivered confirm is still refused (Opus B1,
-// Astra B2).
+// Astra B2). The competing live hold is seeded on Auckland's record directly,
+// so no new hold evicts the expired lease first and the confirm takes the
+// committed-refusal path (Opus confirm m1).
 func TestConfirmSlotReservation_RefusalIsFinal(t *testing.T) {
 	ctx := context.Background()
 	f, db := newRecurringScheduleTestFacade(t)
@@ -52,12 +54,21 @@ func TestConfirmSlotReservation_RefusalIsFinal(t *testing.T) {
 	leaseID := rsLeaseOn(f, rsSpace, "2026-10-22", mine.Holder, mine.RequestID)
 	rsAdvance(f, rsHold)
 	x := rsReservation(18, 0, 30, "x", "x1")
-	require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, nz, "0", "2026-10-23", x, rsHold)))
+	x.ExpiresAt, x.LeaseID = f.now().Add(rsHold), "seeded-x1"
+	seeded := dbo4calendarius.NewCalendarDayEntry(rsSpace, "2026-10-23")
+	seeded.Data.HappeningIDs = []string{nz}
+	seeded.Data.HappeningAdjustments = map[string]*dbo4calendarius.HappeningAdjustment{nz: {
+		Slots: map[string]*dbo4calendarius.SlotAdjustment{"0": {Reservations: []dbo4calendarius.SlotReservation{dbo4calendarius.NewSlotReservation(x)}}},
+	}}
+	rsSaveDay(t, db, seeded)
+	require.Equal(t, leaseID, rsLeaseOn(f, rsSpace, "2026-10-22", mine.Holder, mine.RequestID), "nothing evicted the expired lease")
 
 	_, err := f.ConfirmSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
 	require.ErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired)
-	require.NoError(t, rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, nz, "0", "2026-10-23", x.Holder, x.RequestID,
-		rsLeaseOn(f, rsSpace, "2026-10-23", x.Holder, x.RequestID))))
+	require.ErrorContains(t, err, contract4calendarius.ErrSlotTaken.Error(), "refused as a new hold, not found missing")
+	require.NotErrorIs(t, err, contract4calendarius.ErrSlotTaken)
+	assert.Equal(t, rsNoLease, rsLeaseOn(f, rsSpace, "2026-10-22", mine.Holder, mine.RequestID), "the refusal committed the removal")
+	require.NoError(t, rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, nz, "0", "2026-10-23", x.Holder, x.RequestID, x.LeaseID)))
 
 	result, err := f.ConfirmSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
 	assert.ErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired, "a redelivered confirm stays refused")
