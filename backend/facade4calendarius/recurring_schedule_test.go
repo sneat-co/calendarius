@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -33,8 +34,14 @@ func newRecurringScheduleTestFacade(t *testing.T) (*RecurringScheduleFacade, dal
 	return rsFacade(db), db
 }
 
-// rsNow is the test facades' clock; rsHold is the lease they take.
-var rsNow = time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)
+// rsNow is the test facades' clock, with digits below Firestore's
+// microseconds; rsHold is the lease they take.
+var rsNow = time.Date(2026, time.October, 1, 9, 0, 0, 123456789, time.UTC)
+
+// The package's ordinary writers prune expired leases by rsNow in tests.
+func init() {
+	ordinaryWriteClock = func() time.Time { return rsNow }
+}
 
 const rsHold = facade4calendariustest.ConformanceReservationHold
 
@@ -101,6 +108,13 @@ type conformanceReservations struct {
 
 func (c conformanceReservations) AdvanceClock(d time.Duration) {
 	rsAdvance(c.RecurringScheduleFacade, d)
+}
+
+// SecondClock is another facade on the same database (a copy sharing the
+// RecurringFacade) whose clock starts at c's and moves on its own.
+func (c conformanceReservations) SecondClock() facade4calendariustest.SlotReservationsConformanceFacade {
+	second := *c.RecurringScheduleFacade
+	return conformanceReservations{RecurringScheduleFacade: &second, db: c.db}
 }
 
 func (c conformanceReservations) DeleteHappeningRecord(ctx context.Context, spaceID, happeningID string) error {
@@ -284,10 +298,13 @@ type recurringFailTx struct {
 	failSet           bool
 	failDelete        bool
 	corruptDay        bool
+	// failSetID and failDeleteID fail only the writes of the record with
+	// that ID (e.g. one day record's date).
+	failSetID, failDeleteID string
 }
 
 func (tx recurringFailTx) Delete(ctx context.Context, key *dalrecord.Key) error {
-	if tx.failDelete {
+	if tx.failDelete || (tx.failDeleteID != "" && fmt.Sprint(key.ID) == tx.failDeleteID) {
 		return errors.New("simulated delete error")
 	}
 	return tx.ReadwriteTransaction.Delete(ctx, key)
@@ -305,7 +322,7 @@ func (tx recurringFailTx) Get(ctx context.Context, r dalrecord.Record) error {
 }
 
 func (tx recurringFailTx) Set(ctx context.Context, r dalrecord.Record) error {
-	if tx.failSet {
+	if tx.failSet || (tx.failSetID != "" && fmt.Sprint(r.Key().ID) == tx.failSetID) {
 		return errors.New("simulated set error")
 	}
 	return tx.ReadwriteTransaction.Set(ctx, r)

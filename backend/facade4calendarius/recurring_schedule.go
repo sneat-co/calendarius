@@ -2,6 +2,7 @@ package facade4calendarius
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -355,7 +356,7 @@ func loadOccurrenceDay(txCtx context.Context, tx dal.ReadwriteTransaction, param
 }
 
 // reservationDayDates returns the dates localDate-2 .. localDate+2 (see
-// contract4calendarius.RecurringScheduleFacade.ReserveSlot for why two days
+// contract4calendarius.SlotReservationsFacade.ReserveSlot for why two days
 // suffice), leaving out those outside years 1..9999, which have no day
 // record. localDate must be a valid YYYY-MM-DD date.
 func reservationDayDates(localDate string) []string {
@@ -374,7 +375,6 @@ func reservationDayDates(localDate string) []string {
 // one GetMulti with the reserved contact.
 type reservationReads struct {
 	days    []dbo4calendarius.CalendarDayEntry // target among them
-	target  dbo4calendarius.CalendarDayEntry
 	contact dalrecord.Record
 }
 
@@ -382,7 +382,6 @@ type reservationReads struct {
 // than target's and the Contactus contact record; missing records stay
 // empty. contactID must be a valid contact ID (SlotReservation.Validate).
 func loadReservationReads(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, target dbo4calendarius.CalendarDayEntry, contactID string) (r reservationReads, err error) {
-	r.target = target
 	dates := reservationDayDates(target.ID)
 	records := make([]dalrecord.Record, 0, len(dates))
 	for _, date := range dates {
@@ -429,20 +428,26 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 // length + 1, a field name too, a number or timestamp 8; a document is at
 // most 1 MiB): a reservation at the limits is about 17 (startsAt) + 16
 // (minutes) + 118 (resource) + 227 (holder) + 111 (requestID) + 18
-// (expiresAt) = 507 bytes, so calendariusmodels.SlotReservationsPerDayMax of
-// them take about 101 KB. Reservations record nothing else. The ordinary
+// (expiresAt) + 74 (leaseID) = 581 bytes, so
+// calendariusmodels.SlotReservationsPerDayMax of them take about 116 KB. Reservations record nothing else. The ordinary
 // calendar data on the same record is not bounded per day: an occurrence
 // keeps up to 20 applied request IDs of up to 201 bytes (about 4 KB) besides
 // its cancellation and time change, and nothing bounds how many occurrences
 // a day record carries. Counting live reservations is therefore not enough,
 // and the whole record is budgeted: below 512 KiB (JSON), after the day's
 // expired leases are pruned, it may take a hold, which adds at most one
-// reservation (about 0.5 KB). Quoting, field names and timestamps make the
+// reservation (about 0.6 KB). Quoting, field names and timestamps make the
 // JSON form of this record longer than its stored form (only small integers
 // encode shorter), so the stored document stays well under 1 MiB. Releasing
 // or confirming a hold never grows the record (a confirmed hold drops its
 // expiresAt), so the other half of the document stays for the day's
 // ordinary cancellations, changes and their histories.
+//
+// Index entries (Firestore: at most 40,000 per document, and 8 MiB of index
+// data) are not budgeted: 200 holds take about 2,000, but the ordinary data
+// a day record carries is unbounded, as it was before reservations, so a
+// day with about 1,000 adjusted occurrences can reach the limit with or
+// without holds. That is main's existing limit, not one reservations add.
 const reservationDayBytesMax = 512 << 10
 
 // dayFull reports whether a day record, with its expired leases pruned,
@@ -476,6 +481,57 @@ func contactDeleted(contact dalrecord.Record) bool {
 
 // contactStatusField is the stored name of briefs4contactus.ContactBase.Status.
 const contactStatusField = "status"
+
+// checkContact refuses a read contact record that is missing or deleted.
+func checkContact(contact dalrecord.Record, spaceID coretypes.SpaceID, contactID string) error {
+	if !contact.Exists() || contactDeleted(contact) {
+		return fmt.Errorf("%w: contact %q is not an active contact of space %s",
+			calendariusmodels.ErrInvalidRecurringRequest, contactID, spaceID)
+	}
+	return nil
+}
+
+// storeCalendarDay saves a day record a reservation write changed (removing
+// holds or leases), or deletes it when nothing remains on it.
+func storeCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry) error {
+	if len(day.Data.HappeningAdjustments) == 0 && len(day.Data.HappeningIDs) == 0 {
+		if err := tx.Delete(ctx, day.Key); err != nil {
+			return fmt.Errorf("failed to delete calendar day record: %w", err)
+		}
+		return nil
+	}
+	if err := day.Data.Validate(); err != nil {
+		return fmt.Errorf("calendar day record is not valid: %w", err)
+	}
+	if err := tx.Set(ctx, day.Record); err != nil {
+		return fmt.Errorf("failed to save calendar day record: %w", err)
+	}
+	return nil
+}
+
+// storeCalendarDays stores each of days (storeCalendarDay).
+func storeCalendarDays(ctx context.Context, tx dal.ReadwriteTransaction, days []dbo4calendarius.CalendarDayEntry) error {
+	for _, day := range days {
+		if err := storeCalendarDay(ctx, tx, day); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ordinaryWriteClock is the clock by which the ordinary calendar writes that
+// are not RecurringScheduleFacade methods (AdjustSlot, CancelSlotAdjustment,
+// cancelling and revoking an occurrence's cancellation) prune a day record's
+// expired leases; tests replace it. Pruning there keeps abandoned leases
+// from lingering on quiet days, at a cost the contract accepts: a confirm
+// after expiry fails sooner (it is best effort).
+var ordinaryWriteClock = time.Now
+
+// newLeaseID generates a lease ID: 128 random bits from crypto/rand, as 26
+// base32 characters (rand.Text), which calendariusmodels
+// .ValidateSlotReservationLeaseID accepts. Unguessable and, with 2^128
+// values, unique in practice; a test may replace it.
+var newLeaseID = rand.Text
 
 // saveCalendarDay lists happeningID on the day, validates and saves it.
 func saveCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry, happeningID string) error {
@@ -515,6 +571,11 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			}
 			if slices.Contains(o.adjustment.RequestIDs, requestID) {
 				return nil // already applied to this occurrence: a late retry is a no-op
+			}
+			// An ordinary write prunes the day's expired leases too, before
+			// the slot adjustment to edit is taken (pruning can drop it).
+			if o.day.Data.PruneExpiredReservations(f.now()) {
+				o.adjustment = slotAdjustmentForWrite(o.day.Data, happeningID, slotID)
 			}
 			if err = change(o.slot, o.loc, o.original, o.adjustment, params.UserID()); err != nil {
 				return err
@@ -634,8 +695,9 @@ var _ contract4calendarius.SlotReservationsFacade = (*RecurringScheduleFacade)(n
 // (Holder, RequestID) while the hold lives: a stored live hold of the pair is
 // a replay, answered from localDate's day record, read first and alone,
 // before the Happening or any other record is read. Nothing is remembered
-// after a hold ends, so a released or expired pair is a new request. Only a
-// new hold reads the Happening (newHold).
+// after a hold ends, so a released or expired pair is a new request, which
+// gets a new LeaseID (newLeaseID). Only a new hold reads the Happening
+// (checkNewHold).
 func (f *RecurringScheduleFacade) ReserveSlot(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate string,
@@ -647,6 +709,7 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 	}
 	reservation.StartsAt = reservation.StartsAt.UTC() // validated and stored in UTC
 	reservation.ExpiresAt = time.Time{}               // the provider sets it
+	reservation.LeaseID = ""                          // the provider generates it
 	if err = reservation.Validate(); err != nil {
 		return result, err
 	}
@@ -669,7 +732,8 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 			}
 			now := f.now()
 			var err error
-			result, err = reserveSlotTx(txCtx, tx, params, happeningID, slotID, localDate, reservation, now.Add(hold), now)
+			result, err = reserveSlotTx(txCtx, tx, params, happeningID, slotID, localDate, reservation,
+				calendariusmodels.SlotReservationExpiresAt(now, hold), now)
 			return err
 		})
 	if err = mapEventFacadeError(err); err != nil {
@@ -679,7 +743,7 @@ func (f *RecurringScheduleFacade) ReserveSlot(
 }
 
 // reserveSlotTx is ReserveSlot's transaction: reservation becomes a lease
-// until expiresAt unless a live hold of its pair answers.
+// until expiresAt under a new LeaseID unless a live hold of its pair answers.
 func reserveSlotTx(
 	ctx context.Context, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams,
 	happeningID, slotID, localDate string, reservation calendariusmodels.SlotReservation, expiresAt, now time.Time,
@@ -700,12 +764,16 @@ func reserveSlotTx(
 		}
 		return calendariusmodels.SlotReservationMutation{Disposition: calendariusmodels.SlotReservationReplayed, Reservation: stored}, nil
 	}
-	reservation.ExpiresAt = expiresAt.UTC()
-	if err = checkNewHold(ctx, tx, spaceParams, target, happeningID, slotID, localDate, reservation, now); err != nil {
+	reservation.ExpiresAt, reservation.LeaseID = expiresAt, newLeaseID()
+	evicted, err := checkNewHold(ctx, tx, spaceParams, target, happeningID, slotID, localDate, reservation, now)
+	if err != nil {
 		return result, err
 	}
 	addReservation(target.Data, happeningID, slotID, reservation)
 	if err = saveCalendarDay(ctx, tx, target, happeningID); err != nil {
+		return result, err
+	}
+	if err = storeCalendarDays(ctx, tx, evicted); err != nil {
 		return result, err
 	}
 	return calendariusmodels.SlotReservationMutation{Disposition: calendariusmodels.SlotReservationAcquired, Reservation: reservation}, nil
@@ -725,25 +793,20 @@ func liveHold(
 	return calendariusmodels.SlotReservation{}, false
 }
 
-// errReservationRead wraps a failure to read a record checkNewHold needs, as
-// opposed to a refusal of what was read.
+// errReservationRead wraps a failure to read a record checkEligible or
+// checkNewHold needs, as opposed to a refusal of what was read.
 var errReservationRead = errors.New("failed to read")
 
-// checkNewHold applies a new hold's checks to reservation, whose pair is not
-// stored on target, in tx, and prunes target's expired leases (the caller
-// then stores reservation on target). It reads the
-// Happening (with the guards every happening write gets) and needs it active
-// and recurring, with localDate a current occurrence; it refuses a cancelled
-// occurrence (decided from what is already read), a missing or deleted
-// contact, a full day (by live count or by reservationDayBytesMax, after the
-// expired leases are pruned from target) or an interval a live hold takes.
-// The day records of localDate-2 .. localDate+2 and the contact are read and
-// every live reservation on them is checked for another holder of the same
-// resource: concurrent reservations of one resource serialise on those
-// records. Failures to read wrap errReservationRead.
-func checkNewHold(
+// checkEligible checks that reservation may be held on the occurrence
+// (slotID, localDate) as things are now, apart from its contact and
+// availability: it reads the Happening (with the guards every happening
+// write gets) and needs it active and recurring, with localDate a current
+// occurrence of the slot, the slot's zone stored, the reservation on that
+// local date, and the occurrence not cancelled (decided from what is already
+// read, target included). Failures to read wrap errReservationRead.
+func checkEligible(
 	ctx context.Context, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams,
-	target dbo4calendarius.CalendarDayEntry, happeningID, slotID, localDate string, reservation calendariusmodels.SlotReservation, now time.Time,
+	target dbo4calendarius.CalendarDayEntry, happeningID, slotID, localDate string, reservation calendariusmodels.SlotReservation,
 ) error {
 	params, err := loadReservationHappening(ctx, tx, spaceParams, happeningID)
 	if err != nil {
@@ -762,22 +825,49 @@ func checkNewHold(
 	if dbo4calendarius.OccurrenceCancelled(happeningID, slotID, localDate, &params.Happening.Data.Adjustments, target.Data) {
 		return contract4calendarius.ErrOccurrenceCancelled
 	}
-	reads, err := loadReservationReads(ctx, tx, params.Space.ID, target, reservation.Resource.ItemID)
-	if err != nil {
-		return err
+	return nil
+}
+
+// checkNewHold applies a new hold's checks to reservation, whose pair is not
+// stored on target, in tx, and prunes target's expired leases (the caller
+// then stores reservation on target). It checks eligibility (checkEligible),
+// then reads the day records of localDate-2 .. localDate+2 and the contact,
+// and refuses a missing or deleted contact, a full day (by live count or by
+// reservationDayBytesMax, after the expired leases are pruned from target)
+// or an interval a live hold of another holder takes: concurrent
+// reservations of one resource serialise on those records. When it passes,
+// it also removes from the other records every expired lease that conflicts
+// with reservation and returns those records, which the caller stores in the
+// same transaction: so no two conflicting holds are ever stored at once, and
+// a confirm in flight on a removed lease's record conflicts with this write,
+// retries and finds its lease gone. Failures to read wrap errReservationRead.
+func checkNewHold(
+	ctx context.Context, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams,
+	target dbo4calendarius.CalendarDayEntry, happeningID, slotID, localDate string, reservation calendariusmodels.SlotReservation, now time.Time,
+) (evicted []dbo4calendarius.CalendarDayEntry, err error) {
+	if err = checkEligible(ctx, tx, spaceParams, target, happeningID, slotID, localDate, reservation); err != nil {
+		return nil, err
 	}
-	if !reads.contact.Exists() || contactDeleted(reads.contact) {
-		return fmt.Errorf("%w: contact %q is not an active contact of space %s",
-			calendariusmodels.ErrInvalidRecurringRequest, reservation.Resource.ItemID, params.Space.ID)
+	reads, err := loadReservationReads(ctx, tx, spaceParams.Space.ID, target, reservation.Resource.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	if err = checkContact(reads.contact, spaceParams.Space.ID, reservation.Resource.ItemID); err != nil {
+		return nil, err
 	}
 	target.Data.PruneExpiredReservations(now)
 	if dayFull(target.Data) {
-		return contract4calendarius.ErrDayReservationCapacity
+		return nil, contract4calendarius.ErrDayReservationCapacity
 	}
 	if reservationConflict(reads.days, reservation, now) {
-		return contract4calendarius.ErrSlotTaken
+		return nil, contract4calendarius.ErrSlotTaken
 	}
-	return nil
+	for _, day := range reads.days {
+		if day.ID != target.ID && day.Data.RemoveExpiredConflicts(reservation, now) {
+			evicted = append(evicted, day)
+		}
+	}
+	return evicted, nil
 }
 
 // addReservation stores reservation on day's slot adjustment, in order.
@@ -790,8 +880,8 @@ func addReservation(day *dbo4calendarius.CalendarDayDbo, happeningID, slotID str
 }
 
 // validateReservationPair validates the arguments that identify a stored
-// hold: the occurrence, holder and request ID.
-func validateReservationPair(spaceID, happeningID, slotID, localDate string, holder coretypes.ItemRef, requestID string) error {
+// hold: the occurrence, holder, request ID and lease ID.
+func validateReservationPair(spaceID, happeningID, slotID, localDate string, holder coretypes.ItemRef, requestID, leaseID string) error {
 	if err := validateRecurringSpaceID(spaceID); err != nil {
 		return err
 	}
@@ -804,28 +894,31 @@ func validateReservationPair(spaceID, happeningID, slotID, localDate string, hol
 	if err := calendariusmodels.ValidateSlotReservationHolder(holder); err != nil {
 		return err
 	}
-	return calendariusmodels.ValidateSlotReservationRequestID(requestID)
+	if err := calendariusmodels.ValidateSlotReservationRequestID(requestID); err != nil {
+		return err
+	}
+	return calendariusmodels.ValidateSlotReservationLeaseID(leaseID)
 }
 
 // runReservationPairWrite authorizes action on the pair at Space level and
 // runs worker in that transaction with the facade's clock read for the
 // attempt.
 func (f *RecurringScheduleFacade) runReservationPairWrite(
-	ctx context.Context, action, userID, spaceID, happeningID, slotID, localDate string, holder coretypes.ItemRef, requestID string,
+	ctx context.Context, action, userID, spaceID, happeningID, slotID, localDate string, holder coretypes.ItemRef, requestID, leaseID string,
 	worker func(ctx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.CalendariusSpaceWorkerParams, now time.Time) error,
 ) error {
 	userCtx, err := f.userContext(ctx, userID)
 	if err != nil {
 		return err
 	}
-	if err = validateReservationPair(spaceID, happeningID, slotID, localDate, holder, requestID); err != nil {
+	if err = validateReservationPair(spaceID, happeningID, slotID, localDate, holder, requestID, leaseID); err != nil {
 		return err
 	}
 	return mapEventFacadeError(dal4calendarius.RunCalendariusSpaceWorker(userCtx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(spaceID)},
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.CalendariusSpaceWorkerParams) error {
 			if err := f.authorizeRecurringWrite(txCtx, tx, RecurringWriteRequest{
 				SpaceID: spaceID, ActorUID: userID, HappeningID: happeningID, RequestID: requestID, Action: action,
-				SlotID: slotID, LocalDate: localDate, Holder: holder,
+				SlotID: slotID, LocalDate: localDate, Holder: holder, LeaseID: leaseID,
 			}); err != nil {
 				return err
 			}
@@ -834,80 +927,126 @@ func (f *RecurringScheduleFacade) runReservationPairWrite(
 }
 
 // ConfirmSlotReservation implements
-// contract4calendarius.SlotReservationsFacade. A confirmed hold is a replay
-// and a live lease is confirmed, both from the day record alone; an expired
-// lease still stored is checked as a new hold (checkNewHold) without itself, and
-// a refusal wraps ErrSlotReservationExpired; nothing stored is
-// ErrSlotReservationExpired.
+// contract4calendarius.SlotReservationsFacade. Nothing stored under the pair
+// with leaseID is ErrSlotReservationExpired; a confirmed hold is a replay,
+// from the day record alone; a live lease is checked for eligibility
+// (checkEligible and its contact) and an expired lease still stored as a new
+// hold (checkNewHold) without itself. A refusal of either removes the lease,
+// commits that, and returns ErrSlotReservationVoided or
+// ErrSlotReservationExpired with the cause in the message.
 func (f *RecurringScheduleFacade) ConfirmSlotReservation(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate string,
 	holder coretypes.ItemRef,
-	requestID string,
+	requestID, leaseID string,
 ) (result calendariusmodels.SlotReservationMutation, err error) {
-	err = f.runReservationPairWrite(ctx, RecurringWriteConfirmReservation, userID, spaceID, happeningID, slotID, localDate, holder, requestID,
+	// refusal is a definitive refusal whose removal the transaction commits:
+	// the worker returns nil for it, and it is reset on every attempt.
+	var refusal error
+	err = f.runReservationPairWrite(ctx, RecurringWriteConfirmReservation, userID, spaceID, happeningID, slotID, localDate, holder, requestID, leaseID,
 		func(ctx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.CalendariusSpaceWorkerParams, now time.Time) error {
 			var err error
-			result, err = confirmSlotTx(ctx, tx, params, happeningID, slotID, localDate, holder, requestID, now)
+			result, refusal, err = confirmSlotTx(ctx, tx, params, happeningID, slotID, localDate, holder, requestID, leaseID, now)
 			return err
 		})
+	if err == nil {
+		err = refusal
+	}
 	if err != nil {
 		return calendariusmodels.SlotReservationMutation{}, err
 	}
 	return result, nil
 }
 
-// confirmSlotTx is ConfirmSlotReservation's transaction.
+// confirmSlotTx is ConfirmSlotReservation's transaction. It returns a
+// definitive refusal (wrapping ErrSlotReservationExpired or
+// ErrSlotReservationVoided) apart from err, a failure that rolls the
+// transaction back: a refusal that removes the lease has stored that.
 func confirmSlotTx(
 	ctx context.Context, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams,
-	happeningID, slotID, localDate string, holder coretypes.ItemRef, requestID string, now time.Time,
-) (result calendariusmodels.SlotReservationMutation, err error) {
+	happeningID, slotID, localDate string, holder coretypes.ItemRef, requestID, leaseID string, now time.Time,
+) (result calendariusmodels.SlotReservationMutation, refusal, err error) {
 	day, err := loadCalendarDay(ctx, tx, spaceParams.Space.ID, localDate)
 	if err != nil {
-		return result, err
-	}
-	stored, live := liveHold(day, happeningID, slotID, holder, requestID, now)
-	if stored.RequestID == "" {
-		return result, fmt.Errorf("%w: nothing is held under holder %v and request %q", contract4calendarius.ErrSlotReservationExpired, holder, requestID)
-	}
-	if stored.Confirmed() {
-		return calendariusmodels.SlotReservationMutation{Disposition: calendariusmodels.SlotReservationReplayed, Reservation: stored}, nil
+		return result, nil, err
 	}
 	_, adjustment := day.Data.GetAdjustment(happeningID, slotID)
-	day.Data.RemoveReservation(happeningID, slotID, adjustment.FindReservation(holder, requestID))
+	i := -1
+	if adjustment != nil {
+		i = adjustment.FindReservation(holder, requestID)
+	}
+	if i < 0 || adjustment.Reservations[i].LeaseID != leaseID {
+		return result, fmt.Errorf("%w: nothing is held under holder %v, request %q and lease %q",
+			contract4calendarius.ErrSlotReservationExpired, holder, requestID, leaseID), nil
+	}
+	stored := adjustment.Reservations[i].Model()
+	if stored.Confirmed() {
+		return calendariusmodels.SlotReservationMutation{Disposition: calendariusmodels.SlotReservationReplayed, Reservation: stored}, nil, nil
+	}
+	live := stored.LiveAt(now)
+	day.Data.RemoveReservation(happeningID, slotID, i)
+	day.Data.PruneExpiredReservations(now)
 	stored.ExpiresAt = time.Time{}
+	var evicted []dbo4calendarius.CalendarDayEntry
+	sentinel := contract4calendarius.ErrSlotReservationVoided
 	if live {
-		day.Data.PruneExpiredReservations(now)
-	} else if err = checkNewHold(ctx, tx, spaceParams, day, happeningID, slotID, localDate, stored, now); err != nil {
-		if errors.Is(err, errReservationRead) {
-			return result, err
+		err = checkEligible(ctx, tx, spaceParams, day, happeningID, slotID, localDate, stored)
+		if err == nil {
+			err = loadAndCheckContact(ctx, tx, spaceParams.Space.ID, stored.Resource.ItemID)
 		}
-		return result, fmt.Errorf("%w: %v", contract4calendarius.ErrSlotReservationExpired, err)
+	} else {
+		sentinel = contract4calendarius.ErrSlotReservationExpired
+		evicted, err = checkNewHold(ctx, tx, spaceParams, day, happeningID, slotID, localDate, stored, now)
+	}
+	if cause := err; cause != nil {
+		if errors.Is(cause, errReservationRead) {
+			return result, nil, cause
+		}
+		// Definitive: the lease goes, and that is committed.
+		if err = storeCalendarDay(ctx, tx, day); err != nil {
+			return result, nil, err
+		}
+		return result, fmt.Errorf("%w: %v", sentinel, cause), nil
 	}
 	addReservation(day.Data, happeningID, slotID, stored)
 	if err = saveCalendarDay(ctx, tx, day, happeningID); err != nil {
-		return result, err
+		return result, nil, err
 	}
-	return calendariusmodels.SlotReservationMutation{Disposition: calendariusmodels.SlotReservationConfirmed, Reservation: stored}, nil
+	if err = storeCalendarDays(ctx, tx, evicted); err != nil {
+		return result, nil, err
+	}
+	return calendariusmodels.SlotReservationMutation{Disposition: calendariusmodels.SlotReservationConfirmed, Reservation: stored}, nil, nil
+}
+
+// loadAndCheckContact reads the Contactus contact contactID and refuses it
+// when missing or deleted (checkContact). A failure to read wraps
+// errReservationRead.
+func loadAndCheckContact(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactID string) error {
+	contact := dal4contactus.NewContactRecord(spaceID, contactID)
+	if err := tx.Get(ctx, contact); err != nil && !dalrecord.IsNotFound(err) {
+		return fmt.Errorf("%w contact record: %w", errReservationRead, err)
+	}
+	return checkContact(contact, spaceID, contactID)
 }
 
 // ReleaseSlotReservation implements contract4calendarius.SlotReservationsFacade.
 // It authorizes at Space level and reads only the day record, so it works on
 // closed and deleted happenings and on a slot or date that is no longer an
-// occurrence. It removes the pair's hold, confirmed or not (removed), and
-// the day's expired leases; nothing stored under the pair is absent and
-// writes nothing. Nothing is remembered: an emptied slot adjustment, its
+// occurrence. It removes the pair's hold acquired under leaseID, confirmed
+// or not (removed), and the day's expired leases; nothing stored under the
+// pair with leaseID (another acquisition's hold stays) is absent and writes
+// nothing. Nothing is remembered: an emptied slot adjustment, its
 // happening adjustment and, when nothing else remains, the day record go.
 func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate string,
 	holder coretypes.ItemRef,
-	requestID string,
+	requestID, leaseID string,
 ) (result calendariusmodels.SlotReleaseMutation, err error) {
-	err = f.runReservationPairWrite(ctx, RecurringWriteReleaseReservation, userID, spaceID, happeningID, slotID, localDate, holder, requestID,
+	err = f.runReservationPairWrite(ctx, RecurringWriteReleaseReservation, userID, spaceID, happeningID, slotID, localDate, holder, requestID, leaseID,
 		func(ctx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.CalendariusSpaceWorkerParams, now time.Time) error {
 			var err error
-			result.Disposition, err = releaseSlotTx(ctx, tx, params, happeningID, slotID, localDate, holder, requestID, now)
+			result.Disposition, err = releaseSlotTx(ctx, tx, params, happeningID, slotID, localDate, holder, requestID, leaseID, now)
 			return err
 		})
 	if err != nil {
@@ -919,7 +1058,7 @@ func (f *RecurringScheduleFacade) ReleaseSlotReservation(
 // releaseSlotTx is ReleaseSlotReservation's transaction.
 func releaseSlotTx(
 	ctx context.Context, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams,
-	happeningID, slotID, localDate string, holder coretypes.ItemRef, requestID string, now time.Time,
+	happeningID, slotID, localDate string, holder coretypes.ItemRef, requestID, leaseID string, now time.Time,
 ) (calendariusmodels.SlotReleaseDisposition, error) {
 	day, err := loadCalendarDay(ctx, tx, spaceParams.Space.ID, localDate)
 	if err != nil {
@@ -930,22 +1069,13 @@ func releaseSlotTx(
 	if adjustment != nil {
 		i = adjustment.FindReservation(holder, requestID)
 	}
-	if i < 0 {
+	if i < 0 || adjustment.Reservations[i].LeaseID != leaseID {
 		return calendariusmodels.SlotReleaseAbsent, nil
 	}
 	day.Data.RemoveReservation(happeningID, slotID, i)
 	day.Data.PruneExpiredReservations(now)
-	if len(day.Data.HappeningAdjustments) == 0 && len(day.Data.HappeningIDs) == 0 {
-		if err = tx.Delete(ctx, day.Key); err != nil {
-			return "", fmt.Errorf("failed to delete calendar day record: %w", err)
-		}
-		return calendariusmodels.SlotReleaseRemoved, nil
-	}
-	if err = day.Data.Validate(); err != nil {
-		return "", fmt.Errorf("calendar day record is not valid: %w", err)
-	}
-	if err = tx.Set(ctx, day.Record); err != nil {
-		return "", fmt.Errorf("failed to save calendar day record: %w", err)
+	if err = storeCalendarDay(ctx, tx, day); err != nil {
+		return "", err
 	}
 	return calendariusmodels.SlotReleaseRemoved, nil
 }

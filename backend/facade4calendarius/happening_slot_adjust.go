@@ -50,8 +50,14 @@ func cancelAdjustment(
 		}
 		return fmt.Errorf("failed to get calendar day record: %w", err)
 	}
+	// Prune the day's expired leases first (pruning can drop adjustments); a
+	// record they changed is then stored whole (storeCalendarDay).
+	pruned := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(request.HappeningID, request.SlotID)
 	if slotAdjustment == nil {
+		if pruned {
+			return storeCalendarDay(ctx, tx, calendarDay)
+		}
 		return nil // nothing to cancel
 	}
 	if len(slotAdjustment.Reservations) > 0 || len(slotAdjustment.RequestIDs) > 0 {
@@ -68,6 +74,11 @@ func cancelAdjustment(
 	if len(happeningAdjustment.Slots) == 0 {
 		delete(calendarDay.Data.HappeningAdjustments, request.HappeningID)
 		calendarDay.Data.HappeningIDs = slice.RemoveInPlaceByValue(calendarDay.Data.HappeningIDs, request.HappeningID)
+	}
+	if pruned {
+		return storeCalendarDay(ctx, tx, calendarDay)
+	}
+	if happeningAdjustment.IsEmpty() {
 		if len(calendarDay.Data.HappeningAdjustments) == 0 {
 			if err = tx.Delete(ctx, calendarDay.Key); err != nil {
 				return fmt.Errorf("failed to delete calendar day record: %w", err)
@@ -131,6 +142,8 @@ func adjustSlotInCalendarDay(
 
 	// TODO: We should cancel/delete adjustment if it matches original timing
 
+	// Prune the day's expired leases first (pruning can drop adjustments).
+	pruned := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
 	if slotAdjustment == nil {
 		if happeningAdjustment == nil {
@@ -160,7 +173,7 @@ func adjustSlotInCalendarDay(
 		updates := []update.Update{
 			update.ByFieldName("happeningAdjustments", calendarDay.Data.HappeningAdjustments),
 		}
-		if happeningIDsChanged {
+		if happeningIDsChanged || pruned { // pruning may have dropped other happenings' IDs
 			updates = append(updates,
 				update.ByFieldName("happeningIDs", calendarDay.Data.HappeningIDs))
 		}

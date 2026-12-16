@@ -139,8 +139,10 @@ func addCancellationToCalendarDayAdjustments(
 	calendarDay dbo4calendarius.CalendarDayEntry,
 ) (err error) {
 	var dayUpdates []update.Update
+	// Prune the day's expired leases first (pruning can drop adjustments).
+	pruned := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(params.Happening.ID, request.SlotID)
-	modified := slotAdjustment == nil
+	modified := slotAdjustment == nil || pruned
 	if slotAdjustment == nil {
 		if params.Happening.Data.GetSlot(request.SlotID) == nil {
 			return fmt.Errorf("%w: slot not found by SlotID=%v", facade.ErrBadRequest, request.SlotID)
@@ -167,6 +169,8 @@ func addCancellationToCalendarDayAdjustments(
 	}
 	if !slices.Contains(calendarDay.Data.HappeningIDs, params.Happening.ID) {
 		calendarDay.Data.HappeningIDs = append(calendarDay.Data.HappeningIDs, params.Happening.ID)
+		dayUpdates = append(dayUpdates, update.ByFieldName("happeningIDs", calendarDay.Data.HappeningIDs))
+	} else if pruned { // pruning may have dropped other happenings' IDs
 		dayUpdates = append(dayUpdates, update.ByFieldName("happeningIDs", calendarDay.Data.HappeningIDs))
 	}
 	if slotAdjustment.Cancellation == nil || *slotAdjustment.Cancellation != cancellation {

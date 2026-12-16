@@ -72,8 +72,24 @@ func (v CalendarDayDbo) Validate() error {
 
 // PruneExpiredReservations removes the leases that expired at now
 // (calendariusmodels.SlotReservation.LiveAt), dropping each slot or happening
-// adjustment it leaves empty (with its happening ID).
-func (v *CalendarDayDbo) PruneExpiredReservations(now time.Time) {
+// adjustment it leaves empty (with its happening ID), and reports whether it
+// removed any.
+func (v *CalendarDayDbo) PruneExpiredReservations(now time.Time) bool {
+	return v.removeReservations(func(r calendariusmodels.SlotReservation) bool { return !r.LiveAt(now) })
+}
+
+// RemoveExpiredConflicts removes the leases that expired at now and conflict
+// with reservation (calendariusmodels.SlotReservation.Conflicts), like
+// PruneExpiredReservations, and reports whether it removed any.
+func (v *CalendarDayDbo) RemoveExpiredConflicts(reservation calendariusmodels.SlotReservation, now time.Time) bool {
+	return v.removeReservations(func(r calendariusmodels.SlotReservation) bool {
+		return !r.LiveAt(now) && reservation.Conflicts(r)
+	})
+}
+
+// removeReservations removes the reservations remove selects (see
+// RemoveReservation) and reports whether it removed any.
+func (v *CalendarDayDbo) removeReservations(remove func(calendariusmodels.SlotReservation) bool) (removed bool) {
 	for happeningID, happeningAdjustment := range v.HappeningAdjustments {
 		if happeningAdjustment == nil {
 			continue
@@ -83,12 +99,14 @@ func (v *CalendarDayDbo) PruneExpiredReservations(now time.Time) {
 				continue
 			}
 			for i := len(adjustment.Reservations) - 1; i >= 0; i-- {
-				if !adjustment.Reservations[i].Model().LiveAt(now) {
+				if remove(adjustment.Reservations[i].Model()) {
 					v.RemoveReservation(happeningID, slotID, i)
+					removed = true
 				}
 			}
 		}
 	}
+	return removed
 }
 
 // RemoveReservation removes the i-th reservation of the slot adjustment

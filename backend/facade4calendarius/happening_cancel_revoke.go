@@ -97,7 +97,10 @@ func removeCancellationFromHappeningBriefInSpaceModuleEntry(params *dal4calendar
 // (production held no Calendarius day records on 2026-12-15, so none needs
 // cleanup).
 func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID, slotID string, calendarDay dbo4calendarius.CalendarDayEntry) error {
+	// Prune the day's expired leases first (pruning can drop adjustments).
+	changed := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	if happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(happeningID, slotID); slotAdjustment != nil && slotAdjustment.Cancellation != nil {
+		changed = true
 		slotAdjustment.Cancellation = nil
 		if slotAdjustment.IsEmpty() {
 			delete(happeningAdjustment.Slots, slotID)
@@ -106,17 +109,20 @@ func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTran
 			delete(calendarDay.Data.HappeningAdjustments, happeningID)
 			calendarDay.Data.HappeningIDs = slices.DeleteFunc(calendarDay.Data.HappeningIDs, func(id string) bool { return id == happeningID })
 		}
-		if len(calendarDay.Data.HappeningAdjustments) == 0 {
-			if err := tx.Delete(ctx, calendarDay.Key); err != nil {
-				return fmt.Errorf("failed to delete calendar day record: %w", err)
-			}
-			return nil
+	}
+	if !changed {
+		return nil
+	}
+	if len(calendarDay.Data.HappeningAdjustments) == 0 {
+		if err := tx.Delete(ctx, calendarDay.Key); err != nil {
+			return fmt.Errorf("failed to delete calendar day record: %w", err)
 		}
-		// Something else stays on the day (the slot change, reservations or
-		// another happening's adjustment): save it without the cancellation.
-		if err := tx.Set(ctx, calendarDay.Record); err != nil {
-			return fmt.Errorf("failed to save calendar day record: %w", err)
-		}
+		return nil
+	}
+	// Something else stays on the day (the slot change, reservations or
+	// another happening's adjustment): save it without the cancellation.
+	if err := tx.Set(ctx, calendarDay.Record); err != nil {
+		return fmt.Errorf("failed to save calendar day record: %w", err)
 	}
 	return nil
 }

@@ -29,6 +29,8 @@ type RecurringWriteRequest struct {
 	SlotID, LocalDate                                 string
 	Holder                                            coretypes.ItemRef
 	Reservation                                       *calendariusmodels.SlotReservation
+	// LeaseID is the lease a confirm or release quotes.
+	LeaseID string
 }
 
 const (
