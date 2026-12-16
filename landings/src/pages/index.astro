@@ -81,6 +81,36 @@ const roadmap = [
 ---
 
 <BaseLayout>
+  <script type="application/ld+json" set:html={JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "Calendarius",
+        "url": "https://calendarius.app/",
+        "publisher": {
+          "@id": "https://sneat.co/#organization"
+        }
+      },
+      {
+        "@type": "Organization",
+        "name": "Sneat Co.",
+        "url": "https://sneat.co",
+        "@id": "https://sneat.co/#organization"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "Calendarius",
+        "url": "https://calendarius.app/",
+        "publisher": {
+          "@id": "https://sneat.co/#organization"
+        },
+        "description": "Calendarius is the time-and-place backbone of Sneat — one recurrence engine, one happening & slot model, one calendar.",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Web"
+      }
+    ]
+  })} />
   <!-- Hero -->
   <section class="hero">
     <div class="container">
