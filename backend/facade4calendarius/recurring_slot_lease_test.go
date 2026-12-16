@@ -68,7 +68,9 @@ func TestConfirmSlotReservation_RefusalIsFinal(t *testing.T) {
 	require.ErrorContains(t, err, contract4calendarius.ErrSlotTaken.Error(), "refused as a new hold, not found missing")
 	require.NotErrorIs(t, err, contract4calendarius.ErrSlotTaken)
 	assert.Equal(t, rsNoLease, rsLeaseOn(f, rsSpace, "2026-10-22", mine.Holder, mine.RequestID), "the refusal committed the removal")
-	require.NoError(t, rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, nz, "0", "2026-10-23", x.Holder, x.RequestID, x.LeaseID)))
+	released, err := f.ReleaseSlotReservation(ctx, rsUser, rsSpace, nz, "0", "2026-10-23", x.Holder, x.RequestID, x.LeaseID)
+	require.NoError(t, err)
+	require.Equal(t, calendariusmodels.SlotReleaseRemoved, released.Disposition, "the seeded competing hold was stored and is now gone")
 
 	result, err := f.ConfirmSlotReservation(ctx, rsUser, rsSpace, id, "0", "2026-10-22", mine.Holder, mine.RequestID, leaseID)
 	assert.ErrorIs(t, err, contract4calendarius.ErrSlotReservationExpired, "a redelivered confirm stays refused")

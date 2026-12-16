@@ -203,8 +203,10 @@ func TestIndexEntries_FirestoreRules(t *testing.T) {
 }
 
 // The figures the budget's comment states: a hold at the limits adds at
-// most 41 entries, 200 of them take 7,404, and a fully loaded occurrence
-// adjustment takes 61.
+// most 41 entries, 200 of them take 7,404, and an occurrence adjustment with
+// a cancellation, a time change and 20 request IDs takes 61 (illustrative:
+// richer adjustments, e.g. a reschedule that keeps the duration and
+// weekdays, take more).
 func TestDayRecordMeasure_BudgetFigures(t *testing.T) {
 	part := strings.Repeat("p", calendariusmodels.SlotReservationRefPartMaxBytes)
 	ref := coretypes.ItemRef{ExtID: coretypes.ExtID(part), Collection: part, ItemID: part}
