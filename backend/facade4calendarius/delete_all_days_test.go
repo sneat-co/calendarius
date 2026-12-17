@@ -169,21 +169,28 @@ func TestCalendariusDayLocation(t *testing.T) {
 	assert.False(t, ok)
 }
 
+type cancelOnCloseReader struct {
+	dal.RecordsReader
+	cancel context.CancelFunc
+}
+
+func (r cancelOnCloseReader) Close() error {
+	err := r.RecordsReader.Close()
+	r.cancel()
+	return err
+}
+
 type cancelAfterQueryDB struct {
 	dal.DB
 	cancel context.CancelFunc
 }
 
-func (c *cancelAfterQueryDB) RunReadonlyTransaction(ctx context.Context, fn dal.ROTxWorker, options ...dal.TransactionOption) error {
-	err := c.DB.RunReadonlyTransaction(ctx, fn, options...)
-	c.cancel()
-	return err
-}
-
 func (c *cancelAfterQueryDB) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
 	r, err := c.DB.ExecuteQueryToRecordsReader(ctx, query)
-	c.cancel()
-	return r, err
+	if err != nil {
+		return nil, err
+	}
+	return cancelOnCloseReader{RecordsReader: r, cancel: c.cancel}, nil
 }
 
 func TestDeleteAllCalendarDays_CanceledAfterScan(t *testing.T) {
