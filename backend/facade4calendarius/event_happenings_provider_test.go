@@ -190,7 +190,8 @@ func (v *productionEventProviderHarness) Observe(
 		row := facade4calendariustest.StoredHappeningObservation{
 			SpaceID: spaceID, ID: id, Type: dbo.Type, Kind: dbo.Kind, Status: dbo.Status,
 			Version: dbo.Version, Spec: spec, Prices: eventPricesProjection(dbo.Prices).Prices,
-			RelatedIDs: append([]string(nil), dbo.RelatedIDs...),
+			RelatedIDs:     append([]string(nil), dbo.RelatedIDs...),
+			ParticipantIDs: append([]string(nil), dbo.ParticipantIDs...),
 		}
 		if recurrence != nil {
 			row.CanonicalRecurrence = &facade4calendariustest.StoredHappeningRecurrenceObservation{Repeats: recurrence.Repeats}

@@ -78,6 +78,7 @@ func eventHappeningProjection(
 		Status:              calendariusmodels.EventHappeningStatus(dbo.Status),
 		CreatedBy:           dbo.CreatedBy,
 		CreatedAt:           dbo.CreatedAt,
+		ParticipantIDs:      append([]string(nil), dbo.ParticipantIDs...), // nil when there are none
 	}
 	if err = event.Validate(); err != nil {
 		return calendariusmodels.EventHappening{}, fmt.Errorf("%w: Happening %q projection: %v", contract4calendarius.ErrEventHappeningCorrupt, happeningID, err)
@@ -85,7 +86,12 @@ func eventHappeningProjection(
 	return event, nil
 }
 
+// eventPricesProjection copies prices; no prices is always nil, as in a stored
+// record, so a replayed mutation equals the first one.
 func eventPricesProjection(prices []*dbo4calendarius.HappeningPrice) calendariusmodels.WithHappeningPrices {
+	if len(prices) == 0 {
+		return calendariusmodels.WithHappeningPrices{}
+	}
 	result := calendariusmodels.WithHappeningPrices{Prices: make([]*calendariusmodels.HappeningPrice, len(prices))}
 	for i, price := range prices {
 		if price == nil {

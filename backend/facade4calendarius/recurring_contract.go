@@ -69,6 +69,7 @@ func recurringProjection(spaceID, id string, dbo *dbo4calendarius.HappeningDbo) 
 		Active:       dbo.Status == dbo4calendarius.HappeningStatusActive,
 		Extensions:   extensions,
 		Participants: append([]string(nil), dbo.ParticipantIDs...),
+		Version:      dbo.Version,
 	}
 }
 
