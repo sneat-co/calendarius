@@ -95,6 +95,9 @@ func DeleteAllCalendarDays(ctx context.Context, db dal.DB, options DeleteAllCale
 
 	targets := make([]calendarDayTarget, 0, len(records))
 	for _, rec := range records {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		result.Scanned++
 		spaceID, dayID, ok := calendariusDayLocation(rec.Key())
 		if !ok {
@@ -109,6 +112,9 @@ func DeleteAllCalendarDays(ctx context.Context, db dal.DB, options DeleteAllCale
 		targets = append(targets, calendarDayTarget{spaceID: spaceID, dayID: dayID, key: rec.Key()})
 	}
 
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
 	if !options.Apply || len(targets) == 0 {
 		return result, nil
 	}
@@ -144,34 +150,46 @@ func DeleteAllCalendarDays(ctx context.Context, db dal.DB, options DeleteAllCale
 		}
 		result.Deleted += len(batch)
 	}
+	if len(result.FailedBatches) > 0 {
+		return result, fmt.Errorf("delete all calendar days: %d batch(es) failed: %s", len(result.FailedBatches), strings.Join(result.FailedBatches, "; "))
+	}
 	return result, nil
 }
 
-// calendariusDayLocation extracts (spaceID, dayID) from a collection-group key
-// under spaces/{spaceID}/ext/calendarius/days/{dayID}, accepting both
-// parent-chained keys and full-path string IDs. Keys from any other collection
-// or extension are rejected.
+// calendariusDayLocation extracts (spaceID, dayID) from a parent-chained
+// collection-group key under spaces/{spaceID}/ext/calendarius/days/{dayID}.
+// Keys from any other collection/extension, flat slash-containing IDs, or keys
+// whose serialized path (Key.String(), used by dalgo2firestore.PathFromKey)
+// differs from the exact unescaped path are rejected so Apply can never delete
+// a different Firestore document than the one scanned.
 func calendariusDayLocation(key *dalrecord.Key) (spaceID, dayID string, ok bool) {
-	if key == nil {
+	if key == nil || key.Parent() == nil || key.Validate() != nil {
 		return "", "", false
 	}
 	id := fmt.Sprint(key.ID)
-	segments := strings.Split(id, "/")
-	if len(segments) == 1 {
-		var parents []string
-		for parent := key.Parent(); parent != nil; parent = parent.Parent() {
-			parents = append([]string{parent.Collection(), fmt.Sprint(parent.ID)}, parents...)
-		}
-		segments = append(append(parents, key.Collection()), id)
+	if id == "" || strings.ContainsAny(id, "/%") {
+		return "", "", false
 	}
+	var segments []string
+	for parent := key.Parent(); parent != nil; parent = parent.Parent() {
+		pid := fmt.Sprint(parent.ID)
+		if pid == "" || strings.ContainsAny(pid, "/%") {
+			return "", "", false
+		}
+		segments = append([]string{parent.Collection(), pid}, segments...)
+	}
+	segments = append(segments, key.Collection(), id)
 	if len(segments) != 6 ||
 		segments[0] != dbo4spaceus.SpacesCollection ||
 		segments[2] != "ext" ||
 		segments[3] != string(const4calendarius.ExtensionID) ||
-		segments[4] != dbo4calendarius.DaysCollection ||
-		segments[1] == "" ||
-		segments[5] == "" {
+		segments[4] != dbo4calendarius.DaysCollection {
 		return "", "", false
 	}
-	return segments[1], segments[5], true
+	spaceID, dayID = segments[1], segments[5]
+	expectedPath := dbo4spaceus.SpacesCollection + "/" + spaceID + "/ext/" + string(const4calendarius.ExtensionID) + "/" + dbo4calendarius.DaysCollection + "/" + dayID
+	if key.String() != expectedPath {
+		return "", "", false
+	}
+	return spaceID, dayID, true
 }

@@ -3,6 +3,7 @@ package facade4calendarius
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
@@ -120,7 +121,8 @@ func TestDeleteAllCalendarDays_FailedBatchContinuesAndReports(t *testing.T) {
 
 	wrapped := &failingDeleteBatchDB{DB: db, failOnCall: 1, err: errors.New("transient tx fail")}
 	res, err := DeleteAllCalendarDays(ctx, wrapped, DeleteAllCalendarDaysOptions{Apply: true, BatchSize: 1})
-	require.NoError(t, err)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "1 batch(es) failed")
 	assert.Equal(t, 2, res.Matched)
 	assert.Equal(t, 1, res.Deleted)
 	require.Len(t, res.FailedBatches, 1)
@@ -137,13 +139,109 @@ func TestCalendariusDayLocation(t *testing.T) {
 	assert.Equal(t, "sp1", s)
 	assert.Equal(t, "2026-12-21", d)
 
-	s, d, ok = calendariusDayLocation(dalrecord.NewKeyWithID("days", "spaces/sp2/ext/calendarius/days/2026-12-22"))
-	assert.True(t, ok)
-	assert.Equal(t, "sp2", s)
-	assert.Equal(t, "2026-12-22", d)
-
-	_, _, ok = calendariusDayLocation(dalrecord.NewKeyWithID("days", "spaces/sp2/ext/other/days/2026-12-22"))
+	// Flat slash-containing IDs must be rejected (Key.String escapes '/').
+	_, _, ok = calendariusDayLocation(dalrecord.NewKeyWithID("days", "spaces/sp2/ext/calendarius/days/2026-12-22"))
 	assert.False(t, ok)
+
+	// Parent with slash or escaped char (e.g. '.') must be rejected so PathFromKey matches exactly.
+	parentWithSlash := dalrecord.NewKeyWithParentAndID(
+		dalrecord.NewKeyWithParentAndID(dalrecord.NewKeyWithID("spaces", "sp/bad"), "ext", "calendarius"),
+		"days", "2026-12-22",
+	)
+	_, _, ok = calendariusDayLocation(parentWithSlash)
+	assert.False(t, ok)
+
+	escapedDay := dalrecord.NewKeyWithParentAndID(
+		dalrecord.NewKeyWithParentAndID(dalrecord.NewKeyWithID("spaces", "sp1"), "ext", "calendarius"),
+		"days", "2026.12.22",
+	)
+	_, _, ok = calendariusDayLocation(escapedDay)
+	assert.False(t, ok)
+
+	percentDay := dalrecord.NewKeyWithParentAndID(
+		dalrecord.NewKeyWithParentAndID(dalrecord.NewKeyWithID("spaces", "sp1"), "ext", "calendarius"),
+		"days", "2026%12",
+	)
+	_, _, ok = calendariusDayLocation(percentDay)
+	assert.False(t, ok)
+
+	_, _, ok = calendariusDayLocation(dbo4spaceus.NewSpaceModuleItemKey("sp2", "other", "days", "2026-12-22"))
+	assert.False(t, ok)
+}
+
+type cancelAfterQueryDB struct {
+	dal.DB
+	cancel context.CancelFunc
+}
+
+func (c *cancelAfterQueryDB) RunReadonlyTransaction(ctx context.Context, fn dal.ROTxWorker, options ...dal.TransactionOption) error {
+	err := c.DB.RunReadonlyTransaction(ctx, fn, options...)
+	c.cancel()
+	return err
+}
+
+func (c *cancelAfterQueryDB) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
+	r, err := c.DB.ExecuteQueryToRecordsReader(ctx, query)
+	c.cancel()
+	return r, err
+}
+
+func TestDeleteAllCalendarDays_CanceledAfterScan(t *testing.T) {
+	db := sneatcoretesting.NewInMemoryTestDB()
+	seedCalendarDay(t, db, "space_a", "2026-12-10")
+
+	// Cancelled after scan with records present stops inside counting loop.
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	_, err := DeleteAllCalendarDays(ctx1, &cancelAfterQueryDB{DB: db, cancel: cancel1}, DeleteAllCalendarDaysOptions{})
+	require.ErrorIs(t, err, context.Canceled)
+
+	// Cancelled after scan with 0 records stops on post-loop check.
+	emptyDB := sneatcoretesting.NewInMemoryTestDB()
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	_, err = DeleteAllCalendarDays(ctx2, &cancelAfterQueryDB{DB: emptyDB, cancel: cancel2}, DeleteAllCalendarDaysOptions{})
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestDeleteAllCalendarDays_BatchCapAt400(t *testing.T) {
+	ctx := context.Background()
+	db := sneatcoretesting.NewInMemoryTestDB()
+	for i := range 405 {
+		dayID := fmt.Sprintf("2026-01-%03d", i)
+		seedCalendarDay(t, db, "space_cap", dayID)
+	}
+	var batchSizes []int
+	countingDB := &countingDeleteDB{DB: db, onBatch: func(n int) { batchSizes = append(batchSizes, n) }}
+	res, err := DeleteAllCalendarDays(ctx, countingDB, DeleteAllCalendarDaysOptions{Apply: true, BatchSize: 999})
+	require.NoError(t, err)
+	assert.Equal(t, 405, res.Matched)
+	assert.Equal(t, 405, res.Deleted)
+	assert.Equal(t, []int{400, 5}, batchSizes)
+}
+
+type countingDeleteTx struct {
+	dal.ReadwriteTransaction
+	count *int
+}
+
+func (c countingDeleteTx) Delete(ctx context.Context, key *dalrecord.Key) error {
+	*c.count++
+	return c.ReadwriteTransaction.Delete(ctx, key)
+}
+
+type countingDeleteDB struct {
+	dal.DB
+	onBatch func(int)
+}
+
+func (c *countingDeleteDB) RunReadwriteTransaction(ctx context.Context, fn dal.RWTxWorker, options ...dal.TransactionOption) error {
+	var n int
+	err := c.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return fn(ctx, countingDeleteTx{ReadwriteTransaction: tx, count: &n})
+	}, options...)
+	if c.onBatch != nil {
+		c.onBatch(n)
+	}
+	return err
 }
 
 type deleteAllDaysFailTx struct {
@@ -183,9 +281,10 @@ func TestDeleteAllCalendarDays_TxDeleteErrorAndMidLoopCancel(t *testing.T) {
 	seedCalendarDay(t, db, "space_a", "2026-12-10")
 	seedCalendarDay(t, db, "space_a", "2026-12-11")
 
-	// tx.Delete error inside transaction is recorded in FailedBatches.
+	// tx.Delete error inside transaction is recorded in FailedBatches and returns an aggregate error.
 	res, err := DeleteAllCalendarDays(baseCtx, &failingDeleteTxDB{DB: db, err: errors.New("delete denied")}, DeleteAllCalendarDaysOptions{Apply: true, BatchSize: 1})
-	require.NoError(t, err)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "2 batch(es) failed")
 	assert.Equal(t, 0, res.Deleted)
 	assert.Len(t, res.FailedBatches, 2)
 
