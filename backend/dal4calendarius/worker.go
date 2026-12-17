@@ -23,6 +23,34 @@ type HappeningWorkerParams struct {
 	*CalendariusSpaceWorkerParams
 	Happening        dbo4calendarius.HappeningEntry
 	HappeningUpdates []update.Update
+
+	versionIncremented bool // by IncrementVersion
+}
+
+const happeningVersionField = "version"
+
+// IncrementVersion moves the Happening's version by one and queues its update.
+// It reports false, and changes nothing, when the version is already
+// calendariusmodels.EventHappeningMaxSafeInteger. SaveHappeningUpdates calls it
+// for an event mutation unless the worker already did, so a worker that must
+// always move the version calls it once and the version moves once, whatever
+// the Happening's kind.
+func (v *HappeningWorkerParams) IncrementVersion() bool {
+	if v.Happening.Data.Version >= calendariusmodels.EventHappeningMaxSafeInteger {
+		return false
+	}
+	v.Happening.Data.Version++
+	v.HappeningUpdates = append(v.HappeningUpdates, update.ByFieldName(happeningVersionField, v.Happening.Data.Version))
+	v.versionIncremented = true
+	return true
+}
+
+// briefMayHaveChanged reports whether the mutation wrote anything of the
+// happening besides its version, which the brief does not carry.
+func (v *HappeningWorkerParams) briefMayHaveChanged() bool {
+	return v.Happening.Record.HasChanged() || slices.ContainsFunc(v.HappeningUpdates, func(u update.Update) bool {
+		return u.FieldName() != happeningVersionField
+	})
 }
 
 type HappeningWorker = func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *HappeningWorkerParams) (err error)
@@ -165,7 +193,7 @@ func happeningSpaceWorker(
 		if len(params.SpaceModuleUpdates) == 0 &&
 			params.Happening.Record.Exists() &&
 			params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring &&
-			(len(params.HappeningUpdates) > 0 || params.Happening.Record.HasChanged()) &&
+			params.briefMayHaveChanged() &&
 			params.SpaceModuleEntry.Data != nil /* Special case when for example we cancel happening on a specific date */ {
 			// MB-3: this is the FIFTH full-value brief-write site, and the one
 			// backstage/WINDOW-MODEL.md names as "the one a search for 'where
@@ -200,16 +228,15 @@ func happeningSpaceWorker(
 }
 
 // SaveHappeningUpdates writes params.HappeningUpdates to the happening record,
-// bumping an event's version first.
+// bumping an event's version first unless the worker already did
+// (HappeningWorkerParams.IncrementVersion).
 func SaveHappeningUpdates(ctx context.Context, tx dal.ReadwriteTransaction, params *HappeningWorkerParams) (err error) {
 	eventMutation := params.Happening.Data.Kind == dbo4calendarius.HappeningKindEvent &&
 		(len(params.HappeningUpdates) > 0 || params.Happening.Record.HasChanged())
 	if eventMutation {
-		if params.Happening.Data.Version >= calendariusmodels.EventHappeningMaxSafeInteger {
+		if !params.versionIncremented && !params.IncrementVersion() {
 			return fmt.Errorf("event Happening version cannot be incremented beyond %d", calendariusmodels.EventHappeningMaxSafeInteger)
 		}
-		params.Happening.Data.Version++
-		params.HappeningUpdates = append(params.HappeningUpdates, update.ByFieldName("version", params.Happening.Data.Version))
 		if err = params.Happening.Data.Validate(); err != nil {
 			return fmt.Errorf("event Happening is invalid after mutation: %w", err)
 		}

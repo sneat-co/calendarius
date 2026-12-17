@@ -617,13 +617,28 @@ func saveCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4c
 	return nil
 }
 
+// advanceRecurringVersion applies the version rules of a recurring mutation
+// that is not a replay: a stored version other than options.ExpectedVersion, or
+// one that cannot be incremented, refuses it with
+// ErrEventHappeningVersionConflict; otherwise the version moves by one, stored
+// with the mutation. Call it after the replay check (a replay neither checks
+// nor moves the version) and return its error: that rolls everything back.
+func advanceRecurringVersion(params *dal4calendarius.HappeningWorkerParams, options calendariusmodels.RecurringMutationOptions) error {
+	if options.ExpectedVersion != nil && params.Happening.Data.Version != *options.ExpectedVersion || !params.IncrementVersion() {
+		return contract4calendarius.ErrEventHappeningVersionConflict
+	}
+	return nil
+}
+
 // mutateOccurrence validates (slotID, localDate) as an original occurrence,
 // loads its day record and, unless requestID was already applied to that
-// occurrence, lets change edit the slot adjustment (never nil) before the day
-// record is saved with requestID recorded.
+// occurrence, checks options, increments the Happening's version
+// (advanceRecurringVersion) and lets change edit the slot adjustment (never
+// nil) before the day record is saved with requestID recorded.
 func (f *RecurringScheduleFacade) mutateOccurrence(
 	ctx context.Context,
 	userID, spaceID, happeningID, slotID, localDate, requestID, action string,
+	options calendariusmodels.RecurringMutationOptions,
 	change func(slot *dbo4calendarius.HappeningSlot, loc *time.Location, original time.Time, adjustment *dbo4calendarius.SlotAdjustment, by string) error,
 ) error {
 	if err := validateOccurrenceRef(slotID, localDate); err != nil {
@@ -641,6 +656,9 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			}
 			if slices.Contains(o.adjustment.RequestIDs, requestID) {
 				return nil // already applied to this occurrence: a late retry is a no-op
+			}
+			if err = advanceRecurringVersion(params, options); err != nil {
+				return err
 			}
 			// An ordinary write prunes the day's expired leases too, before
 			// the slot adjustment to edit is taken (pruning can drop it).
@@ -663,7 +681,7 @@ func (f *RecurringScheduleFacade) CancelOccurrence(
 	if len(reason) > calendariusmodels.RecurringReasonMaxBytes {
 		return fmt.Errorf("%w: reason is too long", calendariusmodels.ErrInvalidRecurringRequest)
 	}
-	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID, RecurringWriteCancelOccurrence,
+	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID, RecurringWriteCancelOccurrence, calendariusmodels.RecurringMutationOptions{},
 		func(_ *dbo4calendarius.HappeningSlot, _ *time.Location, _ time.Time, adjustment *dbo4calendarius.SlotAdjustment, by string) error {
 			// Only the cancellation is stored, never a copy of the weekly slot:
 			// a copy could not be told from a real time change later.
@@ -682,7 +700,21 @@ func (f *RecurringScheduleFacade) RescheduleOccurrence(
 	newStart time.Time,
 	requestID string,
 ) error {
-	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID, RecurringWriteRescheduleOccurrence,
+	return f.RescheduleOccurrenceWithOptions(ctx, userID, spaceID, happeningID, slotID, localDate, newStart, requestID, calendariusmodels.RecurringMutationOptions{})
+}
+
+// RescheduleOccurrenceWithOptions implements contract4calendarius.RecurringScheduleFacade.
+func (f *RecurringScheduleFacade) RescheduleOccurrenceWithOptions(
+	ctx context.Context,
+	userID, spaceID, happeningID, slotID, localDate string,
+	newStart time.Time,
+	requestID string,
+	options calendariusmodels.RecurringMutationOptions,
+) error {
+	if err := options.Validate(); err != nil {
+		return err
+	}
+	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID, RecurringWriteRescheduleOccurrence, options,
 		func(slot *dbo4calendarius.HappeningSlot, loc *time.Location, original time.Time, adjustment *dbo4calendarius.SlotAdjustment, _ string) error {
 			if shift := newStart.Sub(original).Abs(); shift > calendariusmodels.OccurrenceRescheduleMaxShift {
 				return fmt.Errorf("%w: reschedule moves the occurrence by %v, max %v",
@@ -709,6 +741,20 @@ func (f *RecurringScheduleFacade) SetParticipants(
 	participants []string,
 	requestID string,
 ) error {
+	return f.SetParticipantsWithOptions(ctx, userID, spaceID, happeningID, participants, requestID, calendariusmodels.RecurringMutationOptions{})
+}
+
+// SetParticipantsWithOptions implements contract4calendarius.RecurringScheduleFacade.
+func (f *RecurringScheduleFacade) SetParticipantsWithOptions(
+	ctx context.Context,
+	userID, spaceID, happeningID string,
+	participants []string,
+	requestID string,
+	options calendariusmodels.RecurringMutationOptions,
+) error {
+	if err := options.Validate(); err != nil {
+		return err
+	}
 	if err := calendariusmodels.ValidateRecurringParticipants(participants); err != nil {
 		return err
 	}
@@ -717,6 +763,9 @@ func (f *RecurringScheduleFacade) SetParticipants(
 			happening := params.Happening.Data
 			if slices.Contains(happening.ParticipantsRequestIDs, requestID) {
 				return nil // already applied: a late retry is a no-op
+			}
+			if err := advanceRecurringVersion(params, options); err != nil {
+				return err
 			}
 			happening.ParticipantIDs = append([]string(nil), participants...)
 			happening.ParticipantsRequestIDs = calendariusmodels.AppendRequestID(happening.ParticipantsRequestIDs, requestID)

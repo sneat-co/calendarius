@@ -376,3 +376,46 @@ func TestRunHappeningSpaceWorker_RecurringBriefSync(t *testing.T) {
 	})
 	assert.NoError(t, err)
 }
+
+// A worker that moved the version itself gets exactly one increment, for an
+// event and for any other kind, and a version-only write leaves the brief alone.
+func TestHappeningWorkerParams_IncrementVersion(t *testing.T) {
+	const (
+		spaceID = coretypes.SpaceID("space_hsw_iv")
+		userID  = "user_hsw_iv"
+	)
+	db := sneatcoretesting.NewMemoryDB()
+	seedTestSpace(t, db, spaceID, userID)
+	ctx := facade.NewContextWithUserID(facade.WithSneatDB(context.Background(), db), userID)
+	for id, kind := range map[string]dbo4calendarius.HappeningKind{
+		"hap_iv_event":    dbo4calendarius.HappeningKindEvent,
+		"hap_iv_activity": dbo4calendarius.HappeningKindActivity,
+	} {
+		hapType := dbo4calendarius.HappeningTypeRecurring
+		if kind == dbo4calendarius.HappeningKindEvent {
+			hapType = dbo4calendarius.HappeningTypeSingle
+		}
+		seedHappening(t, db, spaceID, userID, id, kind, hapType)
+		stored := dbo4calendarius.NewHappeningEntry(spaceID, id)
+		require.NoError(t, db.Get(ctx, stored.Record))
+		var params *HappeningWorkerParams
+		require.NoError(t, RunHappeningSpaceWorker(ctx, dto4calendarius.HappeningRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: spaceID}, HappeningID: id,
+		}, func(_ facade.ContextWithUser, _ dal.ReadwriteTransaction, p *HappeningWorkerParams) error {
+			params = p
+			assert.True(t, p.IncrementVersion())
+			return nil
+		}))
+		assert.Len(t, params.HappeningUpdates, 1, kind)
+		assert.Empty(t, params.SpaceModuleUpdates, kind)
+		after := dbo4calendarius.NewHappeningEntry(spaceID, id)
+		require.NoError(t, db.Get(ctx, after.Record))
+		assert.Equal(t, stored.Data.Version+1, after.Data.Version, kind)
+	}
+
+	params := &HappeningWorkerParams{Happening: dbo4calendarius.NewHappeningEntry(spaceID, "max")}
+	params.Happening.Data.Version = calendariusmodels.EventHappeningMaxSafeInteger
+	assert.False(t, params.IncrementVersion())
+	assert.Equal(t, int64(calendariusmodels.EventHappeningMaxSafeInteger), params.Happening.Data.Version)
+	assert.Empty(t, params.HappeningUpdates)
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -81,7 +82,8 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 			audit := newEventAudit(scope, calendariusmodels.EventHappeningOperationCreate, happeningID, now)
 			_ = audit.Validate()
 			dbo := &dbo4calendarius.HappeningDbo{
-				Version: 1,
+				Version:        1,
+				ParticipantIDs: append([]string(nil), request.Participants...),
 			}
 			dbo.Status = dbo4calendarius.HappeningStatusActive
 			dbo.CreatedBy = userID
@@ -148,7 +150,7 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 			receipt = &dbo4calendarius.EventHappeningReceiptDbo{
 				PrincipalID: userID, SpaceID: spaceID, RequestID: request.RequestID,
 				Operation: calendariusmodels.EventHappeningOperationCreate, TargetHappeningID: happeningID,
-				Fingerprint: fingerprint, OriginalMutation: result, AuditID: auditID, CreatedAt: now,
+				Fingerprint: fingerprint, OriginalMutation: result.WithoutParticipants(), AuditID: auditID, CreatedAt: now,
 			}
 			_ = receipt.Validate()
 
@@ -266,7 +268,9 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 			if projectionErr != nil {
 				return projectionErr
 			}
-			if current.Version != request.ExpectedVersion {
+			// Every applied update moves the version, even one that changes
+			// nothing else, so a version that cannot move refuses it.
+			if current.Version != request.ExpectedVersion || dbo.Version >= calendariusmodels.EventHappeningMaxSafeInteger {
 				return contract4calendarius.ErrEventHappeningVersionConflict
 			}
 			now := params.Started.UTC().Truncate(time.Microsecond)
@@ -276,14 +280,15 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 			}
 			spec := current.Spec()
 			applyEventHappeningPatch(&spec, request)
-			changed := spec != current.Spec()
-			if changed {
-				if dbo.Version >= calendariusmodels.EventHappeningMaxSafeInteger {
-					return contract4calendarius.ErrEventHappeningVersionConflict
-				}
+			planChanged := spec != current.Spec()
+			if planChanged {
 				_ = dbo.ApplyEventHappeningPlan(current.Type, current.Recurrence, spec)
-				dbo.Version++
 			}
+			participantsChanged := request.Participants != nil && !slices.Equal(*request.Participants, current.ParticipantIDs)
+			if participantsChanged {
+				dbo.ParticipantIDs = append([]string(nil), *request.Participants...)
+			}
+			dbo.Version++
 			candidate, projectionErr := eventHappeningProjection(
 				txCtx, tx, space, happeningID, dbo, eventHappeningOverride{happeningID: dbo},
 			)
@@ -291,7 +296,7 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 				return invalidEventHappening(projectionErr)
 			}
 			disposition := calendariusmodels.EventHappeningUnchanged
-			if changed {
+			if planChanged || participantsChanged {
 				disposition = calendariusmodels.EventHappeningChanged
 			}
 			result = calendariusmodels.EventHappeningMutation{Event: candidate, Disposition: disposition}
@@ -300,19 +305,18 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 			receipt = &dbo4calendarius.EventHappeningReceiptDbo{
 				PrincipalID: userID, SpaceID: spaceID, RequestID: request.RequestID,
 				Operation: calendariusmodels.EventHappeningOperationUpdate, TargetHappeningID: happeningID,
-				Fingerprint: fingerprint, OriginalMutation: result, AuditID: auditID, CreatedAt: now,
+				Fingerprint: fingerprint, OriginalMutation: result.WithoutParticipants(), AuditID: auditID, CreatedAt: now,
 			}
 			_ = receipt.Validate()
-			if changed && dbo.Type == dbo4calendarius.HappeningTypeRecurring {
+			// The brief carries the plan, neither the version nor the participants.
+			if planChanged && dbo.Type == dbo4calendarius.HappeningTypeRecurring {
 				syncRecurringEventBrief(params, happeningID, dbo)
 			}
 			if err = params.SpaceModuleEntry.Data.Validate(); err != nil {
 				return fmt.Errorf("invalid Calendarius Space projection: %w", err)
 			}
-			if changed {
-				if err = tx.Set(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(space, happeningID), dbo)); err != nil {
-					return fmt.Errorf("persist Event Happening update: %w", err)
-				}
+			if err = tx.Set(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(space, happeningID), dbo)); err != nil {
+				return fmt.Errorf("persist Event Happening update: %w", err)
 			}
 			if err = tx.Insert(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewEventHappeningAuditKey(space, auditID), audit)); err != nil {
 				return fmt.Errorf("persist Event audit: %w", err)
@@ -405,7 +409,7 @@ func replayEventMutation(
 		(targetID != "" && receipt.TargetHappeningID != targetID) {
 		return nil, contract4calendarius.ErrRequestIDConflict
 	}
-	replay := receipt.OriginalMutation
+	replay := receipt.OriginalMutation.WithoutParticipants() // a replay never states them
 	replay.Disposition = calendariusmodels.EventHappeningReused
 	return &replay, nil
 }
