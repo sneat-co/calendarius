@@ -18,8 +18,10 @@ import (
 type HappeningDbo struct {
 	HappeningBase
 	PriceRevision int64 `json:"priceRevision,omitempty" firestore:"priceRevision,omitempty"`
-	// Version is the canonical optimistic-concurrency revision for kind=event
-	// Happenings. Legacy non-event Happenings remain versionless.
+	// Version is the canonical optimistic-concurrency revision. A kind=event
+	// Happening always has one, moved by every write. Any other Happening has
+	// none (0) until the first applied recurring occurrence or participant
+	// mutation, and only those mutations move it.
 	Version int64 `json:"version,omitempty" firestore:"version,omitempty"`
 	with.CreatedFields
 	with.TagsField
@@ -36,8 +38,9 @@ type HappeningDbo struct {
 	Adjustments HappeningAdjustment `json:"adjustments,omitempty" firestore:"adjustments,omitempty"`
 
 	// ParticipantIDs are opaque consumer principal IDs (contact or user IDs)
-	// set through the recurring-schedule contract. They are not contactus
-	// Linkage participants.
+	// set through the recurring-schedule and Event Happening contracts. This
+	// is the only place they are stored (never receipts or audits). They are
+	// not contactus Linkage participants.
 	ParticipantIDs []string `json:"participantIDs,omitempty" firestore:"participantIDs,omitempty"`
 	// ParticipantsRequestIDs are the SetParticipants request IDs already
 	// applied (most recent last, bounded); a repeat is a no-op.

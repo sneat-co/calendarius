@@ -616,6 +616,22 @@ func TestEventHappenings_Update_EdgeCases(t *testing.T) {
 		assert.ErrorIs(t, err, contract4calendarius.ErrEventHappeningVersionConflict)
 	})
 
+	t.Run("max_safe_integer_refuses_an_unchanged_update", func(t *testing.T) {
+		h := newEventEdgeHarness(t)
+		id := h.SeedHappening(t, facade4calendariustest.StoredHappeningSeed{
+			SpaceID: providerPrimarySpace, Type: "single", Kind: "event", Status: "active",
+			Version:   calendariusmodels.EventHappeningMaxSafeInteger,
+			Spec:      calendariusmodels.EventHappeningSpec{Title: "Max Version"},
+			CreatedBy: providerPrimaryUser, CreatedAt: time.Now().UTC(),
+		})
+		before := h.Observe(t, providerPrimarySpace)
+		_, err := h.facade.UpdateEventHappening(ctx, providerPrimaryUser, providerPrimarySpace, id, calendariusmodels.UpdateEventHappeningRequest{
+			RequestID: "req-unchanged-max-ver", ExpectedVersion: calendariusmodels.EventHappeningMaxSafeInteger,
+		})
+		assert.ErrorIs(t, err, contract4calendarius.ErrEventHappeningVersionConflict)
+		assert.Equal(t, before, h.Observe(t, providerPrimarySpace))
+	})
+
 	t.Run("space_module_invalid_brief_on_update", func(t *testing.T) {
 		h := newEventEdgeHarness(t)
 		hapID := h.SeedHappening(t, facade4calendariustest.StoredHappeningSeed{
