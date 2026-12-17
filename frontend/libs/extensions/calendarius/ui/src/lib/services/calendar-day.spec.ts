@@ -5,7 +5,10 @@ import { CalendarDay, ICalendarDayInput } from "./calendar-day";
 import { HappeningService } from "./happening.service";
 import { CalendarDayService } from "./calendar-day.service";
 import { NEVER, of, Subject } from "rxjs";
-import { ISlotUIContext } from "@sneat/extension-calendarius-contract";
+import {
+  ISlotAdjustment,
+  ISlotUIContext,
+} from "@sneat/extension-calendarius-contract";
 import { RecurringSlotsWithMonthly } from "./calendar-types";
 
 describe("CalendarDay", () => {
@@ -176,9 +179,12 @@ describe("CalendarDay", () => {
       } as ISlotUIContext["happening"],
     } as ISlotUIContext;
 
-    const slotOn = (slotAdjustment: unknown): ISlotUIContext | undefined => {
+    const slotOn = (
+      slotAdjustment: ISlotAdjustment,
+    ): ISlotUIContext | undefined => {
       const recurring: RecurringSlotsWithMonthly = {
         byWeekday: { th: [{ ...weekly }] },
+        monthly: [],
       };
       const injector = TestBed.inject(Injector);
       const $inputs = signal<readonly ICalendarDayInput[]>([
@@ -215,8 +221,7 @@ describe("CalendarDay", () => {
 
     it("does not mark a slot holding only reservations as adjusted", () => {
       // The full stored shape of a reservation (ISlotReservation, leaseID
-      // required). Type it as ISlotAdjustment once the contract release with
-      // reservations is published; the pinned 0.29.0 predates them.
+      // required; expiresAt absent once confirmed).
       const slot = slotOn({
         reservations: [
           {
@@ -246,6 +251,7 @@ describe("CalendarDay", () => {
       const shared: ISlotUIContext = { ...weekly };
       const recurring: RecurringSlotsWithMonthly = {
         byWeekday: { th: [shared] },
+        monthly: [],
       };
       const days$ = new Subject<{ id: string; dbo: unknown }>();
       const day = new CalendarDay(
@@ -270,7 +276,7 @@ describe("CalendarDay", () => {
         } as unknown as CalendarDayService,
       );
       TestBed.flushEffects();
-      const snapshot = (slotAdjustment: unknown) => {
+      const snapshot = (slotAdjustment: ISlotAdjustment) => {
         days$.next({
           id: "2026-10-22",
           dbo: {
@@ -281,12 +287,12 @@ describe("CalendarDay", () => {
         return day.slots?.[0];
       };
 
-      const moved = { adjustment: { start: { time: "18:30" } } };
+      const moved: ISlotAdjustment = {
+        adjustment: { repeats: "weekly", start: { time: "18:30" } },
+      };
       expect(snapshot(moved)?.adjustment).toEqual(moved);
       // The change is reset; a reservation and the applied IDs remain.
-      expect(
-        snapshot({ requestIDs: ["r1"] })?.adjustment,
-      ).toBeUndefined();
+      expect(snapshot({ requestIDs: ["r1"] })?.adjustment).toBeUndefined();
       expect(shared.adjustment).toBeUndefined();
       // A shared slot that already carries an adjustment is not shown with it.
       Object.assign(shared, { adjustment: moved });
@@ -295,9 +301,13 @@ describe("CalendarDay", () => {
     });
 
     it("attaches a time change or a cancellation", () => {
-      const moved = { adjustment: { start: { time: "18:30" } } };
+      const moved: ISlotAdjustment = {
+        adjustment: { repeats: "weekly", start: { time: "18:30" } },
+      };
       expect(slotOn(moved)?.adjustment).toEqual(moved);
-      const canceled = { canceled: { at: "2026-10-01", by: {} } };
+      const canceled: ISlotAdjustment = {
+        canceled: { at: "2026-10-01", by: { uid: "u1" } },
+      };
       expect(slotOn(canceled)?.adjustment).toEqual(canceled);
     });
   });
