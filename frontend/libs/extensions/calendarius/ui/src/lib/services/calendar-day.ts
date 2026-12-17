@@ -248,11 +248,17 @@ export class CalendarDay {
         const adjustment =
           this.calendarDayDbo?.happeningAdjustments?.[recurring.happening.id]
             ?.slots?.[recurring.slot.id];
-        if (adjustment) {
-          return Object.assign(recurring, { adjustment });
+        // A slot adjustment holding only reservations or applied request IDs
+        // changes nothing on screen.
+        // The recurring slot is shared by every day it occurs on: project
+        // onto a fresh object, never mutate it.
+        if (adjustment?.adjustment || adjustment?.canceled) {
+          return { ...recurring, adjustment };
         }
       }
-      return recurring;
+      return recurring.adjustment
+        ? { ...recurring, adjustment: undefined }
+        : recurring;
     };
     const weekdaySlots =
       recurringSlots?.byWeekday[this.wd]?.map(withAdjustment);

@@ -3,6 +3,7 @@ package facade4calendarius
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -35,7 +36,7 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 					calendarDay = dbo4calendarius.NewCalendarDayEntry(request.SpaceID, request.Date)
 					recordsToGet = append(recordsToGet, calendarDay.Record)
 				}
-				if params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
+				if request.Date == "" && params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
 					recordsToGet = append(recordsToGet, params.SpaceModuleEntry.Record)
 				}
 				if err = tx.GetMulti(ctx, recordsToGet); err != nil {
@@ -43,13 +44,18 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 				}
 			}
 
-			params.HappeningUpdates = params.Happening.Data.RemoveCancellation()
-			if len(params.HappeningUpdates) > 0 {
-				params.Happening.Record.MarkAsChanged()
-			}
-
-			if params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
-				removeCancellationFromHappeningBriefInSpaceModuleEntry(params)
+			// A dated revoke reinstates that one occurrence only: the whole
+			// series' cancellation (status and brief) is revoked only by an
+			// undated revoke, so a late dated revoke never reopens a series
+			// cancelled since.
+			if request.Date == "" {
+				params.HappeningUpdates = params.Happening.Data.RemoveCancellation()
+				if len(params.HappeningUpdates) > 0 {
+					params.Happening.Record.MarkAsChanged()
+				}
+				if params.Happening.Data.Type == dbo4calendarius.HappeningTypeRecurring {
+					removeCancellationFromHappeningBriefInSpaceModuleEntry(params)
+				}
 			}
 			if request.Date != "" {
 				if err = removeCancellationFromCalendarDay(ctx, tx, params.Happening.ID, request.SlotID, calendarDay); err != nil {
@@ -82,20 +88,41 @@ func removeCancellationFromHappeningBriefInSpaceModuleEntry(params *dal4calendar
 	}
 }
 
-func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID string, slotID string, calendarDay dbo4calendarius.CalendarDayEntry) error {
+// removeCancellationFromCalendarDay revokes the cancellation of the
+// occurrence (slotID, date) of happeningID on calendarDay. Only the
+// cancellation goes: a time change, reservations and applied request IDs
+// stay, and the entry is pruned when nothing else remains. A stored time
+// change is never inferred to be cancellation bookkeeping: cancels store
+// none, and a copy stored by an earlier release is kept like any time change
+// (production held no Calendarius day records on 2026-12-15, so none needs
+// cleanup).
+func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID, slotID string, calendarDay dbo4calendarius.CalendarDayEntry) error {
+	// Prune the day's expired leases first (pruning can drop adjustments).
+	changed := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	if happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(happeningID, slotID); slotAdjustment != nil && slotAdjustment.Cancellation != nil {
+		changed = true
 		slotAdjustment.Cancellation = nil
 		if slotAdjustment.IsEmpty() {
 			delete(happeningAdjustment.Slots, slotID)
 		}
 		if happeningAdjustment.IsEmpty() {
 			delete(calendarDay.Data.HappeningAdjustments, happeningID)
+			calendarDay.Data.HappeningIDs = slices.DeleteFunc(calendarDay.Data.HappeningIDs, func(id string) bool { return id == happeningID })
 		}
-		if len(calendarDay.Data.HappeningAdjustments) == 0 {
-			if err := tx.Delete(ctx, calendarDay.Key); err != nil {
-				return fmt.Errorf("failed to delete calendar day record: %w", err)
-			}
+	}
+	if !changed {
+		return nil
+	}
+	if len(calendarDay.Data.HappeningAdjustments) == 0 {
+		if err := tx.Delete(ctx, calendarDay.Key); err != nil {
+			return fmt.Errorf("failed to delete calendar day record: %w", err)
 		}
+		return nil
+	}
+	// Something else stays on the day (the slot change, reservations or
+	// another happening's adjustment): save it without the cancellation.
+	if err := tx.Set(ctx, calendarDay.Record); err != nil {
+		return fmt.Errorf("failed to save calendar day record: %w", err)
 	}
 	return nil
 }

@@ -42,13 +42,14 @@ func ordinaryCalendarSnapshot(t *testing.T, db dal.DB, id string) string {
 	module := new(dbo4calendarius.CalendariusSpaceDbo)
 	require.NoError(t, db.Get(ctx, happening.Record))
 	require.NoError(t, db.Get(ctx, record.NewRecordWithData(dbo4spaceus.NewSpaceModuleKey(coretypes.SpaceID(rsSpace), const4calendarius.ExtensionID), module)))
-	raw, err := json.Marshal([]any{happening.Data, module})
+	day, _ := rsDay(t, db)
+	raw, err := json.Marshal([]any{happening.Data, module, day.Data})
 	require.NoError(t, err)
 	return string(raw)
 }
 
 func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
-	for _, action := range []string{"public_create", "public_title", "public_cancel", "public_delete", "default_create", "default_create_replay", "default_cancel_occurrence", "default_move", "default_participants", "default_cancel", "default_extension"} {
+	for _, action := range []string{"public_create", "public_title", "public_cancel", "public_delete", "default_create", "default_create_replay", "default_cancel_occurrence", "default_move", "default_participants", "default_cancel", "default_extension", "default_reserve", "default_confirm", "default_release"} {
 		t.Run(action, func(t *testing.T) {
 			f, db := newRecurringScheduleTestFacade(t)
 			ctx := facade.NewContextWithUserID(facade.WithSneatDB(context.Background(), db), rsUser)
@@ -56,6 +57,9 @@ func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
 			made, err := f.CreateRecurringHappening(ctx, rsUser, rsSpace, input)
 			require.NoError(t, err)
 			request := dto4calendarius.HappeningRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(rsSpace)}, HappeningID: made.HappeningID, HappeningType: dbo4calendarius.HappeningTypeRecurring}
+			// A real hold on the occurrence's day, so the snapshot covers a
+			// day record and the release has something to remove.
+			require.NoError(t, rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsReservation(18, 0, 30, "ordinary", "ordinary-release"), rsHold)))
 			setCalendarTestGate(t, db, "example.product")
 			before := ordinaryCalendarSnapshot(t, db, made.HappeningID)
 			switch action {
@@ -80,6 +84,12 @@ func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
 				err = f.SetParticipants(ctx, rsUser, rsSpace, made.HappeningID, []string{rsUser}, "ordinary-people")
 			case "default_cancel":
 				err = f.CancelHappening(ctx, rsUser, rsSpace, made.HappeningID, "skip", "ordinary-cancel")
+			case "default_reserve":
+				err = rsErr(f.ReserveSlot(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsReservation(18, 30, 30, "ordinary", "ordinary-reserve"), rsHold))
+			case "default_confirm":
+				err = rsErr(f.ConfirmSlotReservation(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsHolder("ordinary"), "ordinary-release", rsLeaseOn(f, rsSpace, "2026-10-22", rsHolder("ordinary"), "ordinary-release")))
+			case "default_release":
+				err = rsReleaseErr(f.ReleaseSlotReservation(ctx, rsUser, rsSpace, made.HappeningID, "0", "2026-10-22", rsHolder("ordinary"), "ordinary-release", rsLeaseOn(f, rsSpace, "2026-10-22", rsHolder("ordinary"), "ordinary-release")))
 			case "default_extension":
 				err = f.SetExtensionData(context.Background(), rsSpace, made.HappeningID, "owner", json.RawMessage(`{"changed":true}`))
 			}
@@ -92,7 +102,7 @@ func TestOrdinaryCalendarGatedHomeRefusesPublicAndDefaultWrites(t *testing.T) {
 func TestOrdinaryCalendarRechecksGateOnOwningRetry(t *testing.T) {
 	_, db := newRecurringScheduleTestFacade(t)
 	retry := &recurringAuthRetryDB{DB: db, afterFirst: func() { setCalendarTestGate(t, db, "example.product") }}
-	f := NewRecurringScheduleFacade(retry)
+	f := rsFacade(retry)
 	_, err := f.CreateRecurringHappening(context.Background(), rsUser, rsSpace, facade4calendariustest.ConformanceRecurringRequest("gate-on-retry"))
 	require.Error(t, err)
 	require.Equal(t, 2, retry.attempts)

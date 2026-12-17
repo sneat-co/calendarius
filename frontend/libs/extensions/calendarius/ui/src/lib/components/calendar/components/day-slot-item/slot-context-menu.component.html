@@ -49,7 +49,7 @@
       </ion-item>
     }
 
-    @if (slotContext()?.adjustment) {
+    @if (slotContext()?.adjustment?.adjustment) {
       <ion-item
         tappable
         (click)="cancelAdjustment($event)"
@@ -72,7 +72,9 @@
         <ion-spinner slot="end" />
       } @else {
         <ion-label>
-          Cancel 1 on {{ dateID() }} "&#64;{{ slotContext()?.timing?.start?.time }}
+          Cancel 1 on {{ dateID() }} "&#64;{{
+            slotContext()?.timing?.start?.time
+          }}
         </ion-label>
       }
     </ion-item>

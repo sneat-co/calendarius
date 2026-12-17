@@ -168,14 +168,27 @@ func (f *RecurringFacade) GetRecurring(ctx context.Context, spaceID, happeningID
 	return recurringProjection(spaceID, happeningID, dbo), nil
 }
 
-// SetExtensionData updates one extension-owned blob without changing calendar fields.
+// SetExtensionData updates one extension-owned blob without changing calendar
+// fields. Validation failures wrap calendariusmodels.ErrInvalidRecurringRequest
+// and come before anything is read or authorized; a key owned by a managing
+// extension is refused with dal4calendarius.ManagedEntryError.
 func (f *RecurringFacade) SetExtensionData(ctx context.Context, spaceID, happeningID, extensionID string, data json.RawMessage) error {
-	if err := dal4calendarius.RefuseManagedExtKeys(map[string]json.RawMessage{extensionID: data}); err != nil {
+	if err := calendariusmodels.ValidateRecurringSpaceID(spaceID); err != nil {
 		return err
 	}
-	var decoded any
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return fmt.Errorf("invalid extension JSON: %w", err)
+	if err := calendariusmodels.ValidateRecurringHappeningID(happeningID); err != nil {
+		return err
+	}
+	if strings.TrimSpace(extensionID) == "" {
+		return fmt.Errorf("%w: extensionID is required", calendariusmodels.ErrInvalidRecurringRequest)
+	}
+	if err := calendariusmodels.ValidateRecurringExtensionData(data); err != nil {
+		return err
+	}
+	var decoded map[string]any
+	_ = json.Unmarshal(data, &decoded) // a JSON object: validated above
+	if err := dal4calendarius.RefuseManagedExtKeys(map[string]json.RawMessage{extensionID: data}); err != nil {
+		return err
 	}
 	actorUID := recurringContextActor(ctx)
 	return f.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {

@@ -96,6 +96,16 @@ func slotEnd(slot *HappeningSlot, y int, m time.Month, d int, loc *time.Location
 // occurrences whose Start falls on the cancelled date.  adj may be nil (no
 // adjustments).
 //
+// Compatibility boundary: adj must be the happening-level (legacy)
+// adjustments, HappeningDbo.Adjustments, whose cancelled slot adjustment
+// carries its date in Adjustment.Start.Date. Day-level adjustments (a
+// calendar day record's HappeningAdjustments) are NOT supported here and can
+// produce wrong suppression: a single-date cancel stores no date, so it
+// suppresses nothing, while a cancelled date that also carries a moved slot
+// suppresses the moved-to date (Adjustment.Start.Date) instead of the
+// cancelled one. For day-level cancellations and time changes use
+// ExpandRecurring, which reads the day records by date.
+//
 // loc must not be nil; pass time.UTC when no timezone is known.
 func Occurrences(
 	slots map[string]*HappeningSlot,
