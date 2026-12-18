@@ -3,11 +3,11 @@ module github.com/sneat-co/calendarius/backend
 go 1.27.0
 
 require (
-	cloud.google.com/go/firestore v1.29.2
+	cloud.google.com/go/firestore v1.30.0
 	github.com/crediterra/money v0.4.3
 	github.com/dal-go/dalgo v0.105.3
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
-	github.com/sneat-co/sneat-core-modules v0.142.13
+	github.com/sneat-co/sneat-core-modules v0.142.14
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.31.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-go-core v0.91.5
@@ -62,7 +62,7 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/genproto v0.0.0-20261123191846-1e707ab9fbc2 // indirect
-	google.golang.org/genproto/googleapis/api v0.0.0-20261123191846-1e707ab9fbc2 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
