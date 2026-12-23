@@ -7,7 +7,7 @@ require (
 	github.com/crediterra/money v0.4.4
 	github.com/dal-go/dalgo v0.105.5
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
-	github.com/sneat-co/sneat-core-modules v0.142.26
+	github.com/sneat-co/sneat-core-modules v0.142.27
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.31.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-go-core v0.91.13
@@ -55,7 +55,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
