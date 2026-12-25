@@ -78,6 +78,16 @@
             />
           </ion-item>
         </ion-col>
+        @if (!isDurationValid) {
+          <ion-col size="12">
+            <ion-item lines="none">
+              <ion-label color="danger">
+                The duration must be whole minutes, from 1 minute to 23 hours 59
+                minutes
+              </ion-label>
+            </ion-item>
+          </ion-col>
+        }
       </ion-row>
     </ion-grid>
 
@@ -292,6 +302,16 @@
               >{{ addSlotLabel() }}
             </ion-button>
           </ion-col>
+          @if (!isDurationValid) {
+            <ion-col size="12">
+              <ion-item lines="none">
+                <ion-label color="danger">
+                  The duration must be whole minutes, from 1 minute to 23 hours
+                  59 minutes
+                </ion-label>
+              </ion-item>
+            </ion-col>
+          }
         </ion-row>
       }
     </ion-grid>

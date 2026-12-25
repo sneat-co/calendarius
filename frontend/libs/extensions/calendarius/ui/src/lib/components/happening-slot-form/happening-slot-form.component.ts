@@ -532,6 +532,9 @@ export class HappeningSlotFormComponent
   }
 
   private getSlot(timing?: ITiming): IHappeningSlot | undefined {
+    if (this.startEndDatetimeForm?.isDurationValid === false) {
+      return undefined; // The form shows why.
+    }
     switch (this.$happeningType()) {
       case 'single':
         return this.addOnceSlot(timing);
