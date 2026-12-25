@@ -416,21 +416,16 @@ export class StartEndDatetimeFormComponent implements OnChanges {
 
     const duration = Number(this.duration.value);
 
-    const day = 24 * 60;
-    let end = startHour * 60 + startMin + duration;
-    // An end earlier than the start is on the next day. That cannot show an
-    // event of a day or longer, so such an end keeps its hours past 23.
-    if (duration < day) {
-      end %= day;
-    }
+    const durationHours = ~~(duration / 60);
+    const durationMin = duration % 60;
 
     const toStr = (v: number) => {
       const s = '00' + ('' + v).replace(/^0+/, '');
       return s.substring(s.length - 2, s.length);
     };
 
-    const endHour = toStr(~~(end / 60));
-    const endMin = toStr(end % 60);
+    const endHour = toStr(startHour + durationHours);
+    const endMin = toStr(startMin + durationMin);
     const endTime = `${endHour}:${endMin}`;
     this.timing.set({ ...this.timing(), end: { time: endTime } });
     this.endTime.setValue(endTime);
@@ -465,8 +460,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     const endMin = Number(endTime.substring(3, 5));
     const endAt = endHour * 60 + endMin;
 
-    // An end earlier than the start is on the next day, see setEndTime().
-    const durationMinutes = endAt - startAt + (endAt < startAt ? 24 * 60 : 0);
+    const durationMinutes = endAt - startAt;
     this.duration.setValue(durationMinutes);
     this.timing.set({ ...this.timing(), durationMinutes });
   }
