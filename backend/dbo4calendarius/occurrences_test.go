@@ -339,3 +339,39 @@ func TestOccurrences_UncoveredBranches(t *testing.T) {
 		t.Fatalf("expected slot order [a, b], got %v", got3)
 	}
 }
+
+func TestOccurrenceEndsAfterItStarts(t *testing.T) {
+	dublin, err := time.LoadLocation("Europe/Dublin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ date, start, end, want string }{
+		{"2027-01-09", "18:00", "19:00", "2027-01-09T19:00:00Z"},
+		{"2027-01-09", "23:00", "00:00", "2027-01-10T00:00:00Z"},
+		{"2027-01-09", "23:00", "01:30", "2027-01-10T01:30:00Z"},
+		{"2027-01-09", "18:00", "18:00", "2027-01-10T18:00:00Z"},
+		{"2027-01-09", "18:30", "18:60", "2027-01-09T19:00:00Z"},
+		{"2027-01-09", "23:00", "24:00", "2027-01-10T00:00:00Z"},
+		{"2027-01-09", "23:30", "25:15", "2027-01-10T01:15:00Z"},
+		// Summer time starts on 2027-03-28 at 01:00 and ends on 2027-10-31 at 02:00.
+		{"2027-03-27", "23:00", "07:00", "2027-03-28T07:00:00+01:00"},
+		{"2027-10-30", "23:00", "07:00", "2027-10-31T07:00:00Z"},
+		{"2027-03-28", "01:45", "02:00", "2027-03-28T03:00:00+01:00"},
+	} {
+		t.Run(tt.date+" "+tt.start+"-"+tt.end, func(t *testing.T) {
+			slot := &HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{
+				Timing:   Timing{Start: DateTime{Time: tt.start}, End: DateTime{Time: tt.end}},
+				Repeats:  RepeatPeriodWeekly,
+				Weekdays: []WeekdayCode{Saturday2, Sunday2},
+			}}
+			day, _ := time.ParseInLocation(time.DateOnly, tt.date, dublin)
+			occurrences := Occurrences(map[string]*HappeningSlot{"s1": slot}, nil, day, day.AddDate(0, 0, 1), dublin)
+			if len(occurrences) != 1 {
+				t.Fatalf("got %d occurrences", len(occurrences))
+			}
+			if got := occurrences[0].End.Format(time.RFC3339); got != tt.want {
+				t.Errorf("end = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}

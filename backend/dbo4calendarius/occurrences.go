@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"time"
+
+	"github.com/sneat-co/sneat-go-core/validate"
 )
 
 // OccurrenceInfo describes a single materialised occurrence of a recurring slot.
@@ -66,17 +68,37 @@ func slotStart(slot *HappeningSlot, y int, m time.Month, d int, loc *time.Locati
 	return time.Date(y, m, d, h, min, 0, 0, loc)
 }
 
-// slotEnd returns the wall-clock end instant for a slot on the given day.
+// ClockMinutes reads a stored time in minutes after midnight. It takes what
+// create_happening takes: the app used to add a duration to a start without a
+// carry, so 18:60 is stored for 19:00, and 24:00 or 25:30 for a time on the
+// next day.
+func ClockMinutes(clock string) (minutes int, ok bool) {
+	if validate.IsValidateTime(clock) != nil {
+		return 0, false
+	}
+	digit := func(i int) int { return int(clock[i] - '0') }
+	return (digit(0)*10+digit(1))*60 + digit(3)*10 + digit(4), true
+}
+
+// slotEnd returns the wall-clock end instant for a slot that starts on the
+// given day. An end at or before the start is on the next day: a weekly slot
+// stores only times, so 23:00 for an hour ends at 00:00.
 // Returns a zero Time if the slot has no end time.
 func slotEnd(slot *HappeningSlot, y int, m time.Month, d int, loc *time.Location) time.Time {
-	if slot.End.Time == "" {
+	endMinutes, ok := ClockMinutes(slot.End.Time)
+	if !ok {
 		return time.Time{}
 	}
-	h, min, err := parseHHMM(slot.End.Time)
-	if err != nil {
-		return time.Time{}
+	startMinutes, hasStart := ClockMinutes(slot.Start.Time)
+	if hasStart && endMinutes <= startMinutes {
+		endMinutes += 24 * 60
 	}
-	return time.Date(y, m, d, h, min, 0, 0, loc)
+	end := time.Date(y, m, d, endMinutes/60, endMinutes%60, 0, 0, loc)
+	if start := slotStart(slot, y, m, d, loc); hasStart && !end.After(start) {
+		// Both are in or beside the hour that a clock change skips.
+		return start.Add(time.Duration(endMinutes-startMinutes) * time.Minute)
+	}
+	return end
 }
 
 // Occurrences computes the occurrence dates of all recurring slots within the
