@@ -28,8 +28,9 @@ import (
 const (
 	// agendaMarginDays is how far the recorded date of an event can be from the
 	// dates on which it is on in the agenda's time zone: zones are up to 26
-	// hours apart, and an event can run past midnight.
-	agendaMarginDays = 3
+	// hours apart, a stored time can be past 23:59, and an event can run past
+	// midnight.
+	agendaMarginDays = 4
 	// agendaLookbackDays is how long before the agenda a one-off event may have
 	// begun to be found by its start alone. `dates` holds the first and the last
 	// day of an event, never those between, and create_happening records only
@@ -132,7 +133,7 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 	var weekly []agendaSlot
 	for id, brief := range space.Data.RecurringHappenings {
 		if brief == nil {
-			a.addUnreadable(id, "", agendaEmpty)
+			a.addUnreadable(id, "", "", agendaEmpty)
 			continue
 		}
 		weekly = append(weekly, a.addHappening(id, &brief.HappeningBase)...)
@@ -144,9 +145,7 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 	happenings := make(map[string]*dbo4calendarius.HappeningDbo)
 	var records []record.Record
 	for _, s := range weekly {
-		// The only error is a bad time zone, which addHappening has refused.
-		dates, _ := dbo4calendarius.RecurringCandidateDates(s.slots(), a.expandFrom(), a.end, a.fallback)
-		for _, date := range dates {
+		for _, date := range s.dates {
 			if days[date] == nil {
 				day := dbo4calendarius.NewCalendarDayEntry(spaceID, date)
 				days[date] = day.Data
@@ -175,8 +174,8 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 //
 // The queries are bounded by the dates of the agenda, except the one for
 // Events. Each has equality conditions or a range on one field, so all of them
-// use Firestore's automatic indexes. Status is checked afterwards, because a
-// status condition beside a range would need a composite index.
+// use Firestore's automatic indexes. The others check the status afterwards,
+// because a condition beside a range would need a composite index.
 func (a *agenda) readSingles(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) error {
 	from := func() dal.IQueryBuilder {
 		return dal.NewQueryBuilder(dal.From(happeningsCollectionRef(spaceID)))
@@ -185,10 +184,14 @@ func (a *agenda) readSingles(ctx context.Context, tx dal.ReadTransaction, spaceI
 		// Those that began earlier and may still be on.
 		from().WhereField("dateMin", dal.GreaterOrEqual, addDays(a.firstDate, -agendaLookbackDays)).
 			WhereField("dateMin", dal.LessThen, a.firstDate),
-		// Only an Event may have no date yet, and Firestore cannot find a record
-		// by a field that it lacks. This also finds Events of any length.
-		from().WhereField("type", dal.Equal, dbo4calendarius.HappeningTypeSingle).
-			WhereField("kind", dal.Equal, dbo4calendarius.HappeningKindEvent),
+	}
+	// Only an Event may have no date yet, and Firestore cannot find a record by
+	// a field that it lacks. This also finds Events of any length. (dalgo has no
+	// query for one of several values of a field.)
+	for _, status := range []string{dbo4calendarius.HappeningStatusActive, dbo4calendarius.HappeningStatusCanceled} {
+		queries = append(queries, from().WhereField("type", dal.Equal, dbo4calendarius.HappeningTypeSingle).
+			WhereField("kind", dal.Equal, dbo4calendarius.HappeningKindEvent).
+			WhereField("status", dal.Equal, status))
 	}
 	// Those with a recorded day in the range: how the apps read a day.
 	for dates := range slices.Chunk(datesBetween(a.firstDate, a.lastDate), agendaDatesPerQuery) {
@@ -244,7 +247,7 @@ func (a *agenda) page(request dto4calendarius.AgendaRequest, offset int, prefix 
 func (a *agenda) hash(n int) string {
 	parts := []string{a.zone.String()}
 	for _, u := range a.unreadable {
-		parts = append(parts, u.EventID, u.Reason)
+		parts = append(parts, u.EventID, u.When, u.Reason)
 	}
 	for _, item := range a.items[:n] {
 		parts = append(parts, item.EventID, item.SlotID, item.localDate, item.Start)

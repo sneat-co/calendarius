@@ -2,6 +2,7 @@ package facade4calendarius
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	"github.com/sneat-co/sneat-go-core/validate"
 )
 
 const (
@@ -72,15 +74,10 @@ type agendaSlot struct {
 	cancelled              bool
 	zone                   *time.Location
 	*dbo4calendarius.HappeningSlot
+	// dates are the original dates of a weekly slot that may be on the agenda,
+	// at their own time or after a move.
+	dates []string
 }
-
-func (s agendaSlot) slots() map[string]*dbo4calendarius.HappeningSlot {
-	return map[string]*dbo4calendarius.HappeningSlot{s.slotID: s.HappeningSlot}
-}
-
-// expandFrom is the earliest start of an occurrence that may still be on when
-// the agenda starts.
-func (a *agenda) expandFrom() time.Time { return a.start.Add(-agendaMaxOccurrence) }
 
 // addHappening places the one-off slots of a happening and returns the weekly
 // ones, which need the calendar days.
@@ -89,28 +86,31 @@ func (a *agenda) addHappening(eventID string, happening *dbo4calendarius.Happeni
 		return nil
 	}
 	if len(happening.Slots) == 0 {
-		a.addUnreadable(eventID, happening.Title, agendaNoDate)
+		a.addUnreadable(eventID, happening.Title, "", agendaNoDate)
 	}
 	for slotID, slot := range happening.Slots {
+		if slot == nil {
+			a.addUnreadable(eventID, happening.Title, "", agendaEmpty)
+			continue
+		}
 		s := agendaSlot{
 			eventID: eventID, slotID: slotID, title: happening.Title, HappeningSlot: slot,
 			cancelled: happening.Status == dbo4calendarius.HappeningStatusCanceled,
 		}
 		reason := agendaBadRepeats
-		if slot == nil {
-			reason = agendaEmpty
-		} else if zone, err := dbo4calendarius.SlotLocation(slot, a.fallback); err != nil {
+		if zone, err := dbo4calendarius.SlotLocation(slot, a.fallback); err != nil {
 			reason = agendaBadZone
 		} else if s.zone = zone; happening.Type == dbo4calendarius.HappeningTypeSingle && slot.Repeats == "" ||
 			slot.Repeats == dbo4calendarius.RepeatPeriodOnce {
 			reason = a.addOnce(s)
 		} else if happening.Type == dbo4calendarius.HappeningTypeRecurring && slot.Repeats == dbo4calendarius.RepeatPeriodWeekly {
 			if reason = weeklySlotProblem(slot); reason == agendaPlaced {
+				s.dates = a.weeklyDates(s)
 				weekly = append(weekly, s)
 			}
 		}
 		if reason != agendaPlaced {
-			a.addUnreadable(eventID, happening.Title, reason)
+			a.addUnreadable(eventID, happening.Title, storedWhen(slot.Timing, slot.Weekdays), reason)
 		}
 	}
 	return weekly
@@ -146,11 +146,14 @@ func (a *agenda) addOnce(s agendaSlot) agendaReason {
 	return reason
 }
 
-// weeklySlotProblem finds what dbo4calendarius.ExpandRecurring passes over
-// without an error.
+// weeklySlotProblem finds what dbo4calendarius.RecurringCandidateDates passes
+// over without an error.
 func weeklySlotProblem(slot *dbo4calendarius.HappeningSlot) agendaReason {
-	if !isAgendaClock(slot.Start.Time) || (slot.Start.Date != "" && !isAgendaDate(slot.Start.Date)) {
+	if _, ok := clockMinutes(slot.Start.Time); !ok || (slot.Start.Date != "" && !isAgendaDate(slot.Start.Date)) {
 		return agendaBadStart
+	}
+	if slot.End.Date != "" && !isAgendaDate(slot.End.Date) {
+		return agendaBadEnd
 	}
 	if len(slot.Weekdays) == 0 || slices.ContainsFunc(slot.Weekdays, func(code dbo4calendarius.WeekdayCode) bool {
 		return !slices.Contains(agendaWeekdays, code)
@@ -160,39 +163,76 @@ func weeklySlotProblem(slot *dbo4calendarius.HappeningSlot) agendaReason {
 	return agendaPlaced
 }
 
+// weeklyDates returns the original dates on which a weekly slot is due, from
+// the earliest that may still be on when the agenda starts, with those that
+// may have been moved into it.
+//
+// The end date of a weekly slot is the day the app calls "Last on".
+func (a *agenda) weeklyDates(s agendaSlot) []string {
+	// The only error is a bad time zone, which addHappening has refused.
+	dates, _ := dbo4calendarius.RecurringCandidateDates(
+		map[string]*dbo4calendarius.HappeningSlot{s.slotID: s.HappeningSlot}, a.start.Add(-agendaMaxOccurrence), a.end, a.fallback)
+	return slices.DeleteFunc(dates, func(date string) bool { return s.End.Date != "" && date > s.End.Date })
+}
+
 // addWeekly places the occurrences of a weekly slot. An occurrence that is
 // cancelled, alone or with its series, stays on the agenda as cancelled, as in
 // the apps.
 func (a *agenda) addWeekly(s agendaSlot, legacy *dbo4calendarius.HappeningAdjustment, days map[string]*dbo4calendarius.CalendarDayDbo) {
-	occurrences, err := dbo4calendarius.ExpandRecurring(s.eventID, s.slots(), nil, days, a.expandFrom(), a.end, a.fallback)
-	if err != nil {
-		a.addUnreadable(s.eventID, s.title, agendaBadChange)
-		return
-	}
 	legacyCancelled := dbo4calendarius.LegacyCancelledDate(legacy, s.slotID)
-	for _, occurrence := range occurrences {
-		timing, zone := s.Timing, s.zone
-		if _, change := days[occurrence.LocalDate].GetAdjustment(s.eventID, s.slotID); change != nil && change.Adjustment != nil {
-			timing = changedTiming(timing, change.Adjustment.Timing)
-			// ExpandRecurring has checked the zone, unless the change moves nothing.
-			if changedZone, err := dbo4calendarius.SlotLocation(change.Adjustment, zone); err == nil {
-				zone = changedZone
+	for _, date := range s.dates {
+		shown := s
+		when := storedWhen(s.Timing, s.Weekdays)
+		var change *dbo4calendarius.HappeningSlot
+		if _, adjustment := days[date].GetAdjustment(s.eventID, s.slotID); adjustment != nil {
+			shown.cancelled = s.cancelled || adjustment.Cancellation != nil
+			if change = adjustment.Adjustment; change != nil {
+				when = date + ": " + storedWhen(change.Timing, nil)
 			}
 		}
-		// The stored dates are those of the series, not of this occurrence.
-		timing.Start.Date, timing.End.Date, timing.EndUTCOffset = occurrence.Start.In(zone).Format(time.DateOnly), "", ""
-		end, reason := agendaEnd(occurrence.Start, timing, zone)
-		if reason == agendaPlaced && end.Sub(occurrence.Start) > agendaMaxOccurrence {
-			reason = agendaBadLength
+		shown.cancelled = shown.cancelled || date == legacyCancelled
+		start, end, reason := s.occurrence(date, change)
+		if reason != agendaBadChange && (!start.Before(a.end) || start.Before(a.start.Add(-agendaMaxOccurrence))) {
+			continue // too far away, whatever its end is
 		}
 		if reason != agendaPlaced {
-			a.addUnreadable(s.eventID, s.title, reason)
+			a.addUnreadable(s.eventID, s.title, when, reason)
 			continue
 		}
-		shown := s
-		shown.cancelled = s.cancelled || occurrence.Cancelled || occurrence.LocalDate == legacyCancelled
-		a.addTimed(shown, occurrence.LocalDate, occurrence.Start, end)
+		a.addTimed(shown, date, start, end)
 	}
+}
+
+// occurrence returns the times of the occurrence of a weekly slot that was due
+// on date. It applies the change of that date like
+// dbo4calendarius.ExpandRecurring, which knows neither ends nor times past
+// 23:59.
+func (s agendaSlot) occurrence(date string, change *dbo4calendarius.HappeningSlot) (start, end time.Time, reason agendaReason) {
+	timing, zone := s.Timing, s.zone
+	// The stored dates are those of the series, not of this occurrence.
+	timing.Start.Date, timing.End.Date, timing.EndUTCOffset = date, "", ""
+	start, _ = agendaInstant(date, timing.Start.Time, "", zone)
+	if change != nil {
+		timing = changedTiming(timing, change.Timing)
+		if change.Start != (dbo4calendarius.DateTime{}) {
+			var err error
+			if zone, err = dbo4calendarius.SlotLocation(change, zone); err != nil {
+				return start, end, agendaBadChange
+			}
+			moved, ok := agendaInstant(cmp.Or(change.Start.Date, date), timing.Start.Time, "", zone)
+			if !ok {
+				return start, end, agendaBadChange
+			}
+			if moved.Sub(start).Abs() <= calendariusmodels.OccurrenceRescheduleMaxShift {
+				timing.Start.Date = cmp.Or(change.Start.Date, date)
+			}
+			start, _ = agendaInstant(timing.Start.Date, timing.Start.Time, "", zone)
+		}
+	}
+	if end, reason = agendaEnd(start, timing, zone); reason == agendaPlaced && end.Sub(start) > agendaMaxOccurrence {
+		reason = agendaBadLength
+	}
+	return start, end, reason
 }
 
 // changedTiming applies the change of one date to the times of a series. A
@@ -222,10 +262,14 @@ func agendaEnd(start time.Time, timing dbo4calendarius.Timing, zone *time.Locati
 		}
 		return start.Add(time.Duration(cmp.Or(timing.DurationInMinutes, defaultSlotDurationMinutes)) * time.Minute), agendaPlaced
 	}
-	if timing.End.Date == "" && timing.EndUTCOffset == "" && timing.End.Time < timing.Start.Time {
+	endMinutes, ok := clockMinutes(timing.End.Time)
+	if !ok {
+		return end, agendaBadEnd
+	}
+	if startMinutes, _ := clockMinutes(timing.Start.Time); timing.End.Date == "" && timing.EndUTCOffset == "" && endMinutes < startMinutes {
 		endDate = addDays(endDate, 1)
 	}
-	end, ok := agendaInstant(endDate, timing.End.Time, timing.EndUTCOffset, zone)
+	end, ok = agendaInstant(endDate, timing.End.Time, timing.EndUTCOffset, zone)
 	if !ok {
 		return end, agendaBadEnd
 	}
@@ -244,25 +288,46 @@ func agendaEnd(start time.Time, timing dbo4calendarius.Timing, zone *time.Locati
 
 // agendaInstant is a local time in zone, or at utcOffset if there is one.
 func agendaInstant(date, clock, utcOffset string, zone *time.Location) (time.Time, bool) {
-	if !isAgendaDate(date) || !isAgendaClock(clock) {
+	minutes, ok := clockMinutes(clock)
+	if !ok || !isAgendaDate(date) {
 		return time.Time{}, false
 	}
+	const day = 24 * 60
+	date, minutes = addDays(date, minutes/day), minutes%day
 	if utcOffset != "" {
-		at, err := eventStartInstant(calendariusmodels.EventHappeningSpec{Date: date, Time: clock, UTCOffset: utcOffset})
+		at, err := eventStartInstant(calendariusmodels.EventHappeningSpec{
+			Date: date, Time: fmt.Sprintf("%02d:%02d", minutes/60, minutes%60), UTCOffset: utcOffset,
+		})
 		return at, err == nil
 	}
-	at, _ := time.Parse(time.DateOnly+" 15:04", date+" "+clock)
-	return calendariusmodels.ResolveLocalTime(at.Year(), at.Month(), at.Day(), at.Hour(), at.Minute(), zone), true
+	at, _ := time.Parse(time.DateOnly, date)
+	return calendariusmodels.ResolveLocalTime(at.Year(), at.Month(), at.Day(), minutes/60, minutes%60, zone), true
+}
+
+// clockMinutes reads a time in minutes after midnight. It takes what
+// create_happening takes: the app added a duration to a start without a carry,
+// so 18:60 is stored for 19:00, and 24:00 or 25:30 for a time on the next day.
+func clockMinutes(clock string) (minutes int, ok bool) {
+	if validate.IsValidateTime(clock) != nil {
+		return 0, false
+	}
+	digit := func(i int) int { return int(clock[i] - '0') }
+	return (digit(0)*10+digit(1))*60 + digit(3)*10 + digit(4), true
+}
+
+// storedWhen shows the stored days, dates and times of a slot, so that a person
+// can find an event that has no place on the agenda.
+func storedWhen(timing dbo4calendarius.Timing, weekdays []dbo4calendarius.WeekdayCode) string {
+	fields := []string{strings.Join(weekdays, ","), timing.Start.Date, timing.Start.Time}
+	if timing.End != (dbo4calendarius.DateTime{}) {
+		fields = append(fields, "-", timing.End.Date, timing.End.Time)
+	}
+	return strings.Join(slices.DeleteFunc(fields, func(field string) bool { return field == "" }), " ")
 }
 
 func isAgendaDate(date string) bool {
 	_, err := time.Parse(time.DateOnly, date)
 	return err == nil
-}
-
-func isAgendaClock(clock string) bool {
-	_, err := time.Parse("15:04", clock)
-	return err == nil && len(clock) == 5
 }
 
 // mayTouch reports whether a one-off happening can be on the agenda, by its
@@ -312,8 +377,8 @@ func (a *agenda) add(s agendaSlot, localDate string, at time.Time, event dto4cal
 	a.items = append(a.items, agendaItem{AgendaEvent: event, at: at, localDate: localDate})
 }
 
-func (a *agenda) addUnreadable(eventID, title string, reason agendaReason) {
-	u := dto4calendarius.AgendaUnreadable{EventID: eventID, Title: title, Reason: string(reason)}
+func (a *agenda) addUnreadable(eventID, title, when string, reason agendaReason) {
+	u := dto4calendarius.AgendaUnreadable{EventID: eventID, Title: title, When: when, Reason: string(reason)}
 	if !slices.Contains(a.unreadable, u) {
 		a.unreadable = append(a.unreadable, u)
 	}
@@ -326,6 +391,6 @@ func (a *agenda) sort() {
 			strings.Compare(x.SlotID, y.SlotID), strings.Compare(x.localDate, y.localDate))
 	})
 	slices.SortFunc(a.unreadable, func(x, y dto4calendarius.AgendaUnreadable) int {
-		return cmp.Or(strings.Compare(x.EventID, y.EventID), strings.Compare(x.Reason, y.Reason))
+		return cmp.Or(strings.Compare(x.EventID, y.EventID), strings.Compare(x.Reason, y.Reason), strings.Compare(x.When, y.When))
 	})
 }

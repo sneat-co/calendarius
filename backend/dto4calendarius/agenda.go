@@ -96,7 +96,9 @@ type AgendaEvent struct {
 type AgendaUnreadable struct {
 	EventID string `json:"eventID"`
 	Title   string `json:"title"`
-	Reason  string `json:"reason"`
+	// When has the stored days, dates and times as they are, if there are any.
+	When   string `json:"when,omitempty"`
+	Reason string `json:"reason"`
 }
 
 // AgendaResponse is one page of an agenda.

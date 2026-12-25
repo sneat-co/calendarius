@@ -263,6 +263,74 @@ func TestAgendaPlacesEvents(t *testing.T) {
 			},
 		},
 		{
+			// The app adds a duration to the start without a carry.
+			name: "ends past 59 minutes and past 23 hours", from: "2027-01-11", to: "2027-01-12", zone: dublin,
+			happenings: happenings{
+				"a": weekly("A", "18:30", "18:60", mo, dbo4calendarius.Tuesday2),
+				"b": weekly("B", "23:00", "24:00", mo),
+				"c": once("C", "2027-01-11", "18:30", "", "18:60"),
+				"d": once("D", "2027-01-11", "23:00", "", "24:00"),
+				"e": once("E", "2027-01-11", "23:30", "2027-01-11", "25:15"),
+				"f": once("F", "2027-01-11", "18:60", "", "19:00"), // not a day later
+			},
+			days: map[string]dbo4calendarius.SlotAdjustment{"2027-01-12": moved("2027-01-12", "22:45", "23:75")},
+			want: []string{
+				"a 2027-01-11T18:30:00+00:00 2027-01-11T19:00:00+00:00",
+				"c 2027-01-11T18:30:00+00:00 2027-01-11T19:00:00+00:00",
+				"f 2027-01-11T19:00:00+00:00 2027-01-11T19:00:00+00:00",
+				"b 2027-01-11T23:00:00+00:00 2027-01-12T00:00:00+00:00",
+				"d 2027-01-11T23:00:00+00:00 2027-01-12T00:00:00+00:00",
+				"e 2027-01-11T23:30:00+00:00 2027-01-12T01:15:00+00:00",
+				"a 2027-01-12T22:45:00+00:00 2027-01-13T00:15:00+00:00",
+			},
+		},
+		{
+			name: "starts past 59 minutes and past 23 hours, when summer time starts", from: "2027-03-28", to: "2027-03-28", zone: dublin,
+			happenings: happenings{
+				"a": weekly("A", "27:00", "28:30", dbo4calendarius.Saturday2),
+				"b": weekly("B", "22:60", "23:30", su),
+				"c": once("C", "2027-03-27", "27:00", "2027-03-28", "04:30"),
+			},
+			want: []string{
+				"a 2027-03-28T03:00:00+01:00 2027-03-28T04:30:00+01:00",
+				"c 2027-03-28T03:00:00+01:00 2027-03-28T04:30:00+01:00",
+				"b 2027-03-28T23:00:00+01:00 2027-03-28T23:30:00+01:00",
+			},
+		},
+		{
+			name: "a move to a time past 23 hours", from: "2027-01-12", to: "2027-01-12", zone: dublin,
+			happenings: happenings{"a": weekly("A", "18:30", "18:60", mo)},
+			days:       map[string]dbo4calendarius.SlotAdjustment{"2027-01-11": moved("", "24:15", "")},
+			want:       []string{"a 2027-01-12T00:15:00+00:00 2027-01-12T00:45:00+00:00"},
+		},
+		{
+			name: "a series ends after its last date", from: "2027-01-11", to: "2027-01-25", zone: dublin,
+			happenings: happenings{
+				"a": changed(weekly("A", "10:00", "11:00", mo), func(_ *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot) {
+					slot.End.Date = "2027-01-18"
+				}),
+				"b": changed(weekly("B", "12:00", "13:00", mo), func(_ *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot) {
+					slot.End.Date = "2027-01-17"
+				}),
+				"over": changed(weekly("C", "12:00", "13:00", mo), func(_ *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot) {
+					slot.End.Date = "2027-01-10"
+				}),
+			},
+			// The last date itself was moved to a later one.
+			days: map[string]dbo4calendarius.SlotAdjustment{"2027-01-18": moved("2027-01-20", "10:00", "11:00")},
+			want: []string{
+				"a 2027-01-11T10:00:00+00:00 2027-01-11T11:00:00+00:00",
+				"b 2027-01-11T12:00:00+00:00 2027-01-11T13:00:00+00:00",
+				"a 2027-01-20T10:00:00+00:00 2027-01-20T11:00:00+00:00",
+			},
+		},
+		{
+			name: "a move too far away keeps its date, as in other readers", from: "2027-01-11", to: "2027-01-11", zone: dublin,
+			happenings: happenings{"a": weekly("A", "10:00", "11:00", mo)},
+			days:       map[string]dbo4calendarius.SlotAdjustment{"2027-01-11": moved("2026-09-07", "12:00", "13:00")},
+			want:       []string{"a 2027-01-11T12:00:00+00:00 2027-01-11T13:00:00+00:00"},
+		},
+		{
 			name: "legacy forms", from: "2027-01-11", to: "2027-01-11", zone: dublin,
 			happenings: happenings{
 				"noEnd": once("A", "2027-01-11", "10:00", "", ""),
@@ -331,6 +399,7 @@ func TestAgendaNamesWhatItCannotPlace(t *testing.T) {
 			slot.Repeats, slot.Weekdays, slot.Start.Date = period, nil, day
 		})
 	}
+	dateOnly := func(date string) dbo4calendarius.DateTime { return dbo4calendarius.DateTime{Date: date} }
 	type (
 		dbo  = *dbo4calendarius.HappeningDbo
 		slot = *dbo4calendarius.HappeningSlot
@@ -343,48 +412,63 @@ func TestAgendaNamesWhatItCannotPlace(t *testing.T) {
 		badLength   = "its duration is not valid"
 		badWeekdays = "its days of the week are not valid"
 		badRepeats  = "it repeats in a way that the agenda cannot show yet"
+		badChange   = "a change of one of its dates is not valid"
+	)
+	const (
+		onDay   = "2027-01-11 10:00 - 11:00"
+		mondays = "mo 10:00 - 11:00"
 	)
 	for name, tt := range map[string]struct {
 		happening *dbo4calendarius.HappeningDbo
 		change    *dbo4calendarius.HappeningSlot // of the Monday
+		when      string
 		reason    string
 	}{
-		"daily":                  {happening: repeats("daily"), reason: badRepeats},
-		"fortnightly":            {happening: repeats("fortnightly"), reason: badRepeats},
-		"monthly":                {happening: repeats("monthly"), reason: badRepeats},
-		"yearly":                 {happening: repeats("yearly"), reason: badRepeats},
-		"no repeats in a series": {happening: repeats(""), reason: badRepeats},
-		"weekly but single":      {happening: single(func(_ dbo, s slot) { s.Repeats = "weekly" }), reason: badRepeats},
-		"no slots":               {happening: series(func(h dbo, _ slot) { h.Slots = nil }), reason: noDate},
-		"empty slot":             {happening: series(func(h dbo, _ slot) { h.Slots["s1"] = nil }), reason: "a part of it is empty"},
-		"empty slot of a single": {happening: single(func(h dbo, _ slot) { h.Slots["s1"] = nil }), reason: "a part of it is empty"},
-		"Event without a date":   {happening: single(func(h dbo, _ slot) { h.Kind, h.Slots, h.Dates = "event", nil, nil }), reason: noDate},
-		"Event with only a place": {happening: single(func(h dbo, s slot) {
-			h.Kind, h.Dates = "event", nil
-			s.Start.Date = ""
-		}), reason: noDate},
-		"unknown zone":              {happening: single(func(_ dbo, s slot) { s.TimeZone = "Mars/Base" }), reason: "its time zone is not known"},
-		"unknown zone of a series":  {happening: series(func(_ dbo, s slot) { s.TimeZone = "Mars/Base" }), reason: "its time zone is not known"},
-		"start time":                {happening: single(func(_ dbo, s slot) { s.Start.Time = "9:30" }), reason: badStart},
-		"start offset":              {happening: single(func(_ dbo, s slot) { s.UTCOffset = "one" }), reason: badStart},
-		"start date":                {happening: single(func(_ dbo, s slot) { s.Start.Date = "11/01/2027" }), reason: badStart},
-		"all-day start date":        {happening: single(func(_ dbo, s slot) { s.Start = dbo4calendarius.DateTime{Date: "11/01/2027"} }), reason: badStart},
-		"all-day end date":          {happening: single(func(_ dbo, s slot) { s.Start.Time = ""; s.End.Date = "2027-02-30" }), reason: badEnd},
-		"all-day ends early":        {happening: single(func(_ dbo, s slot) { s.Start.Time = ""; s.End.Date = "2027-01-10" }), reason: endsEarly},
-		"end time":                  {happening: single(func(_ dbo, s slot) { s.End.Time = "25:00" }), reason: badEnd},
-		"end date without a time":   {happening: single(func(_ dbo, s slot) { s.End = dbo4calendarius.DateTime{Date: "2027-01-12"} }), reason: badEnd},
-		"ends early":                {happening: single(func(_ dbo, s slot) { s.End.Date = "2027-01-10" }), reason: endsEarly},
-		"negative duration":         {happening: single(func(_ dbo, s slot) { s.DurationInMinutes = -1 }), reason: badLength},
-		"endless duration":          {happening: single(func(_ dbo, s slot) { s.DurationInMinutes = 1 << 50 }), reason: badLength},
-		"series without a time":     {happening: series(func(_ dbo, s slot) { s.Start = dbo4calendarius.DateTime{Date: day} }), reason: badStart},
-		"series start date":         {happening: series(func(_ dbo, s slot) { s.Start.Date = "soon" }), reason: badStart},
-		"series without weekdays":   {happening: series(func(_ dbo, s slot) { s.Weekdays = nil }), reason: badWeekdays},
-		"series with a bad weekday": {happening: series(func(_ dbo, s slot) { s.Weekdays = []string{"mo", "monday"} }), reason: badWeekdays},
-		"series end time":           {happening: series(func(_ dbo, s slot) { s.End.Time = "noon" }), reason: badEnd},
-		"longer than a week":        {happening: series(func(_ dbo, s slot) { s.End.Time = ""; s.DurationInMinutes = 8 * 24 * 60 }), reason: badLength},
+		"daily":                     {happening: repeats("daily"), when: onDay, reason: badRepeats},
+		"fortnightly":               {happening: repeats("fortnightly"), when: onDay, reason: badRepeats},
+		"monthly":                   {happening: repeats("monthly"), when: onDay, reason: badRepeats},
+		"yearly":                    {happening: repeats("yearly"), when: onDay, reason: badRepeats},
+		"no repeats in a series":    {happening: repeats(""), when: onDay, reason: badRepeats},
+		"weekly but single":         {happening: single(func(_ dbo, s slot) { s.Repeats = "weekly" }), when: onDay, reason: badRepeats},
+		"no slots":                  {happening: series(func(h dbo, _ slot) { h.Slots = nil }), reason: noDate},
+		"empty slot":                {happening: series(func(h dbo, _ slot) { h.Slots["s1"] = nil }), reason: "a part of it is empty"},
+		"empty slot of a single":    {happening: single(func(h dbo, _ slot) { h.Slots["s1"] = nil }), reason: "a part of it is empty"},
+		"Event without a date":      {happening: single(func(h dbo, _ slot) { h.Kind, h.Slots, h.Dates = "event", nil, nil }), reason: noDate},
+		"cancelled Event":           {happening: single(func(h dbo, _ slot) { h.Kind, h.Slots, h.Dates, h.Status = "event", nil, nil, "canceled" }), reason: noDate},
+		"Event with only times":     {happening: single(func(h dbo, s slot) { h.Kind, h.Dates, s.Start.Date = "event", nil, "" }), when: "10:00 - 11:00", reason: noDate},
+		"unknown zone":              {happening: single(func(_ dbo, s slot) { s.TimeZone = "Mars/Base" }), when: onDay, reason: "its time zone is not known"},
+		"unknown zone of a series":  {happening: series(func(_ dbo, s slot) { s.TimeZone = "Mars/Base" }), when: mondays, reason: "its time zone is not known"},
+		"start time":                {happening: single(func(_ dbo, s slot) { s.Start.Time = "9:30" }), when: "2027-01-11 9:30 - 11:00", reason: badStart},
+		"start offset":              {happening: single(func(_ dbo, s slot) { s.UTCOffset = "one" }), when: onDay, reason: badStart},
+		"start date":                {happening: single(func(_ dbo, s slot) { s.Start.Date = "11/01/2027" }), when: "11/01/2027 10:00 - 11:00", reason: badStart},
+		"all-day start date":        {happening: single(func(_ dbo, s slot) { s.Start, s.End = dateOnly("11/01/2027"), dateOnly("") }), when: "11/01/2027", reason: badStart},
+		"all-day end date":          {happening: single(func(_ dbo, s slot) { s.Start, s.End = dateOnly(day), dateOnly("2027-02-30") }), when: "2027-01-11 - 2027-02-30", reason: badEnd},
+		"all-day ends early":        {happening: single(func(_ dbo, s slot) { s.Start, s.End = dateOnly(day), dateOnly("2027-01-10") }), when: "2027-01-11 - 2027-01-10", reason: endsEarly},
+		"end time":                  {happening: single(func(_ dbo, s slot) { s.End.Time = "30:00" }), when: "2027-01-11 10:00 - 30:00", reason: badEnd},
+		"end offset":                {happening: single(func(_ dbo, s slot) { s.EndUTCOffset = "one" }), when: onDay, reason: badEnd},
+		"end date without a time":   {happening: single(func(_ dbo, s slot) { s.End = dateOnly("2027-01-12") }), when: "2027-01-11 10:00 - 2027-01-12", reason: badEnd},
+		"ends early":                {happening: single(func(_ dbo, s slot) { s.End.Date = "2027-01-10" }), when: "2027-01-11 10:00 - 2027-01-10 11:00", reason: endsEarly},
+		"negative duration":         {happening: single(func(_ dbo, s slot) { s.DurationInMinutes = -1 }), when: onDay, reason: badLength},
+		"endless duration":          {happening: single(func(_ dbo, s slot) { s.DurationInMinutes = 1 << 50 }), when: onDay, reason: badLength},
+		"series without a time":     {happening: series(func(_ dbo, s slot) { s.Start = dateOnly(day) }), when: "mo 2027-01-11 - 11:00", reason: badStart},
+		"series start date":         {happening: series(func(_ dbo, s slot) { s.Start.Date = "soon" }), when: "mo soon 10:00 - 11:00", reason: badStart},
+		"series end date":           {happening: series(func(_ dbo, s slot) { s.End.Date = "later" }), when: "mo 10:00 - later 11:00", reason: badEnd},
+		"series without weekdays":   {happening: series(func(_ dbo, s slot) { s.Weekdays = nil }), when: "10:00 - 11:00", reason: badWeekdays},
+		"series with a bad weekday": {happening: series(func(_ dbo, s slot) { s.Weekdays = []string{"mo", "monday"} }), when: "mo,monday 10:00 - 11:00", reason: badWeekdays},
+		"series end time":           {happening: series(func(_ dbo, s slot) { s.End.Time = "noon" }), when: "mo 10:00 - noon", reason: badEnd},
+		"longer than a week":        {happening: series(func(_ dbo, s slot) { s.End.Time = ""; s.DurationInMinutes = 8 * 24 * 60 }), when: "mo 10:00", reason: badLength},
 		"moved to no real date": {
 			happening: weekly("T", "10:00", "11:00", dbo4calendarius.Monday2), change: slotFor("2027-02-30", "10:00", "", "11:00"),
-			reason: "a change of one of its dates is not valid",
+			when: "2027-01-11: 2027-02-30 10:00 - 11:00", reason: badChange,
+		},
+		"moved to an unknown zone": {
+			happening: weekly("T", "10:00", "11:00", dbo4calendarius.Monday2),
+			change:    inZone("Mars/Base", &dbo4calendarius.HappeningDbo{HappeningBase: dbo4calendarius.HappeningBase{Slots: map[string]slot{"s1": slotFor("", "12:00", "", "13:00")}}}).Slots["s1"],
+			when:      "2027-01-11: 12:00 - 13:00", reason: badChange,
+		},
+		"changed to a bad end": {
+			happening: weekly("T", "10:00", "11:00", dbo4calendarius.Monday2), change: slotFor(day, "10:00", "", "late"),
+			when: "2027-01-11: 2027-01-11 10:00 - late", reason: badEnd,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -394,11 +478,17 @@ func TestAgendaNamesWhatItCannotPlace(t *testing.T) {
 				env.setDay(day, "bad", dbo4calendarius.SlotAdjustment{Adjustment: tt.change})
 			}
 			response := env.agenda(agendaQuery(day, day, "Europe/Dublin"))
-			assert.Equal(t, []dto4calendarius.AgendaUnreadable{{EventID: "bad", Title: "T", Reason: tt.reason}}, response.Unreadable)
+			assert.Equal(t, []dto4calendarius.AgendaUnreadable{{EventID: "bad", Title: "T", When: tt.when, Reason: tt.reason}}, response.Unreadable)
 			assert.Equal(t, []string{"good 2027-01-11T10:00:00+00:00 2027-01-11T11:00:00+00:00"}, lines(response.Events))
 		})
 	}
 
+	t.Run("a bad end of one date is not named on an agenda far from it", func(t *testing.T) {
+		env := newAPIEnv(t)
+		env.setHappenings(happenings{"bad": weekly("T", "10:00", "11:00", dbo4calendarius.Monday2)})
+		env.setDay(day, "bad", dbo4calendarius.SlotAdjustment{Adjustment: slotFor(day, "10:00", "", "late")})
+		assert.Empty(t, env.agenda(agendaQuery("2027-02-01", "2027-02-01", "Europe/Dublin")).Unreadable)
+	})
 	t.Run("an empty brief", func(t *testing.T) {
 		env := newAPIEnv(t)
 		env.set(dbo4spaceus.NewSpaceModuleKey(envSpace, const4calendarius.ExtensionID),
@@ -423,7 +513,7 @@ func TestAgendaReturnsTheContractFields(t *testing.T) {
 	assert.JSONEq(t, `{"timeZone": "Europe/London", "events": [
 		{"eventID": "h1", "slotID": "s1", "title": "Swimming", "start": "2027-01-10T16:00:00+00:00", "end": "2027-01-10T17:00:00+00:00", "allDay": false, "repeats": true, "status": "active"},
 		{"eventID": "h2", "slotID": "s1", "title": "Holiday", "start": "2027-01-11", "end": "2027-01-12", "allDay": true, "repeats": false, "status": "active"}
-	], "unreadable": [{"eventID": "h3", "title": "Rent", "reason": "its days of the week are not valid"}]}`,
+	], "unreadable": [{"eventID": "h3", "title": "Rent", "when": "16:00 - 17:00", "reason": "its days of the week are not valid"}]}`,
 		env.mustCall(envMember, agendaRoute, agendaQuery("2027-01-10", "2027-01-11", "Europe/London")).Body.String())
 
 	env = newAPIEnv(t)
@@ -453,6 +543,34 @@ func TestAgendaShowsWhatWasCreated(t *testing.T) {
 	require.Len(t, response.Events, 2)
 	assert.Equal(t, []any{"Fair", true, "2027-01-11", "2027-01-11"},
 		[]any{response.Events[0].Title, response.Events[0].AllDay, response.Events[0].Start, response.Events[0].End})
+}
+
+// The app stores ends such as 18:60 and 24:00. create_happening and adjust_slot
+// take and keep them, and the agenda reads them.
+func TestAgendaShowsTimesThatTheAppDidNotCarry(t *testing.T) {
+	env := newAPIEnv(t)
+	create := func(happening string) string {
+		body := env.mustCall(envMember, "POST /v0/happenings/create_happening", `{"spaceID":"space1","happening":`+happening+`}`).Body.Bytes()
+		var created dto4calendarius.CreateHappeningResponse
+		require.NoError(t, json.Unmarshal(body, &created))
+		return created.ID
+	}
+	party := create(`{"type":"single","status":"active","title":"Party","slots":{"s1":{"repeats":"once","start":{"date":"2027-01-11","time":"23:00"},"end":{"time":"24:00"}}}}`)
+	yoga := create(`{"type":"recurring","status":"active","title":"Yoga","slots":{"s1":{"repeats":"weekly","weekdays":["mo"],"start":{"time":"18:30"},"end":{"time":"18:60"}}}}`)
+	env.mustCall(envMember, "POST /v0/happenings/adjust_slot", `{"spaceID":"space1","happeningType":"recurring","happeningID":"`+yoga+`","date":"2027-01-18",
+		"slot":{"id":"s1","repeats":"weekly","weekdays":["mo"],"start":{"time":"23:15"},"end":{"time":"23:60"}}}`)
+
+	stored := dbo4calendarius.NewHappeningEntry(envSpace, party)
+	require.NoError(t, env.db.Get(context.Background(), stored.Record))
+	assert.Equal(t, "24:00", stored.Data.Slots["s1"].End.Time, "stored as it was sent")
+
+	response := env.agenda(agendaQuery("2027-01-11", "2027-01-18", "Europe/Dublin"))
+	assert.Empty(t, response.Unreadable)
+	assert.Equal(t, []string{
+		yoga + " 2027-01-11T18:30:00+00:00 2027-01-11T19:00:00+00:00",
+		party + " 2027-01-11T23:00:00+00:00 2027-01-12T00:00:00+00:00",
+		yoga + " 2027-01-18T23:15:00+00:00 2027-01-19T00:00:00+00:00",
+	}, lines(response.Events))
 }
 
 // GetActiveSingleHappenings reads at most 100 records of any date. The agenda
