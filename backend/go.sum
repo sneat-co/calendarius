@@ -80,6 +80,10 @@ github.com/sneat-co/sneat-ext-contracts/media v0.1.2 h1:xskxD0M5c3yiA/GPr12he3XJ
 github.com/sneat-co/sneat-ext-contracts/media v0.1.2/go.mod h1:h9Oe1tfafplZzHu8JhDNmyHkKKiYSP77qKPH6TAFj9k=
 github.com/sneat-co/sneat-go-core v0.91.14 h1:D8WD3W1Ce4MIYisqPMBNTSnT/dusWiWxfBmTsmFqyJc=
 github.com/sneat-co/sneat-go-core v0.91.14/go.mod h1:gCxBHo55tGewDfuI8FFPtfdnNqggFiocTdM8o3u/wbk=
+github.com/sneat-co/sneat-go-core/convo v0.0.0-20261225105400-0d8eb8a4fdd9 h1:8+O5eS9LMWNFK3SQO9Nd0v+yjqHEb/d0WsP8BqDzW7U=
+github.com/sneat-co/sneat-go-core/convo v0.0.0-20261225105400-0d8eb8a4fdd9/go.mod h1:ZJi3iHBCVpGJgniiWug2kbsBajsXFkv72+Nn7uE5p7Q=
+github.com/sneat-co/sneat-go-core/convospec v0.1.3 h1:ZES65OiPETldWdnpaEllJ0cXBRfVkl/tmvNazVX6mvY=
+github.com/sneat-co/sneat-go-core/convospec v0.1.3/go.mod h1:mGoi3H0Uc5d4ZRGvInUV6+/3KmGgNFC9a7r04nYYuA0=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/testify v1.5.1/go.mod h1:5W2xD1RspED5o8YsWQXVCued0rvSQ+mT+I5cxcmMvtA=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
