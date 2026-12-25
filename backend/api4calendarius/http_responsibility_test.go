@@ -168,4 +168,8 @@ func TestHttpListResponsibilityOccurrences(t *testing.T) {
 	w = httptest.NewRecorder()
 	r = httptest.NewRequest(http.MethodGet, "/v0/responsibilities/occurrences?spaceID=s1&happeningID=h1&from="+fromStr+"&to="+toStr, nil)
 	httpListResponsibilityOccurrences(w, r)
+	// A non-member gets the same status as for any other refused responsibility call.
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for a non-member, got %d: %s", w.Code, w.Body)
+	}
 }

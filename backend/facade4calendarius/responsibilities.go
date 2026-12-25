@@ -150,7 +150,10 @@ func (v *ScheduledResponsibilitiesFacade) ListResponsibilityOccurrences(ctx cont
 	space := coretypes.SpaceID(spaceID)
 	err = dal4spaceus.RunSpaceWorkerWithUserContext(v.userContext(ctx, userID), space, func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.SpaceWorkerParams) error {
 		result = result[:0]
-		_ = params.GetRecords(txCtx, tx)
+		// Refuse a non-member before reading anything but the Space record.
+		if err := params.AuthorizeSpaceAccess(txCtx, tx); err != nil {
+			return err
+		}
 		dbo, err := loadResponsibility(txCtx, tx, space, happeningID)
 		if err != nil {
 			return err
