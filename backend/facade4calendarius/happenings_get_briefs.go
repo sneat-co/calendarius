@@ -17,6 +17,10 @@ func GetRecurringHappeningBriefs(ctx facade.ContextWithUser, request dto4spaceus
 	}
 	err = dal4calendarius.RunCalendariusSpaceWorker(ctx, request,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.CalendariusSpaceWorkerParams) (err error) {
+			// The runner checks membership only before the transaction: check it again here.
+			if err = params.GetRecords(ctx, tx); err != nil {
+				return err
+			}
 			briefs = params.SpaceModuleEntry.Data.RecurringHappenings
 			return nil
 		},
