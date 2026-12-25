@@ -10,7 +10,6 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
-	"github.com/sneat-co/sneat-go-core/validate"
 )
 
 const (
@@ -149,7 +148,7 @@ func (a *agenda) addOnce(s agendaSlot) agendaReason {
 // weeklySlotProblem finds what dbo4calendarius.RecurringCandidateDates passes
 // over without an error.
 func weeklySlotProblem(slot *dbo4calendarius.HappeningSlot) agendaReason {
-	if _, ok := clockMinutes(slot.Start.Time); !ok || (slot.Start.Date != "" && !isAgendaDate(slot.Start.Date)) {
+	if _, ok := dbo4calendarius.ClockMinutes(slot.Start.Time); !ok || (slot.Start.Date != "" && !isAgendaDate(slot.Start.Date)) {
 		return agendaBadStart
 	}
 	if slot.End.Date != "" && !isAgendaDate(slot.End.Date) {
@@ -262,11 +261,11 @@ func agendaEnd(start time.Time, timing dbo4calendarius.Timing, zone *time.Locati
 		}
 		return start.Add(time.Duration(cmp.Or(timing.DurationInMinutes, defaultSlotDurationMinutes)) * time.Minute), agendaPlaced
 	}
-	endMinutes, ok := clockMinutes(timing.End.Time)
+	endMinutes, ok := dbo4calendarius.ClockMinutes(timing.End.Time)
 	if !ok {
 		return end, agendaBadEnd
 	}
-	if startMinutes, _ := clockMinutes(timing.Start.Time); timing.End.Date == "" && timing.EndUTCOffset == "" && endMinutes < startMinutes {
+	if startMinutes, _ := dbo4calendarius.ClockMinutes(timing.Start.Time); timing.End.Date == "" && timing.EndUTCOffset == "" && endMinutes < startMinutes {
 		endDate = addDays(endDate, 1)
 	}
 	end, ok = agendaInstant(endDate, timing.End.Time, timing.EndUTCOffset, zone)
@@ -288,7 +287,7 @@ func agendaEnd(start time.Time, timing dbo4calendarius.Timing, zone *time.Locati
 
 // agendaInstant is a local time in zone, or at utcOffset if there is one.
 func agendaInstant(date, clock, utcOffset string, zone *time.Location) (time.Time, bool) {
-	minutes, ok := clockMinutes(clock)
+	minutes, ok := dbo4calendarius.ClockMinutes(clock)
 	if !ok || !isAgendaDate(date) {
 		return time.Time{}, false
 	}
@@ -302,17 +301,6 @@ func agendaInstant(date, clock, utcOffset string, zone *time.Location) (time.Tim
 	}
 	at, _ := time.Parse(time.DateOnly, date)
 	return calendariusmodels.ResolveLocalTime(at.Year(), at.Month(), at.Day(), minutes/60, minutes%60, zone), true
-}
-
-// clockMinutes reads a time in minutes after midnight. It takes what
-// create_happening takes: the app added a duration to a start without a carry,
-// so 18:60 is stored for 19:00, and 24:00 or 25:30 for a time on the next day.
-func clockMinutes(clock string) (minutes int, ok bool) {
-	if validate.IsValidateTime(clock) != nil {
-		return 0, false
-	}
-	digit := func(i int) int { return int(clock[i] - '0') }
-	return (digit(0)*10+digit(1))*60 + digit(3)*10 + digit(4), true
 }
 
 // storedWhen shows the stored days, dates and times of a slot, so that a person

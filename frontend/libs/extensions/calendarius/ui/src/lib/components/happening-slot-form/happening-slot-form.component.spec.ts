@@ -3,8 +3,10 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController, PopoverController } from '@ionic/angular';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
+import { EMPTY } from 'rxjs';
 import { HappeningService } from '../../services/happening.service';
 
+import { StartEndDatetimeFormComponent } from '../start-end-datetime-form/start-end-datetime-form.component';
 import { HappeningSlotFormComponent } from './happening-slot-form.component';
 
 describe('HappeningSlotFormComponent', () => {
@@ -49,4 +51,53 @@ describe('HappeningSlotFormComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it.each(['single', 'recurring'] as const)(
+    'saves nothing of a %s event while its duration is wrong',
+    (type) => {
+      const service = {
+        addSlot: vi.fn(() => EMPTY),
+        updateSlot: vi.fn(() => EMPTY),
+        adjustSlot: vi.fn(() => EMPTY),
+      };
+      Object.assign(
+        fixture.debugElement.injector.get(HappeningService),
+        service,
+      );
+      const added = vi.fn();
+      component.slotAdded.subscribe(added);
+      component.happeningChange.subscribe(added);
+      const slot = {
+        id: 's1',
+        repeats: type === 'single' ? 'once' : 'weekly',
+        weekdays: type === 'single' ? undefined : ['mo'],
+        start: { date: '2027-01-04', time: '18:00' },
+        end: { time: '19:00' },
+      };
+      const happening = {
+        id: 'h1',
+        space: { id: 'space1' },
+        brief: { type, slots: {} },
+      };
+      fixture.componentRef.setInput('$happening', happening);
+      fixture.componentRef.setInput('slot', slot);
+      fixture.detectChanges();
+      component['timing'] = slot;
+      const form = { isValid: false, isDurationValid: false };
+      component.startEndDatetimeForm = form as StartEndDatetimeFormComponent;
+
+      const saves = () =>
+        service.addSlot.mock.calls.length +
+        service.updateSlot.mock.calls.length +
+        service.adjustSlot.mock.calls.length +
+        added.mock.calls.length;
+      component['applyChanges']();
+      component['addSlot']();
+      expect(saves()).toBe(0);
+
+      form.isValid = form.isDurationValid = true;
+      component['applyChanges']();
+      expect(saves()).toBeGreaterThan(0);
+    },
+  );
 });

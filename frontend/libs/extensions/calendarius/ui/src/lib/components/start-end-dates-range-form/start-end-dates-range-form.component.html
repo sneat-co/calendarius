@@ -27,6 +27,7 @@
         <ion-checkbox
           labelPlacement="end"
           slot="start"
+          [checked]="endEnabled()"
           (ionChange)="onEndChecked($event)"
           >Last on</ion-checkbox
         >
@@ -35,6 +36,7 @@
     <ion-col size="6">
       <ion-item lines="none">
         <ion-input
+          [value]="timing()?.end?.date"
           type="date"
           [disabled]="!endEnabled()"
           (ionChange)="onEndChanged($event)"

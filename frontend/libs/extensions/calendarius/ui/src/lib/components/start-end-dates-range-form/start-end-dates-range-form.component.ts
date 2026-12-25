@@ -47,6 +47,10 @@ export class StartEndDatesRangeFormComponent implements OnChanges {
     const ce = event as CustomEvent;
     const checked = ce.detail.checked;
     this.endEnabled.set(checked);
+    const timing = this.timing();
+    if (!checked && timing?.end?.date) {
+      this.timing.set({ ...timing, end: { ...timing.end, date: undefined } });
+    }
   }
 
   protected onStartChanged(event: Event): void {
@@ -78,7 +82,7 @@ export class StartEndDatesRangeFormComponent implements OnChanges {
       if (timing?.start?.date && !this.startEnabled()) {
         this.startEnabled.set(true);
       }
-      if (timing?.end?.date && !this.startEnabled()) {
+      if (timing?.end?.date && !this.endEnabled()) {
         this.endEnabled.set(true);
       }
     }

@@ -50,6 +50,8 @@ import { isTomorrow } from '../calendar-core';
 import { StartEndDatesRangeFormComponent } from '../start-end-dates-range-form/start-end-dates-range-form.component';
 import { TimeSelectorComponent } from './time-selector.component';
 
+const minutesInDay = 24 * 60;
+
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'sneat-start-end-datetime-form',
@@ -120,7 +122,14 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     validators: [Validators.required, Validators.pattern(/[0-2]\d:[0-5]\d/)],
   });
   protected readonly duration = new FormControl<number>(60, {
-    validators: [Validators.required],
+    validators: [
+      Validators.required,
+      // The control does not exist yet when it validates its first value.
+      (control) =>
+        this.durationInMinutes(control.value) === undefined
+          ? { duration: true }
+          : null,
+    ],
   });
 
   protected readonly form = new UntypedFormGroup({
@@ -164,10 +173,18 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   // 	return timing;
   // }
 
+  // Nothing may be saved while the duration cannot be stored: the timing still
+  // has the end before it. A stored event of a day or longer that nobody
+  // touched keeps its end, so its other fields can be saved.
+  public get isDurationValid(): boolean {
+    return this.duration.valid || this.duration.pristine;
+  }
+
   // Is public property as might be used by component's parent component
   public get isValid(): boolean {
     this.form.markAllAsTouched();
     return (
+      this.isDurationValid &&
       isValidaTimeString(this.startTime.value || '') &&
       (!this.endTime.value || isValidaTimeString(this.endTime.value))
     );
@@ -219,6 +236,9 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     }
     if (!this.endTime.dirty) {
       this.endTime.setValue(timing.end?.time || '');
+    }
+    if (!this.isDurationValid) {
+      return; // Keep what the person typed, with the message about it.
     }
     this.setDuration();
   }
@@ -339,6 +359,9 @@ export class StartEndDatetimeFormComponent implements OnChanges {
       alert('Please select date');
       return;
     }
+    if (!this.isDurationValid) {
+      return;
+    }
     const timing = this.timing();
     this.timing.set({ ...timing });
     this.addClick.emit(timing);
@@ -409,25 +432,74 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     }
   }
 
+  protected onDurationUnitsChanged(units: 'minutes' | 'hours'): void {
+    const shownMinutes = this.shownMinutes();
+    this.durationUnits = units;
+    if (this.duration.dirty) {
+      // A person typed the number: it now counts the other units.
+      this.duration.updateValueAndValidity();
+      this.onDurationChanged();
+    } else {
+      this.showDuration(Math.round(shownMinutes));
+    }
+  }
+
+  private shownMinutes(value: unknown = this.duration.value): number {
+    return Number(value) * (this.durationUnits === 'hours' ? 60 : 1);
+  }
+
+  // The duration, or undefined if a slot cannot store it: an end has only a
+  // time, so it must be less than a day after the start.
+  private durationInMinutes(value?: unknown): number | undefined {
+    const shown = this.shownMinutes(value);
+    const minutes = Math.round(shown);
+    // 1.33 hours are 80 minutes: that is how the form shows them.
+    const isWhole =
+      Math.abs(shown - minutes) < 0.001 ||
+      Math.abs(shown - this.shownMinutes(this.inShownUnits(minutes))) < 0.001;
+    return isWhole && minutes >= 1 && minutes < minutesInDay
+      ? minutes
+      : undefined;
+  }
+
+  private inShownUnits(minutes: number): number {
+    return this.durationUnits === 'hours'
+      ? Math.round((minutes / 60) * 100) / 100
+      : minutes;
+  }
+
+  private showDuration(minutes: number): void {
+    this.duration.setValue(this.inShownUnits(minutes));
+  }
+
   private setEndTime(): void {
+    const duration = this.durationInMinutes();
+    if (duration === undefined) {
+      this.duration.markAsDirty();
+      return; // The form shows why, and nothing is saved.
+    }
     const startTime = this.startTime.value as string;
     const startHour = Number(startTime.substring(0, 2));
     const startMin = Number(startTime.substring(3, 5));
 
-    const duration = Number(this.duration.value);
-
-    const durationHours = ~~(duration / 60);
-    const durationMin = duration % 60;
+    // An end earlier than the start is on the next day.
+    const end = (startHour * 60 + startMin + duration) % minutesInDay;
 
     const toStr = (v: number) => {
       const s = '00' + ('' + v).replace(/^0+/, '');
       return s.substring(s.length - 2, s.length);
     };
 
-    const endHour = toStr(startHour + durationHours);
-    const endMin = toStr(startMin + durationMin);
+    const endHour = toStr(~~(end / 60));
+    const endMin = toStr(end % 60);
     const endTime = `${endHour}:${endMin}`;
-    this.timing.set({ ...this.timing(), end: { time: endTime } });
+    // The end date of a series is its last date ("Last on"), whatever the time.
+    const lastDate =
+      this.mode() === 'recurring' ? this.timing().end?.date : undefined;
+    this.timing.set({
+      ...this.timing(),
+      end: { time: endTime, ...(lastDate && { date: lastDate }) },
+    });
     this.endTime.setValue(endTime);
     this.emitTimingChanged('setEndTime');
   }
@@ -460,8 +532,10 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     const endMin = Number(endTime.substring(3, 5));
     const endAt = endHour * 60 + endMin;
 
-    const durationMinutes = endAt - startAt;
-    this.duration.setValue(durationMinutes);
+    // An end at or before the start is on the next day.
+    const durationMinutes =
+      endAt - startAt + (endAt <= startAt ? minutesInDay : 0);
+    this.showDuration(durationMinutes);
     this.timing.set({ ...this.timing(), durationMinutes });
   }
 

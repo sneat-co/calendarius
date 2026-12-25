@@ -59,7 +59,8 @@
             <ion-select
               slot="end"
               interface="popover"
-              [(ngModel)]="durationUnits"
+              [ngModel]="durationUnits"
+              (ngModelChange)="onDurationUnitsChanged($event)"
             >
               <ion-select-option value="minutes">minutes</ion-select-option>
               <ion-select-option value="hours">hours</ion-select-option>
@@ -77,6 +78,16 @@
             />
           </ion-item>
         </ion-col>
+        @if (!isDurationValid) {
+          <ion-col size="12">
+            <ion-item lines="none">
+              <ion-label color="danger">
+                The duration must be whole minutes, from 1 minute to 23 hours 59
+                minutes
+              </ion-label>
+            </ion-item>
+          </ion-col>
+        }
       </ion-row>
     </ion-grid>
 
@@ -267,7 +278,8 @@
               <ion-select
                 slot="end"
                 interface="popover"
-                [(ngModel)]="durationUnits"
+                [ngModel]="durationUnits"
+                (ngModelChange)="onDurationUnitsChanged($event)"
               >
                 <ion-select-option value="minutes">minutes</ion-select-option>
                 <ion-select-option value="hours">hours</ion-select-option>
@@ -290,6 +302,16 @@
               >{{ addSlotLabel() }}
             </ion-button>
           </ion-col>
+          @if (!isDurationValid) {
+            <ion-col size="12">
+              <ion-item lines="none">
+                <ion-label color="danger">
+                  The duration must be whole minutes, from 1 minute to 23 hours
+                  59 minutes
+                </ion-label>
+              </ion-item>
+            </ion-col>
+          }
         </ion-row>
       }
     </ion-grid>
