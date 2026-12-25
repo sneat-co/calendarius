@@ -12,12 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// refusedByPR253 marks a route that still serves a member who is removed after
-// the first check of membership and before the transaction. This pull request
-// of another session makes such a route refuse.
-// WHOEVER MERGES IT: this test then fails and names the marks to remove.
-const refusedByPR253 = "https://github.com/sneat-co/calendarius/pull/253"
-
 // accessCase is one registered route with a request that a member may make.
 type accessCase struct {
 	// prepare is what a member has to do first. It returns an ID for body.
@@ -25,8 +19,6 @@ type accessCase struct {
 	body    func(id string) any
 	// refused is the status for someone who may not do it: 401 if not set.
 	refused int
-	// servedUntil is refusedByPR253 or empty.
-	servedUntil string
 }
 
 func accessBody(body any) func(string) any { return func(string) any { return body } }
@@ -151,7 +143,7 @@ var accessCases = map[string]accessCase{
 	},
 	"POST /v0/happenings/financial_occurrences": {
 		body:    accessBody(map[string]any{"spaceID": envSpace, "happeningID": "tennis", "fromDate": "2026-09-01", "toDate": "2026-09-30"}),
-		refused: http.StatusForbidden, servedUntil: refusedByPR253,
+		refused: http.StatusForbidden,
 	},
 	"POST /v0/happenings/financial_enrollments_resolve": {
 		body: accessBody(enrollmentBody), refused: http.StatusForbidden,
@@ -188,7 +180,7 @@ var accessCases = map[string]accessCase{
 		refused: http.StatusForbidden,
 	},
 	"POST /v0/responsibilities/create": {
-		body: accessBody(responsibilityBody), refused: http.StatusForbidden, servedUntil: refusedByPR253,
+		body: accessBody(responsibilityBody), refused: http.StatusForbidden,
 	},
 	"GET /v0/responsibilities/occurrences": {
 		prepare: prepareResponsibility,
@@ -204,7 +196,7 @@ var accessCases = map[string]accessCase{
 				"happeningID": id, "slotID": "weekly", "date": "2026-09-07", "start": "2026-09-07T17:00:00Z", "end": "2026-09-07T18:00:00Z",
 			}}
 		},
-		refused: http.StatusForbidden, servedUntil: refusedByPR253,
+		refused: http.StatusForbidden,
 	},
 }
 
@@ -252,12 +244,6 @@ func TestRouteAccess(t *testing.T) {
 			t.Run("member removed just before the transaction", func(t *testing.T) {
 				env, body := setUp(t)
 				env.db.beforeTx = func() { env.removeMember(envMember) }
-				if c.servedUntil != "" {
-					response := env.call(envMember, route, body)
-					require.Less(t, response.Code, 300,
-						"this route refuses now, so %s is merged: remove its mark from accessCases", c.servedUntil)
-					return
-				}
 				assertRefused(t, env, envMember, body, refused)
 				assert.Nil(t, env.db.beforeTx, "no transaction was asked for, so this tested nothing")
 			})

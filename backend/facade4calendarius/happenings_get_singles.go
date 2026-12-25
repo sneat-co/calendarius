@@ -30,6 +30,10 @@ func GetActiveSingleHappenings(ctx facade.ContextWithUser, request dto4spaceus.S
 	}
 	err = dal4calendarius.RunCalendariusSpaceWorker(ctx, request,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.CalendariusSpaceWorkerParams) (err error) {
+			// The runner checks membership only before the transaction: check it again here.
+			if err = params.GetRecords(ctx, tx); err != nil {
+				return err
+			}
 			collRef := happeningsCollectionRef(request.SpaceID)
 			q := dal.NewQueryBuilder(dal.From(collRef)).
 				WhereField("type", dal.Equal, dbo4calendarius.HappeningTypeSingle).

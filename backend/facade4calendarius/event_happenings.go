@@ -58,7 +58,10 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 			if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
 				return err
 			}
-			_ = params.GetRecords(txCtx, tx)
+			// The runner checks membership only before the transaction: check it again here.
+			if err := params.GetRecords(txCtx, tx); err != nil {
+				return err
+			}
 			receipt, err := loadEventMutationReceipt(txCtx, tx, scope)
 			if err != nil {
 				return err
@@ -238,7 +241,10 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 			if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
 				return err
 			}
-			_ = params.GetRecords(txCtx, tx)
+			// The runner checks membership only before the transaction: check it again here.
+			if err := params.GetRecords(txCtx, tx); err != nil {
+				return err
+			}
 			receipt, err := loadEventMutationReceipt(txCtx, tx, scope)
 			if err != nil {
 				return err
