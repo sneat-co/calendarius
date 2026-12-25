@@ -1,10 +1,12 @@
 package dto4calendarius
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/receipts4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/stretchr/testify/assert"
 )
@@ -112,5 +114,19 @@ func TestCreateHappeningResponse_Validate(t *testing.T) {
 				assert.NoError(t, err)
 			}
 		})
+	}
+}
+
+func TestCreateHappeningRequestIDMustBeAUUID(t *testing.T) {
+	request := CreateHappeningRequest{}
+	request.SpaceID, request.RequestID = "space1", "not-a-uuid"
+	if err := request.Validate(); err == nil || !strings.Contains(err.Error(), "requestID") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestCreateHappeningResponseOfARepeatedRequestMayBeWithoutTheHappening(t *testing.T) {
+	if err := (CreateHappeningResponse{AlreadyApplied: new(receipts4spaceus.Applied)}).Validate(); err != nil {
+		t.Error(err)
 	}
 }

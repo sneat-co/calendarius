@@ -419,3 +419,32 @@ func TestHappeningWorkerParams_IncrementVersion(t *testing.T) {
 	assert.Equal(t, int64(calendariusmodels.EventHappeningMaxSafeInteger), params.Happening.Data.Version)
 	assert.Empty(t, params.HappeningUpdates)
 }
+
+// removeBeforeTxDB takes the user out of the Space when a transaction is asked
+// for: after the runner's own check of membership.
+type removeBeforeTxDB struct {
+	dal.DB
+	t       *testing.T
+	spaceID coretypes.SpaceID
+}
+
+func (db removeBeforeTxDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, options ...dal.TransactionOption) error {
+	require.NoError(db.t, db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Update(ctx, dbo4spaceus.NewSpaceKey(db.spaceID), []update.Update{update.ByFieldName("userIDs", []string{"someone-else"})})
+	}))
+	return db.DB.RunReadwriteTransaction(ctx, f, options...)
+}
+
+func TestRunHappeningSpaceWorkerRefusesAMemberWhoIsBeingRemoved(t *testing.T) {
+	ctx, db := sneatcoretesting.SetupMemoryDB(t)
+	seedTestSpace(t, db, "space1", "user1")
+	seedHappening(t, db, "space1", "user1", "h1", "", dbo4calendarius.HappeningTypeSingle)
+	request := dto4calendarius.HappeningRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: "space1"}, HappeningID: "h1"}
+	err := RunHappeningSpaceWorker(
+		facade.NewContextWithUserID(facade.WithSneatDB(ctx, removeBeforeTxDB{DB: db, t: t, spaceID: "space1"}), "user1"), request,
+		func(facade.ContextWithUser, dal.ReadwriteTransaction, *HappeningWorkerParams) error {
+			t.Error("the worker must not run")
+			return nil
+		})
+	assert.ErrorIs(t, err, facade.ErrUnauthorized)
+}

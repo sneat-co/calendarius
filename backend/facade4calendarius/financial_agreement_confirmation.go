@@ -107,7 +107,11 @@ func (s *FinancialAgreementService) ReadOffer(ctx context.Context, userID string
 		return result, err
 	}
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, s.db), userID)
-	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(userCtx, coretypes.SpaceID(request.PartySpaceID), const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, _ *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(userCtx, coretypes.SpaceID(request.PartySpaceID), const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+		// The runner checks membership only before the transaction: check it again here.
+		if err := params.GetRecords(txCtx, tx); err != nil {
+			return err
+		}
 		agreement := new(dbo4calendarius.FinancialAgreementDbo)
 		happening := new(dbo4calendarius.HappeningDbo)
 		agreementRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewFinancialAgreementKey(coretypes.SpaceID(request.OwnerSpaceID), request.AgreementID), agreement)
@@ -204,6 +208,10 @@ func (s *FinancialAgreementService) mutateConfirmation(ctx context.Context, user
 	partySpace := coretypes.SpaceID(request.ReportingSpaceID)
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, s.db), userID)
 	err = dal4spaceus.RunModuleSpaceWorkerWithUserCtx(userCtx, partySpace, const4calendarius.ExtensionID, new(dbo4calendarius.CalendariusSpaceDbo), func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) error {
+		// The runner checks membership only before the transaction: check it again here.
+		if err := params.GetRecords(txCtx, tx); err != nil {
+			return err
+		}
 		if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
 			return err
 		}

@@ -58,7 +58,10 @@ func (v *ScheduledResponsibilitiesFacade) CreateScheduledResponsibility(ctx cont
 		if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
 			return err
 		}
-		_ = params.GetRecords(txCtx, tx)
+		// The runner checks membership only before the transaction: check it again here.
+		if err := params.GetRecords(txCtx, tx); err != nil {
+			return err
+		}
 		receiptID := responsibilityReceiptID(userID, request.RequestID)
 		receipt := new(dbo4calendarius.ResponsibilityReceiptDbo)
 		receiptRecord := dalrecord.NewRecordWithData(dbo4calendarius.NewResponsibilityReceiptKey(space, receiptID), receipt)
@@ -192,7 +195,10 @@ func (v *ScheduledResponsibilitiesFacade) CompleteResponsibilityOccurrence(ctx c
 		if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
 			return err
 		}
-		_ = params.GetRecords(txCtx, tx)
+		// The runner checks membership only before the transaction: check it again here.
+		if err := params.GetRecords(txCtx, tx); err != nil {
+			return err
+		}
 		receiptID := responsibilityReceiptID(userID, request.RequestID)
 		receipt := new(dbo4calendarius.ResponsibilityReceiptDbo)
 		rr := dalrecord.NewRecordWithData(dbo4calendarius.NewResponsibilityReceiptKey(space, receiptID), receipt)

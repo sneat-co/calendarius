@@ -98,6 +98,10 @@ func (p *FinancialOccurrenceProvider) ListFinancialOccurrences(ctx context.Conte
 	// product-gated home can still list. The entry guards that apply to the
 	// ordinary happening worker are kept.
 	err = dal4calendarius.RunCalendariusSpaceWorker(userCtx, request.SpaceRequest, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, moduleParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		// The runner checks membership only before the transaction: check it again here.
+		if err := moduleParams.GetRecords(ctx, tx); err != nil {
+			return err
+		}
 		params := &dal4calendarius.HappeningWorkerParams{CalendariusSpaceWorkerParams: moduleParams, Happening: dbo4calendarius.NewHappeningEntry(request.SpaceID, request.HappeningID)}
 		if getErr := tx.Get(ctx, params.Happening.Record); getErr != nil && !record.IsNotFound(getErr) {
 			return fmt.Errorf("failed to get happening: %w", getErr)
@@ -124,6 +128,10 @@ func (p *FinancialOccurrenceProvider) listFinancialOccurrencesForSpace(ctx conte
 	result = make([]calendariusmodels.FinancialOccurrenceCandidate, 0)
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, p.db), actorUserID)
 	err = dal4calendarius.RunCalendariusSpaceWorker(userCtx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(query.SpaceID)}, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, moduleParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		// The runner checks membership only before the transaction: check it again here.
+		if err := moduleParams.GetRecords(ctx, tx); err != nil {
+			return err
+		}
 		briefs := moduleParams.SpaceModuleEntry.Data.RecurringHappenings
 		happeningIDs := make([]string, 0, len(briefs))
 		for happeningID := range briefs {
