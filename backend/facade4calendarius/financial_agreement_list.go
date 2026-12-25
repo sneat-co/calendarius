@@ -43,7 +43,11 @@ func (s *FinancialAgreementService) List(ctx context.Context, userID string, req
 		return result, err
 	}
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, s.db), userID)
-	err = dal4calendarius.RunCalendariusSpaceWorker(userCtx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(request.OwnerSpaceID)}, func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, _ *dal4calendarius.CalendariusSpaceWorkerParams) error {
+	err = dal4calendarius.RunCalendariusSpaceWorker(userCtx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(request.OwnerSpaceID)}, func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		// The runner checks membership only before the transaction: check it again here.
+		if err := params.GetRecords(txCtx, tx); err != nil {
+			return err
+		}
 		parent := dbo4spaceus.NewSpaceModuleKey(coretypes.SpaceID(request.OwnerSpaceID), const4calendarius.ExtensionID)
 		collection := dal.NewCollectionRef(dbo4calendarius.FinancialAgreementsCollection, "", parent)
 		query := dal.From(collection).NewQuery().WhereField("happeningID", dal.Equal, request.HappeningID).Limit(maxTargetedFinancialAgreements + 1).SelectIntoRecord(func() record.Record {
