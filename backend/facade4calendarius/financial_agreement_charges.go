@@ -105,6 +105,10 @@ func (p *FinancialOccurrenceProvider) ListFinancialAgreementCharges(ctx context.
 	}
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, p.db), actorUserID)
 	err = dal4calendarius.RunCalendariusSpaceWorker(userCtx, dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(query.ReportingSpaceID)}, func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, moduleParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		// The runner checks membership only before the transaction: check it again here.
+		if err := moduleParams.GetRecords(txCtx, tx); err != nil {
+			return err
+		}
 		agreements, incomplete, loadErr := loadFinancialAgreementChargeSourcesWithGrants(txCtx, tx, coretypes.SpaceID(query.ReportingSpaceID))
 		if loadErr != nil {
 			return loadErr

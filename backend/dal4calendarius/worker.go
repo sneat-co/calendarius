@@ -145,6 +145,11 @@ func happeningSpaceWorker(
 		tx dal.ReadwriteTransaction,
 		moduleSpaceParams *dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo],
 	) (err error) {
+		// The runner that opens the transaction checks membership only before it:
+		// check it again on the Space that this attempt has read.
+		if err = moduleSpaceParams.GetRecords(ctx, tx); err != nil {
+			return err
+		}
 		if authorize != nil {
 			if err = authorize(ctx, tx); err != nil {
 				return err

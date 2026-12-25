@@ -25,10 +25,6 @@ func SetHappeningPrices(ctx facade.ContextWithUser, request dto4calendarius.Happ
 }
 
 func setHappeningPricesTx(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, request dto4calendarius.HappeningPricesRequest) (err error) {
-	// The runner checks membership only before the transaction: check it again here.
-	if err = params.GetRecords(ctx, tx); err != nil {
-		return err
-	}
 	if !params.Happening.Record.Exists() {
 		return fmt.Errorf("happening not found by key=%s: %v", params.Happening.Key.String(), params.Happening.Record.Error())
 	}

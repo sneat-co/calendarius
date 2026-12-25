@@ -2,6 +2,7 @@ package facade4calendarius
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -15,16 +16,30 @@ import (
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
 	dal4spaceus2 "github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/receipts4spaceus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/strongoapp/with"
 )
 
-// CreateHappening creates a recurring happening
+// createHappeningTool names the operation in receipts: never change it.
+const createHappeningTool = "event_create"
+
+// CreateHappening creates a single or a recurring happening. With a requestID it
+// is safe to repeat: a repeated request creates nothing.
 func CreateHappening(
 	ctx facade.ContextWithUser, request dto4calendarius.CreateHappeningRequest,
 ) (
 	response dto4calendarius.CreateHappeningResponse, err error,
 ) {
+	// The receipt compares requests as they were sent. Encode this one before
+	// anything below changes it, up to the times stamped into its related map.
+	var content json.RawMessage
+	if request.RequestID != "" {
+		if content, err = json.Marshal(request.Happening); err != nil {
+			return response, fmt.Errorf("%w: happening cannot be encoded: %w", facade.ErrBadRequest, err)
+		}
+	}
 	// R5.6: this used to deref request.Happening unconditionally, before
 	// request.Validate() below nil-checks it -- so a body with no "happening"
 	// key (or an explicit "happening": null) reached a nil-pointer field write
@@ -71,21 +86,40 @@ func CreateHappening(
 			return
 		}
 	}
-	happeningDto := &dbo4calendarius.HappeningDbo{
-		HappeningBase: request.Happening.HappeningBase,
-		// Tags were dropped here before: HappeningBrief did not carry them, so
-		// a create request's tags never reached the record. AC:tags-survive-a-create.
-		TagsField: with.TagsField{Tags: request.Happening.Tags},
-		WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{
-			WithRelated: request.Happening.WithRelated,
-		},
-	}
 	err = dal4spaceus2.CreateSpaceItem(ctx, request.SpaceRequest,
 		const4calendarius.ExtensionID,
 		new(dbo4calendarius.CalendariusSpaceDbo),
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus2.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]) (err error) {
+			// A transaction can run more than once. The Calendarius Space data is
+			// shared by its attempts: drop the brief that an earlier one added.
+			delete(params.SpaceModuleEntry.Data.RecurringHappenings, response.ID)
+			response = dto4calendarius.CreateHappeningResponse{}
+
+			// The runner checks membership only before the transaction: check it again here.
+			if err = params.GetRecords(ctx, tx); err != nil {
+				return err
+			}
+			receipt, applied, err := receipts4spaceus.Begin(ctx, tx, params.SpaceWorkerParams, receipts4spaceus.Change{
+				ExtID: const4calendarius.ExtensionID, Tool: createHappeningTool, RequestID: request.RequestID, Content: content,
+			})
+			if err != nil {
+				return err
+			}
+			if applied != nil {
+				response, err = alreadyCreatedHappening(ctx, tx, params.Space.ID, applied)
+				return err
+			}
 			if err = dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
 				return err
+			}
+			happeningDto := &dbo4calendarius.HappeningDbo{
+				HappeningBase: request.Happening.HappeningBase,
+				// Tags were dropped here before: HappeningBrief did not carry them, so
+				// a create request's tags never reached the record. AC:tags-survive-a-create.
+				TagsField: with.TagsField{Tags: request.Happening.Tags},
+				WithRelatedAndIDs: dbo4linkage.WithRelatedAndIDs{
+					WithRelated: request.Happening.WithRelated,
+				},
 			}
 			// A new entry has no host or moderator yet, so a show role in the
 			// request needs the Space's owner or admins (show_role_grants.go).
@@ -101,12 +135,32 @@ func CreateHappening(
 			// The caller's related map is stored as sent; its show-role keys get
 			// the server's created, never the caller's.
 			stampShowRoles(happeningDto.Related, ctx.User().GetUserID(), params.Started)
-			response, err = createHappeningTx(ctx, tx, happeningDto, params)
-			return
+			if response, err = createHappeningTx(ctx, tx, happeningDto, params); err != nil {
+				return err
+			}
+			response.Dbo = *happeningDto
+			return receipt.Save(ctx, tx, response.ID)
 		},
 	)
-	response.Dbo = *happeningDto
 	return
+}
+
+// alreadyCreatedHappening answers a repeated request with the current state of
+// the happening, or without it if it has been deleted.
+func alreadyCreatedHappening(
+	ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID, applied *receipts4spaceus.Applied,
+) (response dto4calendarius.CreateHappeningResponse, err error) {
+	response.AlreadyApplied = applied
+	for _, id := range applied.ResultIDs { // always one
+		happening := dbo4calendarius.NewHappeningEntry(spaceID, id)
+		if err = tx.Get(ctx, happening.Record); dalrecord.IsNotFound(err) {
+			return response, nil
+		} else if err != nil {
+			return response, fmt.Errorf("failed to get the happening of a repeated request: %w", err)
+		}
+		response.ID, response.Dbo = id, *happening.Data
+	}
+	return response, nil
 }
 
 func createHappeningTx(
