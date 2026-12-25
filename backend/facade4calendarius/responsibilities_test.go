@@ -246,6 +246,35 @@ func TestScheduledResponsibilityRefusesNonMemberMutation(t *testing.T) {
 	}
 }
 
+func TestScheduledResponsibilityOccurrencesRefuseNonMember(t *testing.T) {
+	ctx, _, f := newResponsibilityFacade(t)
+	created, err := f.CreateScheduledResponsibility(ctx, "alice", string(responsibilityTestSpace), calendariusmodels.CreateScheduledResponsibilityRequest{RequestID: "create-private", Spec: responsibilitySpec()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	member, err := f.ListResponsibilityOccurrences(ctx, "alice", string(responsibilityTestSpace), created.Responsibility.ID, from, to)
+	if err != nil || len(member) != 4 {
+		t.Fatalf("member occurrences = (%+v, %v)", member, err)
+	}
+	for _, tt := range []struct{ name, userID, spaceID, happeningID string }{
+		{"outsider", "outsider", string(responsibilityTestSpace), created.Responsibility.ID},
+		// A non-member must not learn whether a happening or a Space exists.
+		{"outsider, missing happening", "outsider", string(responsibilityTestSpace), "missing"},
+		{"outsider, missing space", "outsider", "no_such_space", created.Responsibility.ID},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := f.ListResponsibilityOccurrences(ctx, tt.userID, tt.spaceID, tt.happeningID, from, to)
+			if !errors.Is(err, contract4calendarius.ErrResponsibilityUnauthorized) {
+				t.Errorf("error = %v, want ErrResponsibilityUnauthorized", err)
+			}
+			if len(got) != 0 {
+				t.Errorf("returned %d occurrences to a non-member", len(got))
+			}
+		})
+	}
+}
+
 func TestResponsibilityOccurrenceExpansionHonoursFirstDate(t *testing.T) {
 	slot := &dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
 		Timing:  dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Time: "18:00"}, End: dbo4calendarius.DateTime{Time: "19:00"}},
