@@ -5,11 +5,10 @@ import (
 	"testing"
 
 	"github.com/crediterra/money"
+	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
-	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
-	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
@@ -80,27 +79,19 @@ func TestDeleteHappeningPrices_RetainOtherPrices(t *testing.T) {
 }
 
 func TestDeleteHappeningPricesTx_AppendRevisionFails(t *testing.T) {
-	ctx := context.Background()
-	uCtx := facade.NewUserContext(pricesTestUserID)
-	space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
-	spaceModule := dal4calendarius.NewCalendariusSpaceEntry(pricesTestSpaceID)
-	swp := dal4spaceus.NewSpaceWorkerParams(uCtx, pricesTestSpaceID)
-	swp.Space = space
 	params := &dal4calendarius.HappeningWorkerParams{
-		CalendariusSpaceWorkerParams: &dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]{
-			SpaceWorkerParams: swp,
-			SpaceModuleEntry:  spaceModule,
-		},
 		Happening: dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID),
 	}
 	params.Happening.Data.Prices = []*dbo4calendarius.HappeningPrice{
 		{ID: "p1", Term: dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitSingle, Length: 1}, Amount: money.NewAmount(money.CurrencyEUR, decimal.Decimal64p2(1000))},
 	}
-	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
 	req := dto4calendarius.DeleteHappeningPricesRequest{
 		PriceIDs: []string{"p1"},
 		Reason:   string(make([]byte, 501)), // reason > 500 characters
 	}
-	err := deleteHappeningPricesTx(userCtx, nil, params, req)
-	assert.Error(t, err)
+	err := runWithSpaceParams(t, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		params.CalendariusSpaceWorkerParams = spaceParams
+		return deleteHappeningPricesTx(ctx, tx, params, req)
+	})
+	assert.ErrorContains(t, err, "happening price revision is invalid")
 }

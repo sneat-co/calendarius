@@ -13,7 +13,6 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
-	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -223,13 +222,14 @@ func TestSetHappeningPrices_InvalidRequest(t *testing.T) {
 }
 
 func TestSetHappeningPricesTx_HappeningNotFound(t *testing.T) {
-	ctx := context.Background()
-	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
 	params := &dal4calendarius.HappeningWorkerParams{
 		Happening: dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID),
 	}
 	params.Happening.Record.SetError(dalrecord.ErrRecordNotFound)
-	err := setHappeningPricesTx(userCtx, nil, params, dto4calendarius.HappeningPricesRequest{})
+	err := runWithSpaceParams(t, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		params.CalendariusSpaceWorkerParams = spaceParams
+		return setHappeningPricesTx(ctx, tx, params, dto4calendarius.HappeningPricesRequest{})
+	})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "happening not found by key")
 }
@@ -323,8 +323,6 @@ func TestSetHappeningPricesTx_TooManyAttempts(t *testing.T) {
 	defer func() { randomID = oldRandomID }()
 	randomID = func(_ int) string { return "dup" }
 
-	ctx := context.Background()
-	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
 	params := &dal4calendarius.HappeningWorkerParams{
 		Happening: dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID),
 	}
@@ -340,24 +338,16 @@ func TestSetHappeningPricesTx_TooManyAttempts(t *testing.T) {
 			},
 		},
 	}
-	err := setHappeningPricesTx(userCtx, nil, params, req)
+	err := runWithSpaceParams(t, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		params.CalendariusSpaceWorkerParams = spaceParams
+		return setHappeningPricesTx(ctx, tx, params, req)
+	})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "too many attempts to generate unique requestPrice ContactID")
 }
 
 func TestSetHappeningPricesTx_AppendRevisionFails(t *testing.T) {
-	ctx := context.Background()
-	userCtx := facade.NewContextWithUserID(ctx, pricesTestUserID)
-	uCtx := facade.NewUserContext(pricesTestUserID)
-	space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
-	spaceModule := dal4calendarius.NewCalendariusSpaceEntry(pricesTestSpaceID)
-	swp := dal4spaceus.NewSpaceWorkerParams(uCtx, pricesTestSpaceID)
-	swp.Space = space
 	params := &dal4calendarius.HappeningWorkerParams{
-		CalendariusSpaceWorkerParams: &dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]{
-			SpaceWorkerParams: swp,
-			SpaceModuleEntry:  spaceModule,
-		},
 		Happening: dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID),
 	}
 	req := dto4calendarius.HappeningPricesRequest{
@@ -368,6 +358,9 @@ func TestSetHappeningPricesTx_AppendRevisionFails(t *testing.T) {
 		},
 		Reason: string(make([]byte, 501)), // reason > 500 characters triggers revision validation failure
 	}
-	err := setHappeningPricesTx(userCtx, nil, params, req)
-	assert.Error(t, err)
+	err := runWithSpaceParams(t, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, spaceParams *dal4calendarius.CalendariusSpaceWorkerParams) error {
+		params.CalendariusSpaceWorkerParams = spaceParams
+		return setHappeningPricesTx(ctx, tx, params, req)
+	})
+	assert.ErrorContains(t, err, "happening price revision is invalid")
 }
