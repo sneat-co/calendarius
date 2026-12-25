@@ -8,6 +8,7 @@ import (
 
 // RegisterHttpRoutes register calendarius routes
 func RegisterHttpRoutes(handle extension.HTTPHandleFunc) {
+	handle(http.MethodGet, "/v0/happenings/agenda", httpGetAgenda)
 	handle(http.MethodPost, "/v0/happenings/create_happening", httpPostCreateHappening)
 	handle(http.MethodPost, "/v0/happenings/update_happening_texts", httpUpdateHappeningTexts)
 	handle(http.MethodDelete, "/v0/happenings/delete_happening", httpDeleteHappening)
