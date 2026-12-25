@@ -5,12 +5,14 @@ import (
 
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/receipts4spaceus"
 	"github.com/strongo/validation"
 )
 
 // CreateHappeningRequest DTO
 type CreateHappeningRequest struct {
 	dto4spaceus.SpaceRequest
+	receipts4spaceus.WithRequestID
 	Happening *dbo4calendarius.HappeningBrief `json:"happening"`
 }
 
@@ -39,6 +41,9 @@ func (v CreateHappeningRequest) NormalizeTags() {
 func (v CreateHappeningRequest) Validate() error {
 	if err := v.SpaceRequest.Validate(); err != nil {
 		return fmt.Errorf("space request is not valid: %w", err)
+	}
+	if err := v.ValidateRequestID(); err != nil {
+		return err
 	}
 	if v.Happening == nil {
 		return validation.NewErrRequestIsMissingRequiredField("happening")
@@ -77,12 +82,20 @@ func (v CreateHappeningRequest) Validate() error {
 
 // CreateHappeningResponse DTO
 type CreateHappeningResponse struct {
-	ID  string                       `json:"id"`
-	Dbo dbo4calendarius.HappeningDbo `json:"dbo"`
+	// ID and Dbo are absent only if AlreadyApplied is set and the happening has
+	// been deleted since.
+	ID  string                       `json:"id,omitempty"`
+	Dbo dbo4calendarius.HappeningDbo `json:"dbo,omitzero"`
+	// AlreadyApplied is set if a request with the same requestID has created
+	// the happening before. Dbo is then its current state.
+	AlreadyApplied *receipts4spaceus.Applied `json:"alreadyApplied,omitempty"`
 }
 
 // Validate returns error if not valid
 func (v CreateHappeningResponse) Validate() error {
+	if v.AlreadyApplied != nil {
+		return nil // a stored record is a fact, valid or not
+	}
 	if v.ID == "" {
 		return validation.NewErrRecordIsMissingRequiredField("id")
 	}
