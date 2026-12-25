@@ -409,12 +409,39 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     }
   }
 
+  protected onDurationUnitsChanged(units: 'minutes' | 'hours'): void {
+    const durationMinutes = this.durationInMinutes();
+    this.durationUnits = units;
+    if (this.duration.dirty) {
+      // A person typed the number: it now counts the other units.
+      this.onDurationChanged();
+    } else {
+      this.showDuration(durationMinutes);
+    }
+  }
+
+  private durationInMinutes(): number {
+    const duration = Number(this.duration.value);
+    return this.durationUnits === 'hours'
+      ? Math.round(duration * 60)
+      : duration;
+  }
+
+  private showDuration(minutes: number): void {
+    // Two decimals of an hour are enough for durationInMinutes().
+    this.duration.setValue(
+      this.durationUnits === 'hours'
+        ? Math.round((minutes / 60) * 100) / 100
+        : minutes,
+    );
+  }
+
   private setEndTime(): void {
     const startTime = this.startTime.value as string;
     const startHour = Number(startTime.substring(0, 2));
     const startMin = Number(startTime.substring(3, 5));
 
-    const duration = Number(this.duration.value);
+    const duration = this.durationInMinutes();
 
     const day = 24 * 60;
     let end = startHour * 60 + startMin + duration;
@@ -432,7 +459,13 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     const endHour = toStr(~~(end / 60));
     const endMin = toStr(end % 60);
     const endTime = `${endHour}:${endMin}`;
-    this.timing.set({ ...this.timing(), end: { time: endTime } });
+    // The end date of a series is its last date ("Last on"), whatever the time.
+    const lastDate =
+      this.mode() === 'recurring' ? this.timing().end?.date : undefined;
+    this.timing.set({
+      ...this.timing(),
+      end: { time: endTime, ...(lastDate && { date: lastDate }) },
+    });
     this.endTime.setValue(endTime);
     this.emitTimingChanged('setEndTime');
   }
@@ -467,7 +500,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
 
     // An end earlier than the start is on the next day, see setEndTime().
     const durationMinutes = endAt - startAt + (endAt < startAt ? 24 * 60 : 0);
-    this.duration.setValue(durationMinutes);
+    this.showDuration(durationMinutes);
     this.timing.set({ ...this.timing(), durationMinutes });
   }
 

@@ -1,8 +1,25 @@
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, viewChild } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular';
 import { ErrorLogger } from '@sneat/core';
+import { ITiming } from '@sneat/extension-calendarius-contract';
 import { StartEndDatetimeFormComponent } from './start-end-datetime-form.component';
+
+// Binds the timing like HappeningSlotFormComponent: what the form changes comes
+// back to it.
+@Component({
+  template: `<sneat-start-end-datetime-form
+    mode="recurring"
+    [date]="undefined"
+    [timing]="timing"
+    (timingChange)="timing = $event"
+  />`,
+  imports: [StartEndDatetimeFormComponent],
+})
+class HostComponent {
+  timing: ITiming = { start: { time: '23:00' }, end: { time: '23:30' } };
+  readonly form = viewChild.required(StartEndDatetimeFormComponent);
+}
 
 describe('StartEndDatetimeFormComponent', () => {
   let component: StartEndDatetimeFormComponent;
@@ -16,7 +33,7 @@ describe('StartEndDatetimeFormComponent', () => {
           provide: ErrorLogger,
           useValue: { logError: vi.fn(), logErrorHandler: () => vi.fn() },
         },
-        { provide: ModalController, useValue: { dismiss: vi.fn() } },
+        { provide: ModalController, useValue: { dismiss: vi.fn().mockResolvedValue(true) } },
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     })
@@ -43,6 +60,7 @@ describe('StartEndDatetimeFormComponent', () => {
     ['23:30', 120, '01:30'],
     ['00:30', 24 * 60, '24:30'],
   ])('ends an event at %s for %i minutes at %s', (start, minutes, end) => {
+    fixture.componentRef.setInput('mode', 'single');
     fixture.componentRef.setInput('timing', {});
     component['startTime'].setValue(start);
     component['duration'].setValue(minutes);
@@ -69,4 +87,139 @@ describe('StartEndDatetimeFormComponent', () => {
     expect(component['duration'].value).toBe(minutes);
     expect(component.timing().durationMinutes).toBe(minutes);
   });
+
+  describe('duration in hours', () => {
+    // As typed by a person, which marks the field as changed.
+    const type = (value: number) => {
+      component['duration'].setValue(value);
+      component['duration'].markAsDirty();
+      component['onDurationChanged']();
+      handBack();
+    };
+    const choose = (units: 'minutes' | 'hours') => {
+      component['onDurationUnitsChanged'](units);
+      handBack();
+    };
+    // The parent hands the changed timing back.
+    const handBack = () => component['onTimingChange']();
+
+    beforeEach(() => {
+      fixture.componentRef.setInput('mode', 'recurring');
+      fixture.componentRef.setInput('date', undefined);
+      fixture.componentRef.setInput('timing', {
+        start: { time: '18:00' },
+        end: { time: '19:00' },
+      });
+      fixture.detectChanges();
+    });
+
+    const expectTiming = (end: string, durationMinutes: number) => {
+      expect(component.timing().end?.time).toBe(end);
+      expect(component.timing().durationMinutes).toBe(durationMinutes);
+    };
+
+    it('is 2 hours if the unit is chosen first', () => {
+      choose('hours');
+      expect(component['duration'].value).toBe(1); // the default hour
+      type(2);
+      expectTiming('20:00', 120);
+      expect(component['duration'].value).toBe(2);
+    });
+
+    it('is 2 hours if the number is typed first', () => {
+      type(2);
+      expectTiming('18:02', 2);
+      choose('hours');
+      expectTiming('20:00', 120);
+      expect(component['duration'].value).toBe(2);
+      choose('minutes');
+      expectTiming('18:02', 2);
+    });
+
+    it('can be a part of an hour', () => {
+      choose('hours');
+      type(1.5);
+      expectTiming('19:30', 90);
+      expect(component['duration'].value).toBe(1.5);
+    });
+
+    it('keeps every minute of an end that was picked', () => {
+      choose('hours');
+      for (let minutes = 1; minutes < 60; minutes++) {
+        const time = `18:${minutes < 10 ? '0' : ''}${minutes}`;
+        component['endTime'].setValue(time);
+        component['onEndTimeChanged']();
+        handBack();
+        component['onDurationChanged']();
+        handBack();
+        expectTiming(time, minutes);
+      }
+    });
+
+    it('waits for a start time', () => {
+      fixture.componentRef.setInput('timing', {});
+      fixture.detectChanges();
+      component['startTime'].setValue('');
+      choose('hours');
+      type(3);
+      component['setStartTime']('10:00');
+      handBack();
+      expectTiming('13:00', 180);
+    });
+  });
+
+  describe('the last date of a series', () => {
+    const setUp = (mode: 'recurring' | 'single') => {
+      fixture.componentRef.setInput('mode', mode);
+      fixture.componentRef.setInput('date', undefined);
+      fixture.componentRef.setInput('timing', {
+        start: { time: '18:00' },
+        end: { time: '19:00', date: '2027-06-01' },
+      });
+      fixture.detectChanges();
+    };
+
+    it.each([
+      ['duration', () => component['onDurationChanged'](), '19:00'],
+      ['start time', () => component['onStartTimeChanged'](), '19:00'],
+      ['picked start time', () => component['setStartTime']('20:00'), '21:00'],
+      ['shifted start time', () => component['addToStart']({ hours: 1 }), '20:00'],
+      ['end time', () => component['onEndTimeChanged'](), '19:00'],
+    ])('stays after a change of the %s', (_, change, time) => {
+      setUp('recurring');
+      change();
+      expect(component.timing().end).toEqual({ time, date: '2027-06-01' });
+    });
+
+    // A single event has the date on which it ends, which the duration sets.
+    it('is not kept for a single event', () => {
+      setUp('single');
+      component['onDurationChanged']();
+      expect(component.timing().end).toEqual({ time: '19:00' });
+    });
+  });
+
+  it.each([
+    ['minutes', 60, '00:00', 60],
+    ['minutes', 180, '02:00', 180],
+    ['hours', 2, '01:00', 120],
+  ] as const)(
+    'keeps a duration in %s of %i past midnight when the timing is bound again',
+    (units, value, end, durationMinutes) => {
+      const host = TestBed.createComponent(HostComponent);
+      host.detectChanges();
+      const form = host.componentInstance.form();
+      form['onDurationUnitsChanged'](units);
+      form['duration'].setValue(value);
+      form['onDurationChanged']();
+      host.changeDetectorRef.markForCheck();
+      host.detectChanges();
+      expect(form['duration'].value).toBe(value);
+      expect(host.componentInstance.timing).toEqual({
+        start: { time: '23:00' },
+        end: { time: end },
+        durationMinutes,
+      });
+    },
+  );
 });

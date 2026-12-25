@@ -59,7 +59,8 @@
             <ion-select
               slot="end"
               interface="popover"
-              [(ngModel)]="durationUnits"
+              [ngModel]="durationUnits"
+              (ngModelChange)="onDurationUnitsChanged($event)"
             >
               <ion-select-option value="minutes">minutes</ion-select-option>
               <ion-select-option value="hours">hours</ion-select-option>
@@ -267,7 +268,8 @@
               <ion-select
                 slot="end"
                 interface="popover"
-                [(ngModel)]="durationUnits"
+                [ngModel]="durationUnits"
+                (ngModelChange)="onDurationUnitsChanged($event)"
               >
                 <ion-select-option value="minutes">minutes</ion-select-option>
                 <ion-select-option value="hours">hours</ion-select-option>
