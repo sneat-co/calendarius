@@ -5,12 +5,12 @@ go 1.27.0
 require (
 	cloud.google.com/go/firestore v1.30.0
 	github.com/crediterra/money v0.4.4
-	github.com/dal-go/dalgo v0.105.7
+	github.com/dal-go/dalgo v0.105.8
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
-	github.com/sneat-co/sneat-core-modules v0.144.13
+	github.com/sneat-co/sneat-core-modules v0.144.15
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.31.1
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
-	github.com/sneat-co/sneat-go-core v0.94.2
+	github.com/sneat-co/sneat-go-core v0.94.4
 	github.com/sneat-co/sneat-go-core/convo v0.1.0
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
 	github.com/stretchr/testify v1.12.1
@@ -34,9 +34,9 @@ require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/longrunning v1.5.0 // indirect
-	github.com/RoaringBitmap/roaring/v2 v2.36.0 // indirect
+	github.com/RoaringBitmap/roaring/v2 v2.37.0 // indirect
 	github.com/alexsergivan/transliterator v1.0.1 // indirect
-	github.com/bits-and-blooms/bitset v1.29.0 // indirect
+	github.com/bits-and-blooms/bitset v1.30.1 // indirect
 	github.com/bots-go-framework/bots-fw-store v0.14.2 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
