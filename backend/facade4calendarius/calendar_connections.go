@@ -32,6 +32,7 @@ type CalendarCipher interface {
 type CalendarConnections struct {
 	Cipher          CalendarCipher
 	SubscriptionURL string
+	Google          *GoogleOptions
 }
 
 type feedSelection struct {
@@ -45,6 +46,7 @@ type feedSelection struct {
 }
 
 type calendarSettings struct {
+	Google         googleSettings
 	Feeds          []feedSelection
 	LastFetchWrite time.Time
 }
@@ -83,7 +85,7 @@ func (c CalendarConnections) load(ctx context.Context, tx dal.ReadTransaction, u
 }
 
 func (c CalendarConnections) save(ctx context.Context, tx dal.ReadwriteTransaction, p *privateSettings) error {
-	if len(p.Feeds) > 10 {
+	if p.connections() > 10 || len(p.Google.Selections) > 50 {
 		return errCalendarLimit
 	}
 	raw, _ := json.Marshal(p.calendarSettings)
@@ -129,7 +131,7 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 	if err := r.Validate(); err != nil {
 		return result, err
 	}
-	if !c.appleEnabled() {
+	if !c.appleEnabled() && (r.Action != "status" || !c.googleEnabled()) {
 		return result, nil
 	}
 	db, err := facade.GetSneatDB(ctx)
@@ -138,10 +140,14 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 	}
 	user := ctx.User()
 	err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		result = dto4calendarius.CalendarConnections{AppleAvailable: true}
+		result = dto4calendarius.CalendarConnections{AppleAvailable: c.appleEnabled()}
 		p, err := c.load(ctx, tx, user.GetUserID())
 		if err != nil {
 			return err
+		}
+		if c.googleEnabled() {
+			status := p.Google.status(r.SpaceID, time.Now())
+			result.Google = &status
 		}
 		i := p.feed(r.SpaceID)
 		if r.Action == "apple_remove" {
@@ -150,6 +156,11 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 			}
 			p.Feeds = slices.Delete(p.Feeds, i, i+1)
 			return c.save(ctx, tx, p)
+		}
+		if r.Action != "status" {
+			if r.OtherID != p.Google.ID || p.Google.selection(r.SpaceID) >= 0 && !r.AllowOverlap {
+				return facade.ErrConflict
+			}
 		}
 		var sel = feedSelection{SpaceID: r.SpaceID, HappeningIDs: r.HappeningIDs, ShowTitle: r.ShowTitle}
 		if r.Action == "status" {
@@ -165,7 +176,7 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 			if i >= 0 || r.ConnectionID != "" {
 				return facade.ErrConflict
 			}
-			if len(p.Feeds) >= 10 {
+			if p.connections() >= 10 {
 				result.Problem = "You already have 10 calendar links. Revoke one before adding another."
 				return nil
 			}

@@ -10,6 +10,8 @@ type CalendarCommand struct {
 	dto4spaceus.SpaceRequest
 	Action       string `json:"action"`
 	ConnectionID string `json:"connectionID,omitempty"`
+	OtherID      string `json:"otherID,omitempty"`
+	AllowOverlap bool   `json:"allowOverlap,omitempty"`
 	Offset       int    `json:"offset,omitempty"`
 	Preview      bool   `json:"preview,omitempty"`
 	Discover     bool   `json:"discover,omitempty"`
@@ -45,20 +47,21 @@ func (r CalendarCommand) Validate() error {
 // CalendarConnections contains no provider grants or reusable subscription
 // links. A fresh Apple URL is disclosed once on issue or rotation.
 type CalendarConnections struct {
-	Offset         int              `json:"offset,omitempty"`
-	More           bool             `json:"more,omitempty"`
-	Limited        bool             `json:"limited,omitempty"`
-	OtherLinks     []OtherLink      `json:"otherLinks,omitempty"`
-	Paused         string           `json:"paused,omitempty"`
-	Zone           string           `json:"zone,omitempty"`
-	From           string           `json:"from,omitempty"`
-	To             string           `json:"to,omitempty"`
-	Choices        []CalendarChoice `json:"choices,omitempty"`
-	Warnings       []string         `json:"warnings,omitempty"`
-	AppleAvailable bool             `json:"appleAvailable"`
-	Apple          *Subscription    `json:"apple,omitempty"`
-	IssuedURL      string           `json:"issuedURL,omitempty"`
-	Problem        string           `json:"problem,omitempty"`
+	Google         *GoogleCalendarStatus `json:"google,omitempty"`
+	Offset         int                   `json:"offset,omitempty"`
+	More           bool                  `json:"more,omitempty"`
+	Limited        bool                  `json:"limited,omitempty"`
+	OtherLinks     []OtherLink           `json:"otherLinks,omitempty"`
+	Paused         string                `json:"paused,omitempty"`
+	Zone           string                `json:"zone,omitempty"`
+	From           string                `json:"from,omitempty"`
+	To             string                `json:"to,omitempty"`
+	Choices        []CalendarChoice      `json:"choices,omitempty"`
+	Warnings       []string              `json:"warnings,omitempty"`
+	AppleAvailable bool                  `json:"appleAvailable"`
+	Apple          *Subscription         `json:"apple,omitempty"`
+	IssuedURL      string                `json:"issuedURL,omitempty"`
+	Problem        string                `json:"problem,omitempty"`
 }
 
 type OtherLink struct {
