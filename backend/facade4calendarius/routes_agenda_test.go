@@ -71,12 +71,15 @@ func withStatus(status string, happening *dbo4calendarius.HappeningDbo) *dbo4cal
 }
 
 func (env *apiEnv) setDay(date, happeningID string, change dbo4calendarius.SlotAdjustment) {
-	env.set(dbo4calendarius.NewCalendarDayKey(envSpace, date), &dbo4calendarius.CalendarDayDbo{
-		HappeningIDs: []string{happeningID},
-		HappeningAdjustments: map[string]*dbo4calendarius.HappeningAdjustment{
-			happeningID: {Slots: map[string]*dbo4calendarius.SlotAdjustment{"s1": &change}},
-		},
-	})
+	day := env.loadDay(date)
+	day.Data.HappeningIDs = append(day.Data.HappeningIDs, happeningID)
+	if day.Data.HappeningAdjustments == nil {
+		day.Data.HappeningAdjustments = make(map[string]*dbo4calendarius.HappeningAdjustment)
+	}
+	day.Data.HappeningAdjustments[happeningID] = &dbo4calendarius.HappeningAdjustment{
+		Slots: map[string]*dbo4calendarius.SlotAdjustment{"s1": &change},
+	}
+	env.set(day.Key, day.Data)
 }
 
 func movedAgendaFixture(id, origin, destination, start, end, zone string) dbo4calendarius.MovedOccurrence {
@@ -91,7 +94,7 @@ func movedAgendaFixture(id, origin, destination, start, end, zone string) dbo4ca
 func (env *apiEnv) setIndexedAgendaMoves(moves ...dbo4calendarius.MovedOccurrence) {
 	days := make(map[string]*dbo4calendarius.CalendarDayDbo)
 	for _, move := range moves {
-		days[move.Start.Date] = &dbo4calendarius.CalendarDayDbo{}
+		days[move.Start.Date] = env.loadDay(move.Start.Date).Data
 	}
 	for _, move := range moves {
 		day := days[move.Start.Date]
@@ -506,7 +509,11 @@ func TestAgendaNamesWhatItCannotPlace(t *testing.T) {
 				env.setDay(day, "bad", dbo4calendarius.SlotAdjustment{Adjustment: tt.change})
 			}
 			response := env.agenda(agendaQuery(day, day, "Europe/Dublin"))
-			assert.Equal(t, []dto4calendarius.AgendaUnreadable{{EventID: "bad", Title: "T", When: tt.when, Reason: tt.reason}}, response.Unreadable)
+			want := dto4calendarius.AgendaUnreadable{EventID: "bad", Title: "T", When: tt.when, Reason: tt.reason}
+			if ref := dbo4calendarius.ProjectSingleCalendar(envSpace, tt.happening).Ref; ref != nil && ref.DateMin == "" {
+				want.Title, want.When = "", ""
+			}
+			assert.Equal(t, []dto4calendarius.AgendaUnreadable{want}, response.Unreadable)
 			assert.Equal(t, []string{"good 2027-01-11T10:00:00+00:00 2027-01-11T11:00:00+00:00"}, lines(response.Events))
 		})
 	}
@@ -611,7 +618,7 @@ func TestAgendaFindsAnEventAmongManyOthers(t *testing.T) {
 		all[fmt.Sprintf("old%03d", i)] = once("Old", date, "10:00", "", "11:00")
 	}
 	env.setHappenings(all)
-	// The longest agenda has more dates than one query can take.
+	// Unrelated dates do not consume the agenda page.
 	response := env.agenda(agendaQuery("2027-01-11", "2027-03-14", "Europe/Dublin"))
 	assert.Equal(t, []string{"wanted 2027-03-14T10:00:00+00:00 2027-03-14T11:00:00+00:00"}, lines(response.Events))
 }
@@ -767,7 +774,7 @@ func TestAgendaOfAMissingSpace(t *testing.T) {
 }
 
 func TestAgendaFailsIfItCannotReadEverything(t *testing.T) {
-	for _, what := range []string{"spaces", "ext", "days", "query"} {
+	for _, what := range []string{"spaces", "ext", "days", "happenings"} {
 		t.Run(what, func(t *testing.T) {
 			env := newAPIEnv(t)
 			env.setTennis()

@@ -578,7 +578,7 @@ func checkContact(contact dalrecord.Record, spaceID coretypes.SpaceID, contactID
 // storeCalendarDay saves a day record a reservation write changed (removing
 // holds or leases), or deletes it when nothing remains on it.
 func storeCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry) error {
-	if len(day.Data.HappeningAdjustments) == 0 && len(day.Data.HappeningIDs) == 0 && len(day.Data.MovedHere) == 0 {
+	if day.Data.IsEmpty() {
 		if err := tx.Delete(ctx, day.Key); err != nil {
 			return fmt.Errorf("failed to delete calendar day record: %w", err)
 		}

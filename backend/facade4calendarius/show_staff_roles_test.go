@@ -84,10 +84,11 @@ func TestPreparedMemberStaffRollbackAndRetry(t *testing.T) {
 			first := plan.Apply(ctx)
 			copied := *plan
 			require.Equal(t, first, copied.Apply(ctx))
-			require.Equal(t, 1, observed.writes)
 			if duringApply {
+				require.Equal(t, 1, observed.writes)
 				require.ErrorIs(t, first, failure)
 			} else {
+				require.Equal(t, 2, observed.writes)
 				require.NoError(t, first)
 			}
 			return failure
@@ -177,7 +178,7 @@ func TestPreparedMemberStaffRejectsIncompleteProofs(t *testing.T) {
 	require.NoError(t, inTx(ctx, db, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		state, err := port.readShowRoleContext(ctx, tx, testShowRef, ErrShowStaffGrantDenied, true)
 		require.NoError(t, err)
-		_, err = state.prepareStaffUpdate(tx, pricesTestUserID, readerHost, "some-user", " invalid role")
+		_, err = state.prepareStaffUpdate(ctx, tx, pricesTestUserID, readerHost, "some-user", " invalid role")
 		require.Error(t, err)
 		return nil
 	}))

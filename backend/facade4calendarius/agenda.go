@@ -7,8 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,21 +22,6 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/validation"
-)
-
-const (
-	// agendaMarginDays is how far the recorded date of an event can be from the
-	// dates on which it is on in the agenda's time zone: zones are up to 26
-	// hours apart, a stored time can be past 23:59, and an event can run past
-	// midnight.
-	agendaMarginDays = 4
-	// agendaLookbackDays is how long before the agenda a one-off event may have
-	// begun to be found by its start alone. `dates` holds the first and the last
-	// day of an event, never those between, and create_happening records only
-	// the first.
-	agendaLookbackDays = 366
-	// agendaDatesPerQuery is Firestore's limit for array-contains-any.
-	agendaDatesPerQuery = 30
 )
 
 var errAgendaChanged = fmt.Errorf("%w: the agenda has changed since the page before: start again without a cursor", facade.ErrConflict)
@@ -83,10 +66,7 @@ func readAgenda(
 	if err != nil {
 		return nil, err
 	}
-	if err = a.readRecurring(ctx, tx, request.SpaceID); err != nil {
-		return nil, err
-	}
-	if err = a.readSingles(ctx, tx, request.SpaceID); err != nil {
+	if err = a.readCalendar(ctx, tx, request.SpaceID); err != nil {
 		return nil, err
 	}
 	a.sort()
@@ -113,8 +93,6 @@ func newAgenda(request dto4calendarius.AgendaRequest, spaceZone string) (*agenda
 	}
 	a := &agenda{
 		from: request.From, to: request.To, zone: zone, fallback: zone,
-		firstDate: addDays(request.From, -agendaMarginDays),
-		lastDate:  addDays(request.To, agendaMarginDays),
 	}
 	a.start, _ = agendaInstant(request.From, "00:00", "", zone)
 	a.end, _ = agendaInstant(addDays(request.To, 1), "00:00", "", zone)
@@ -124,14 +102,11 @@ func newAgenda(request dto4calendarius.AgendaRequest, spaceZone string) (*agenda
 	return a, nil
 }
 
-// readRecurring adds the recurring happenings. The Calendarius Space record
-// has a brief of every one of them.
-func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) error {
+// readCalendar loads the schedule, then shares keyed day reads across singles,
+// recurring adjustments and moved destinations.
+func (a *agenda) readCalendar(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) error {
 	space := dal4calendarius.NewCalendariusSpaceEntry(spaceID)
-	if err := tx.Get(ctx, space.Record); err != nil {
-		if record.IsNotFound(err) {
-			return nil
-		}
+	if err := tx.Get(ctx, space.Record); err != nil && !record.IsNotFound(err) {
 		return fmt.Errorf("failed to read the calendar of the space: %w", err)
 	}
 	var weekly []agendaSlot
@@ -152,15 +127,31 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 			records = append(records, day.Record)
 		}
 	}
+	// A civil day key may refer to a time in any supported time zone. Share
+	// the smallest date envelope for those instants with recurring reads.
+	singleDates := dbo4calendarius.PossibleMovedDates(a.start, a.end)
+	if len(singleDates) == 0 {
+		// A time-zone change can skip a whole date. Date-only entries still
+		// appear on the date requested, even when it held no instants.
+		singleDates = datesBetween(a.from, a.to)
+	}
+	for _, date := range singleDates {
+		addDay(date)
+	}
+	addHappening := func(id string) {
+		if happenings[id] == nil {
+			happening := dbo4calendarius.NewHappeningEntry(spaceID, id)
+			happenings[id] = happening.Data
+			records = append(records, happening.Record)
+		}
+	}
 	for _, s := range weekly {
 		for _, date := range s.dates {
 			addDay(date)
 		}
-		// Only the happening's own record has the legacy cancellations.
-		if len(s.dates) != 0 && happenings[s.eventID] == nil {
-			happening := dbo4calendarius.NewHappeningEntry(spaceID, s.eventID)
-			happenings[s.eventID] = happening.Data
-			records = append(records, happening.Record)
+		// Only the authoritative series keeps the legacy cancellations.
+		if len(s.dates) != 0 {
+			addHappening(s.eventID)
 		}
 	}
 	if len(weekly) != 0 {
@@ -168,14 +159,22 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 			addDay(date)
 		}
 	}
-	if len(records) == 0 {
-		return nil
+	for id, ref := range space.Data.SingleRefs {
+		switch {
+		case ref.DateMin == "" && ref.DateMax == "":
+			// Active and canceled undated Events are diagnosed by key without
+			// loading their title, details or any unrelated full record.
+			a.addUnreadable(id, "", "", agendaNoDate)
+		case ref.Overlaps(singleDates[0], singleDates[len(singleDates)-1]):
+			addHappening(id)
+		}
 	}
-	// A record that does not exist leaves its data empty: an ordinary day, or
-	// an old series that has only a brief.
+	// Missing days and old brief-only series leave empty data in the batch.
 	if err := tx.GetMulti(ctx, records); err != nil {
-		return fmt.Errorf("failed to read calendar days: %w", err)
+		return fmt.Errorf("failed to read calendar days or happenings: %w", err)
 	}
+	a.addSingles(space.Data.SingleRefs, singleDates, days, happenings)
+
 	movedBrief := func(moved dbo4calendarius.MovedOccurrence) *dbo4calendarius.CalendarHappeningBrief {
 		brief := space.Data.GetRecurringHappeningBrief(moved.HappeningID)
 		if brief == nil || brief.Type != dbo4calendarius.HappeningTypeRecurring ||
@@ -217,53 +216,40 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 	return nil
 }
 
-// readSingles adds the one-off happenings.
-//
-// The queries are bounded by the dates of the agenda, except the one for
-// Events. Each has equality conditions or a range on one field, so all of them
-// use Firestore's automatic indexes. The others check the status afterwards,
-// because a condition beside a range would need a composite index.
-func (a *agenda) readSingles(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) error {
-	from := func() dal.IQueryBuilder {
-		return dal.NewQueryBuilder(dal.From(happeningsCollectionRef(spaceID)))
-	}
-	queries := []dal.IQueryBuilder{
-		// Those that began earlier and may still be on.
-		from().WhereField("dateMin", dal.GreaterOrEqual, addDays(a.firstDate, -agendaLookbackDays)).
-			WhereField("dateMin", dal.LessThen, a.firstDate),
-	}
-	// Only an Event may have no date yet, and Firestore cannot find a record by
-	// a field that it lacks. This also finds Events of any length. (dalgo has no
-	// query for one of several values of a field.)
-	for _, status := range []string{dbo4calendarius.HappeningStatusActive, dbo4calendarius.HappeningStatusCanceled} {
-		queries = append(queries, from().WhereField("type", dal.Equal, dbo4calendarius.HappeningTypeSingle).
-			WhereField("kind", dal.Equal, dbo4calendarius.HappeningKindEvent).
-			WhereField("status", dal.Equal, status))
-	}
-	// Those with a recorded day in the range: how the apps read a day.
-	for dates := range slices.Chunk(datesBetween(a.firstDate, a.lastDate), agendaDatesPerQuery) {
-		queries = append(queries, from().WhereArrayContainsAny("dates", dates))
-	}
-	happenings := make(map[string]*dbo4calendarius.HappeningDbo)
-	for _, query := range queries {
-		q := query.SelectIntoRecord(func() record.Record {
-			return record.NewRecordWithIncompleteKey(happeningsCollection, reflect.String, new(dbo4calendarius.HappeningDbo))
-		})
-		records, err := dal.ExecuteQueryAndReadAllToRecords(ctx, q, tx)
-		if err != nil {
-			return fmt.Errorf("failed to query single happenings: %w", err)
-		}
-		for _, rec := range records {
-			id, _ := rec.Key().ID.(string)
-			happenings[id], _ = rec.Data().(*dbo4calendarius.HappeningDbo)
+// addSingles combines the slots of short happenings across the fetched days.
+// Long happenings are represented only by their relevant keyed detail reads.
+func (a *agenda) addSingles(refs map[string]dbo4calendarius.SingleCalendarRef, dates []string,
+	days map[string]*dbo4calendarius.CalendarDayDbo, happenings map[string]*dbo4calendarius.HappeningDbo,
+) {
+	singles := make(map[string]*dbo4calendarius.HappeningBase)
+	for _, date := range dates {
+		for id, brief := range days[date].Singles {
+			if brief == nil || brief.Type != dbo4calendarius.HappeningTypeSingle {
+				continue
+			}
+			if _, hasRef := refs[id]; hasRef {
+				continue
+			}
+			base := brief.HappeningBase()
+			if current := singles[id]; current != nil {
+				for slotID, slot := range base.Slots {
+					current.Slots[slotID] = slot
+				}
+			} else {
+				singles[id] = &base
+			}
 		}
 	}
 	for id, happening := range happenings {
-		if a.mayTouch(happening) {
-			a.addHappening(id, &happening.HappeningBase)
+		if _, hasRef := refs[id]; hasRef && happening.Type == dbo4calendarius.HappeningTypeSingle {
+			singles[id] = &happening.HappeningBase
 		}
 	}
-	return nil
+	for id, happening := range singles {
+		if happening.Status == dbo4calendarius.HappeningStatusActive || happening.Status == dbo4calendarius.HappeningStatusCanceled {
+			a.addHappening(id, happening)
+		}
+	}
 }
 
 // page returns the items after offset. A cursor names how many items came

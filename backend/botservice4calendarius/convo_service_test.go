@@ -190,33 +190,33 @@ func TestCreateEvent_WithParticipants(t *testing.T) {
 	}
 }
 
-type failSecondTx struct {
+type failParticipantLookupTx struct {
 	dal.ReadwriteTransaction
-	count int
 }
 
-func (f *failSecondTx) GetMulti(ctx context.Context, records []dalrecord.Record) error {
-	f.count++
-	if f.count > 1 {
-		return errors.New("simulated error on subsequent read")
+func (f *failParticipantLookupTx) GetMulti(ctx context.Context, records []dalrecord.Record) error {
+	for _, record := range records {
+		if record.Key().Collection() == "contacts" {
+			return errors.New("simulated participant lookup error")
+		}
 	}
 	return f.ReadwriteTransaction.GetMulti(ctx, records)
 }
 
-type failSecondDB struct {
+type failParticipantLookupDB struct {
 	dal.DB
 }
 
-func (d *failSecondDB) RunReadwriteTransaction(ctx context.Context, f func(ctx context.Context, tx dal.ReadwriteTransaction) error, options ...dal.TransactionOption) error {
+func (d *failParticipantLookupDB) RunReadwriteTransaction(ctx context.Context, f func(ctx context.Context, tx dal.ReadwriteTransaction) error, options ...dal.TransactionOption) error {
 	return d.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return f(ctx, &failSecondTx{ReadwriteTransaction: tx})
+		return f(ctx, &failParticipantLookupTx{ReadwriteTransaction: tx})
 	}, options...)
 }
 
 func TestCreateEvent_AddParticipantsError(t *testing.T) {
 	ctx, rawDb := newTestContextWithDB(t)
 
-	wrapperDb := &failSecondDB{DB: rawDb}
+	wrapperDb := &failParticipantLookupDB{DB: rawDb}
 	ctxWithErrDb := facade.NewContextWithUserID(facade.WithSneatDB(ctx, wrapperDb), testUserID)
 
 	service := New(resolverStub{})

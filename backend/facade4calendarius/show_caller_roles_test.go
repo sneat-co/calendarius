@@ -465,7 +465,7 @@ func TestPreparedCallerInvalidLinkageCommand(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = prepared.plan(tx, outsiderUser, outsiderUser, outsiderContact, " caller", false)
+		_, err = prepared.plan(ctx, tx, outsiderUser, outsiderUser, outsiderContact, " caller", false)
 		return err
 	})
 	require.Error(t, err)

@@ -42,7 +42,7 @@ func TestMovedOccurrenceRemainsOnDestinationAfterSeriesEdit(t *testing.T) {
 	view, err := newAgenda(dto4calendarius.AgendaRequest{From: destination, To: destination}, "UTC")
 	require.NoError(t, err)
 	require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		return view.readRecurring(ctx, tx, pricesTestSpaceID)
+		return view.readCalendar(ctx, tx, pricesTestSpaceID)
 	}))
 	require.Len(t, view.items, 1)
 	require.Equal(t, "2027-02-03T12:00:00+00:00", view.items[0].Start)
@@ -230,7 +230,7 @@ func TestMovedOccurrenceDiscoveryHasSameReadCountForFiveAndHundredMoves(t *testi
 			agenda, err := newAgenda(dto4calendarius.AgendaRequest{From: date, To: date}, "UTC")
 			require.NoError(t, err)
 			require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-				return agenda.readRecurring(ctx, moveCountTx{ReadTransaction: tx, counts: counts}, pricesTestSpaceID)
+				return agenda.readCalendar(ctx, moveCountTx{ReadTransaction: tx, counts: counts}, pricesTestSpaceID)
 			}))
 			require.ElementsMatch(t, displayDays(from.AddDate(0, 0, -8), 10), counts.keys)
 			require.Len(t, agenda.items, n+1)
@@ -380,7 +380,7 @@ func TestRecurringAgendaReadsRequestedAndOvernightDaysWithoutSourceHalo(t *testi
 		require.NoError(t, err)
 		counts := &moveReadCounts{t: t}
 		require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-			return a.readRecurring(ctx, moveCountTx{ReadTransaction: tx, counts: counts}, pricesTestSpaceID)
+			return a.readCalendar(ctx, moveCountTx{ReadTransaction: tx, counts: counts}, pricesTestSpaceID)
 		}))
 		day, err := time.Parse(time.DateOnly, tc.request)
 		require.NoError(t, err)
@@ -441,7 +441,7 @@ func TestMovedOccurrenceReadsSourceOnlyForAmbiguousDublinEnd(t *testing.T) {
 	agenda, err := newAgenda(dto4calendarius.AgendaRequest{From: movedDate, To: movedDate, TimeZone: "Europe/Dublin"}, "Europe/Dublin")
 	require.NoError(t, err)
 	require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		return agenda.readRecurring(ctx, tx, pricesTestSpaceID)
+		return agenda.readCalendar(ctx, tx, pricesTestSpaceID)
 	}))
 	agenda.sort()
 	require.Equal(t, "2026-10-25T01:30:00+01:00", agenda.items[0].Start)
@@ -450,7 +450,7 @@ func TestMovedOccurrenceReadsSourceOnlyForAmbiguousDublinEnd(t *testing.T) {
 	_, err = reader.ExpandOccurrences(ctx, target.SpaceID, id, "Europe/Dublin", firstFold, firstFold.Add(time.Minute))
 	require.ErrorIs(t, err, counts.failure)
 	require.ErrorIs(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		return agenda.readRecurring(ctx, moveCountTx{ReadTransaction: tx, counts: counts}, pricesTestSpaceID)
+		return agenda.readCalendar(ctx, moveCountTx{ReadTransaction: tx, counts: counts}, pricesTestSpaceID)
 	}), counts.failure)
 
 	for _, bad := range []time.Time{{}, time.Date(0, 8, 1, 0, 0, 0, 0, time.UTC), time.Date(10000, 1, 10, 0, 0, 0, 0, time.UTC), firstFold.Add(time.Hour)} {
@@ -614,7 +614,7 @@ func TestAgendaFiltersCandidateOutsidePartialLocalDate(t *testing.T) {
 	a, err := newAgenda(dto4calendarius.AgendaRequest{From: date, To: date, TimeZone: "Pacific/Kiritimati"}, "UTC")
 	require.NoError(t, err)
 	require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		return a.readRecurring(ctx, tx, pricesTestSpaceID)
+		return a.readCalendar(ctx, tx, pricesTestSpaceID)
 	}))
 	require.Empty(t, a.items) // Sunday 12:00 UTC is Monday in the display zone.
 }

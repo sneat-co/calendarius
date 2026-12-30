@@ -25,9 +25,8 @@ const (
 // The zero value is a dry run that counts every Calendarius day record without
 // writing or deleting anything.
 type DeleteAllCalendarDaysOptions struct {
-	// Apply deletes every matched spaces/{spaceID}/ext/calendarius/days/{dayID}
-	// record. When false (the default), nothing is deleted and Result reports
-	// the exact per-space counts that Apply would delete.
+	// Apply deletes matched day records that contain no one-off calendar data.
+	// Dry runs report matched and protected counts.
 	Apply bool
 	// BatchSize bounds the number of deletes per read-write transaction.
 	// Values <= 0 default to 200; values > 400 are capped at 400 to stay below
@@ -45,6 +44,8 @@ type DeleteAllCalendarDaysResult struct {
 	Deleted int `json:"deleted"`
 	// SkippedOtherCollections counts "days" documents outside spaces/*/ext/calendarius/days/*.
 	SkippedOtherCollections int `json:"skippedOtherCollections,omitempty"`
+	// Protected counts calendar day records with one-off entries.
+	Protected int `json:"protected,omitempty"`
 	// BySpace maps each spaceID to the number of matched Calendarius day records in that space.
 	BySpace map[string]int `json:"bySpace,omitempty"`
 	// FailedBatches records per-batch errors encountered during Apply while continuing remaining batches.
@@ -64,8 +65,8 @@ type calendarDayTarget struct {
 //
 // In dry-run mode (options.Apply == false), no writes occur and the returned
 // result carries the exact counts by space for operator confirmation.
-// In apply mode (options.Apply == true), matched records are deleted in bounded
-// read-write transactions. Re-running after apply is idempotent.
+// Apply rechecks each candidate in a bounded transaction and protects every
+// record with one-off entries. Re-running after apply is idempotent.
 func DeleteAllCalendarDays(ctx context.Context, db dal.DB, options DeleteAllCalendarDaysOptions) (result DeleteAllCalendarDaysResult, err error) {
 	if db == nil {
 		return result, errors.New("delete all calendar days: db is nil")
@@ -109,6 +110,11 @@ func DeleteAllCalendarDays(ctx context.Context, db dal.DB, options DeleteAllCale
 			result.BySpace = make(map[string]int)
 		}
 		result.BySpace[spaceID]++
+		if dayContainsSingles(rec) {
+			result.Protected++
+			continue
+		}
+
 		targets = append(targets, calendarDayTarget{spaceID: spaceID, dayID: dayID, key: rec.Key()})
 	}
 
@@ -132,11 +138,28 @@ func DeleteAllCalendarDays(ctx context.Context, db dal.DB, options DeleteAllCale
 		}
 		end := min(start+batchSize, len(targets))
 		batch := targets[start:end]
+		var deleted, protected int
 		if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			deleted, protected = 0, 0
+			days := make([]dalrecord.Record, 0, len(batch))
 			for _, target := range batch {
-				if err := tx.Delete(ctx, target.key); err != nil {
+				days = append(days, dalrecord.NewRecordWithData(target.key, new(map[string]any)))
+			}
+			if err := tx.GetMulti(ctx, days); err != nil {
+				return err
+			}
+			for _, day := range days {
+				if !day.Exists() {
+					continue
+				}
+				if dayContainsSingles(day) {
+					protected++
+					continue
+				}
+				if err := tx.Delete(ctx, day.Key()); err != nil {
 					return err
 				}
+				deleted++
 			}
 			return nil
 		}); err != nil {
@@ -148,12 +171,22 @@ func DeleteAllCalendarDays(ctx context.Context, db dal.DB, options DeleteAllCale
 			result.FailedBatches = append(result.FailedBatches, fmt.Sprintf("%s/%s..%s/%s: %v", first.spaceID, first.dayID, last.spaceID, last.dayID, err))
 			continue
 		}
-		result.Deleted += len(batch)
+		result.Deleted += deleted
+		result.Protected += protected
 	}
 	if len(result.FailedBatches) > 0 {
 		return result, fmt.Errorf("delete all calendar days: %d batch(es) failed: %s", len(result.FailedBatches), strings.Join(result.FailedBatches, "; "))
 	}
 	return result, nil
+}
+
+func dayContainsSingles(day dalrecord.Record) bool {
+	field := (*day.Data().(*map[string]any))[dbo4calendarius.SinglesField]
+	if field == nil {
+		return false
+	}
+	singles, ok := field.(map[string]any)
+	return !ok || len(singles) != 0
 }
 
 // calendariusDayLocation extracts (spaceID, dayID) from a parent-chained

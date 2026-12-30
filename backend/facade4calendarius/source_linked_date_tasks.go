@@ -131,10 +131,19 @@ func (*SourceLinkedDateTaskProvider) PlanSourceLinkedDateTask(ctx context.Contex
 				return err
 			}
 		}
+		calendar, err := dal4calendarius.PlanSingleCalendarChange(txCtx, tx, spaceID, happeningID,
+			dbo4calendarius.ProjectSingleCalendar(spaceID, happening), dbo4calendarius.ProjectSingleCalendar(spaceID, next), params)
+		if err != nil {
+			return err
+		}
 		mutation := calendariusmodels.SourceLinkedDateTaskMutation{Task: after, Disposition: "changed"}
 		receiptData := &dbo4calendarius.SourceLinkedDateTaskReceiptDbo{Fingerprint: fingerprint, Mutation: mutation, CreatedAt: now}
 		revisionData := &dbo4calendarius.SourceLinkedDateTaskRevisionDbo{Before: before, After: after, OperationID: request.OperationID, ActorUserID: actorUserID, CreatedAt: now}
 		prepared = &preparedSourceLinkedDateTaskMutation{result: mutation, tx: tx, apply: func(applyCtx context.Context, applyTx dal.ReadwriteTransaction) error {
+			if err := calendar.Apply(applyCtx, applyTx); err != nil {
+				return err
+			}
+
 			if happeningRecord.Exists() {
 				if e := applyTx.Set(applyCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(spaceID, happeningID), next)); e != nil {
 					return e

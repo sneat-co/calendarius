@@ -2,14 +2,12 @@ package facade4calendarius
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
-	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 )
 
 const (
@@ -19,8 +17,6 @@ const (
 	// An occurrence of a weekly series that lasts longer than a week would
 	// overlap the next one.
 	agendaMaxOccurrence = 7 * 24 * time.Hour
-	// agendaMaxMinutes (about a century) keeps time.Duration from overflowing.
-	agendaMaxMinutes = 100 * 366 * 24 * 60
 )
 
 // agendaReason says in the answer why an event cannot be placed.
@@ -51,8 +47,6 @@ type agenda struct {
 	from, to   string
 	zone       *time.Location
 	start, end time.Time // [start, end)
-	// firstDate and lastDate are from and to with agendaMarginDays.
-	firstDate, lastDate string
 	// fallback is the zone of events that have none.
 	fallback *time.Location
 
@@ -263,60 +257,13 @@ func changedTiming(timing, change dbo4calendarius.Timing) dbo4calendarius.Timing
 	return timing
 }
 
-// agendaEnd returns the end of an event that starts at start. An end is a time
-// on the clock, so a night shift from 23:00 to 07:00 ends at 07:00 also when
-// the clocks change.
-func agendaEnd(start time.Time, timing dbo4calendarius.Timing, zone *time.Location) (end time.Time, reason agendaReason) {
-	if timing.DurationInMinutes < 0 || timing.DurationInMinutes > agendaMaxMinutes {
-		return end, agendaBadLength
-	}
-	endDate := cmp.Or(timing.End.Date, timing.Start.Date)
-	if timing.End.Time == "" {
-		if timing.DurationInMinutes == 0 && endDate != timing.Start.Date {
-			return end, agendaBadEnd
-		}
-		return start.Add(time.Duration(cmp.Or(timing.DurationInMinutes, defaultSlotDurationMinutes)) * time.Minute), agendaPlaced
-	}
-	endMinutes, ok := dbo4calendarius.ClockMinutes(timing.End.Time)
-	if !ok {
-		return end, agendaBadEnd
-	}
-	if startMinutes, _ := dbo4calendarius.ClockMinutes(timing.Start.Time); timing.End.Date == "" && timing.EndUTCOffset == "" && endMinutes < startMinutes {
-		endDate = addDays(endDate, 1)
-	}
-	end, ok = agendaInstant(endDate, timing.End.Time, timing.EndUTCOffset, zone)
-	if !ok {
-		return end, agendaBadEnd
-	}
-	if end.Before(start) {
-		// On the clock it may still end later: an event from 01:45 to 02:00 in
-		// an hour that a clock change skips starts at 02:45.
-		wallStart, _ := agendaInstant(timing.Start.Date, timing.Start.Time, "", time.UTC)
-		wallEnd, _ := agendaInstant(endDate, timing.End.Time, "", time.UTC)
-		if wallEnd.Before(wallStart) {
-			return end, agendaEndsEarly
-		}
-		end = start.Add(wallEnd.Sub(wallStart))
-	}
-	return end, agendaPlaced
+func agendaEnd(start time.Time, timing dbo4calendarius.Timing, zone *time.Location) (time.Time, agendaReason) {
+	end, reason := dbo4calendarius.TimedSlotEnd(start, timing, zone)
+	return end, agendaReason(reason)
 }
 
-// agendaInstant is a local time in zone, or at utcOffset if there is one.
 func agendaInstant(date, clock, utcOffset string, zone *time.Location) (time.Time, bool) {
-	minutes, ok := dbo4calendarius.ClockMinutes(clock)
-	if !ok || !isAgendaDate(date) {
-		return time.Time{}, false
-	}
-	const day = 24 * 60
-	date, minutes = addDays(date, minutes/day), minutes%day
-	if utcOffset != "" {
-		at, err := eventStartInstant(calendariusmodels.EventHappeningSpec{
-			Date: date, Time: fmt.Sprintf("%02d:%02d", minutes/60, minutes%60), UTCOffset: utcOffset,
-		})
-		return at, err == nil
-	}
-	at, _ := time.Parse(time.DateOnly, date)
-	return calendariusmodels.ResolveLocalTime(at.Year(), at.Month(), at.Day(), minutes/60, minutes%60, zone), true
+	return dbo4calendarius.SlotInstant(date, clock, utcOffset, zone)
 }
 
 // storedWhen shows the stored days, dates and times of a slot, so that a person
@@ -332,23 +279,6 @@ func storedWhen(timing dbo4calendarius.Timing, weekdays []dbo4calendarius.Weekda
 func isAgendaDate(date string) bool {
 	parsed, err := time.Parse(time.DateOnly, date)
 	return err == nil && parsed.Year() >= 1
-}
-
-// mayTouch reports whether a one-off happening can be on the agenda, by its
-// dates alone. It keeps old happenings that cannot be placed out of every
-// agenda of the next year.
-func (a *agenda) mayTouch(happening *dbo4calendarius.HappeningDbo) bool {
-	dates := slices.Clone(happening.Dates)
-	for _, slot := range happening.Slots {
-		if slot != nil {
-			dates = append(dates, slot.Start.Date, slot.End.Date)
-			if slot.DurationInMinutes > 24*60 {
-				return true
-			}
-		}
-	}
-	dates = slices.DeleteFunc(dates, func(date string) bool { return date == "" })
-	return len(dates) == 0 || slices.Min(dates) <= a.lastDate && slices.Max(dates) >= a.firstDate
 }
 
 func (a *agenda) addTimed(s agendaSlot, localDate string, start, end time.Time) {

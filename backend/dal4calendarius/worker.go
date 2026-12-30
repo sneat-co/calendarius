@@ -184,8 +184,15 @@ func happeningSpaceWorker(
 			}
 		}
 
+		before := dbo4calendarius.ProjectSingleCalendar(request.SpaceID, params.Happening.Data)
 		if err = happeningWorker(ctx, tx, params); err != nil {
 			return err
+		}
+		if params.Happening.Record.Exists() && params.briefMayHaveChanged() {
+			after := dbo4calendarius.ProjectSingleCalendar(request.SpaceID, params.Happening.Data)
+			if err = WriteSingleCalendarChange(ctx, tx, moduleSpaceParams, request.SpaceID, request.HappeningID, before, after); err != nil {
+				return err
+			}
 		}
 		if err = SaveHappeningUpdates(ctx, tx, params); err != nil {
 			return err

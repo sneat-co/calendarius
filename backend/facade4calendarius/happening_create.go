@@ -230,7 +230,10 @@ func insertHappeningTx(
 	if err = happeningDbo.Validate(); err != nil {
 		return fmt.Errorf("happening record is not valid for insertion: %w", err)
 	}
-	//panic("spaceDates: " + strings.Join(happeningDbo.TeamDates, ","))
+	if err = dal4calendarius.WriteSingleCalendarChange(ctx, tx, params, params.Space.ID, happeningID,
+		dbo4calendarius.SingleCalendarProjection{}, dbo4calendarius.ProjectSingleCalendar(params.Space.ID, happeningDbo)); err != nil {
+		return err
+	}
 	if err = tx.Insert(ctx, record); err != nil {
 		return fmt.Errorf("failed to insert new happening record: %w", err)
 	}

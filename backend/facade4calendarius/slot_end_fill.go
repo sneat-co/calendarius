@@ -12,7 +12,7 @@ import (
 // mirrors the calendar UI's default duration so callers that only know "when it
 // starts" (e.g. eventus events) can create a happening without inventing an end
 // time of their own.
-const defaultSlotDurationMinutes = 60
+const defaultSlotDurationMinutes = dbo4calendarius.DefaultSlotDurationMinutes
 
 // fillOnceSlotEnds derives the end time of every "once" slot that has a start
 // time but no end time, from the slot's DurationInMinutes (defaulting to

@@ -26,6 +26,7 @@ const DaysCollection = "days"
 // - changed slot locations
 // - changed slot participants
 type CalendarDayDbo struct {
+	Singles              map[string]*SingleCalendarBrief `json:"singles,omitempty" firestore:"singles,omitempty"`
 	MovedHere            []MovedOccurrence               `json:"movedHere,omitempty" firestore:"movedHere,omitempty"`
 	HappeningIDs         []string                        `json:"happeningIDs,omitempty" firestore:"happeningIDs,omitempty"`
 	HappeningAdjustments map[string]*HappeningAdjustment `json:"happeningAdjustments,omitempty" firestore:"happeningAdjustments,omitempty"`
@@ -46,9 +47,14 @@ func (v CalendarDayDbo) GetAdjustment(happeningID, slotID string) (
 	return happeningAdjustment, nil
 }
 
+// IsEmpty is true when the day has no single events, moves or adjustments.
+func (v CalendarDayDbo) IsEmpty() bool {
+	return len(v.Singles) == 0 && len(v.MovedHere) == 0 && len(v.HappeningIDs) == 0 && len(v.HappeningAdjustments) == 0
+}
+
 // Validate returns error if not valid
 func (v CalendarDayDbo) Validate() error {
-	if len(v.HappeningIDs) == 0 && (len(v.MovedHere) == 0 || len(v.HappeningAdjustments) != 0) {
+	if len(v.HappeningIDs) == 0 && (len(v.HappeningAdjustments) != 0 || (len(v.MovedHere) == 0 && len(v.Singles) == 0)) {
 		return validation.NewErrRecordIsMissingRequiredField("happeningIDs")
 	}
 	for happeningID, adjustment := range v.HappeningAdjustments {

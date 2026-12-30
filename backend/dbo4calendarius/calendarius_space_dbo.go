@@ -67,6 +67,7 @@ const RecurringHappeningsField = "recurringHappenings"
 const SlotsField = "slots"
 
 type CalendariusSpaceDbo struct {
+	SingleRefs          map[string]SingleCalendarRef       `json:"singleRefs,omitempty" firestore:"singleRefs,omitempty"`
 	RecurringHappenings map[string]*CalendarHappeningBrief `json:"recurringHappenings,omitempty" firestore:"recurringHappenings,omitempty"`
 }
 

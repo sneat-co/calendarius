@@ -160,7 +160,17 @@ type failInsertMockTx struct {
 	err error
 }
 
-func (tx failInsertMockTx) Insert(context.Context, dalrecord.Record, ...dal.InsertOption) error {
+func (tx failInsertMockTx) GetMulti(_ context.Context, records []dalrecord.Record) error {
+	for _, record := range records {
+		record.SetError(dalrecord.ErrRecordNotFound)
+	}
+	return nil
+}
+
+func (tx failInsertMockTx) Insert(_ context.Context, record dalrecord.Record, _ ...dal.InsertOption) error {
+	if record.Key().Collection() == dbo4calendarius.DaysCollection {
+		return nil
+	}
 	return tx.err
 }
 

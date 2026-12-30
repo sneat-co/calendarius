@@ -22,6 +22,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/require"
 	"github.com/strongo/strongoapp/with"
 )
 
@@ -108,7 +109,14 @@ func TestSourceLinkedDateTaskCreateReplayRescheduleAndComplete(t *testing.T) {
 		}
 		return result
 	}
+	readDay := func(date string) *dbo4calendarius.CalendarDayDbo {
+		day := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, date)
+		require.NoError(t, db.Get(ctx, day.Record))
+		return day.Data
+	}
 	created := apply(linkedDateTaskRequest("due-create", "2026-09-30", 0, calendariusmodels.SourceLinkedDateTaskActive))
+	require.Contains(t, readDay("2026-09-30").Singles, created.Task.HappeningID)
+
 	if created.Task.Revision != 1 || created.Task.HappeningID == "" {
 		t.Fatalf("created=%+v", created)
 	}
@@ -129,6 +137,9 @@ func TestSourceLinkedDateTaskCreateReplayRescheduleAndComplete(t *testing.T) {
 		t.Fatal(err)
 	}
 	updated := apply(linkedDateTaskRequest("due-move", "2026-10-05", 1, calendariusmodels.SourceLinkedDateTaskActive))
+	require.NotContains(t, readDay("2026-09-30").Singles, created.Task.HappeningID)
+	require.Contains(t, readDay("2026-10-05").Singles, created.Task.HappeningID)
+
 	if updated.Task.HappeningID != created.Task.HappeningID || updated.Task.Revision != 2 {
 		t.Fatalf("updated=%+v", updated)
 	}
@@ -144,6 +155,8 @@ func TestSourceLinkedDateTaskCreateReplayRescheduleAndComplete(t *testing.T) {
 		t.Fatalf("source relationship direction is incorrect: %+v", sourceLink)
 	}
 	completed := apply(linkedDateTaskRequest("due-complete", "", 2, calendariusmodels.SourceLinkedDateTaskCompleted))
+	require.NotContains(t, readDay("2026-10-05").Singles, created.Task.HappeningID)
+
 	if completed.Task.Revision != 3 {
 		t.Fatalf("completed=%+v", completed)
 	}
@@ -226,7 +239,7 @@ func (m *mockDateTaskTx) GetMulti(ctx context.Context, records []dalrecord.Recor
 }
 
 func (m *mockDateTaskTx) Insert(ctx context.Context, record dalrecord.Record, opts ...dal.InsertOption) error {
-	if m.failInsert {
+	if m.failInsert && record.Key().Collection() == happeningsCollection {
 		return errors.New("simulated insert error")
 	}
 	if m.failRevisionInsert && record.Key().Collection() == "linkedDateTaskRevisions" {

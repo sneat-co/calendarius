@@ -45,6 +45,10 @@ func deleteHappeningTx(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, 
 		}
 	}
 	if params.Happening.Record.Exists() {
+		if err = dal4calendarius.WriteSingleCalendarChange(ctx, tx, params.CalendariusSpaceWorkerParams, request.SpaceID, request.HappeningID,
+			dbo4calendarius.ProjectSingleCalendar(request.SpaceID, entry), dbo4calendarius.SingleCalendarProjection{}); err != nil {
+			return err
+		}
 		if err = tx.Delete(ctx, params.Happening.Key); err != nil {
 			return fmt.Errorf("failed to delete happening record: %w", err)
 		}

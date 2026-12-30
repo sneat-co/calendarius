@@ -11,6 +11,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
@@ -93,7 +94,7 @@ func (v *ShowEntries) PrepareShowStaffRoleInTx(ctx context.Context, tx dal.Readw
 		}
 	}
 
-	return p.prepareStaffUpdate(tx, actorUID, targetContactID, targetUID, role)
+	return p.prepareStaffUpdate(ctx, tx, actorUID, targetContactID, targetUID, role)
 }
 
 // PrepareShowGuestInTx gives the guest role on the show entry to the user
@@ -135,10 +136,11 @@ func (v *ShowEntries) PrepareShowGuestInTx(ctx context.Context, tx dal.Readwrite
 	if err != nil {
 		return nil, err
 	}
-	return p.prepareStaffUpdate(tx, inviterUID, guest.contactID, guestUID, dbo4calendarius.HappeningParticipantRoleGuest)
+	return p.prepareStaffUpdate(ctx, tx, inviterUID, guest.contactID, guestUID, dbo4calendarius.HappeningParticipantRoleGuest)
 }
 
-func (p *showRoleContext) prepareStaffUpdate(tx dal.ReadwriteTransaction, actorUID, targetContactID, targetUID, role string) (*PreparedShowStaffRole, error) {
+func (p *showRoleContext) prepareStaffUpdate(ctx context.Context, tx dal.ReadwriteTransaction, actorUID, targetContactID, targetUID, role string) (*PreparedShowStaffRole, error) {
+	beforeCalendar := dbo4calendarius.ProjectSingleCalendar(p.ref.SpaceID, p.entry)
 	var updates []update.Update
 	if roleKey(p.entry.Related, targetContactID, role) == nil {
 		_, err := processDirectedRelatedCommand(&p.entry.WithRelated, time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{ItemRef: facade4contactus.NewContactRefSameSpace(targetContactID), Add: &dbo4linkage.RolesCommand{RolesOfItem: []string{role}}})
@@ -151,19 +153,33 @@ func (p *showRoleContext) prepareStaffUpdate(tx dal.ReadwriteTransaction, actorU
 		updates = append(updates, update.ByFieldName("userIDs", append(slices.Clone(p.entry.UserIDs), targetUID)))
 	}
 	updates = append(updates, dbo4linkage.UpdateRelatedIDs(p.ref.SpaceID, &p.entry.WithRelated, &p.entry.WithRelatedIDs)...)
-	return preparedStaffUpdate(tx, dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID), updates), nil
+	return p.prepareStaffWrite(ctx, tx, updates, beforeCalendar)
 }
-func preparedStaffUpdate(tx dal.ReadwriteTransaction, key *record.Key, updates []update.Update) *PreparedShowStaffRole {
+func (p *showRoleContext) prepareStaffWrite(ctx context.Context, tx dal.ReadwriteTransaction, updates []update.Update,
+	before dbo4calendarius.SingleCalendarProjection,
+) (*PreparedShowStaffRole, error) {
+	calendar, err := p.planShowCalendar(ctx, tx, before)
+	if err != nil {
+		return nil, err
+	}
+	key := dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID)
 	var once sync.Once
-	var err error
 	return &PreparedShowStaffRole{apply: func(ctx context.Context) error {
 		once.Do(func() {
 			if len(updates) > 0 {
 				err = tx.Update(ctx, key, updates)
 			}
+			if err == nil {
+				err = calendar.Apply(ctx, tx)
+			}
 		})
 		return err
-	}}
+	}}, nil
+}
+
+func (p *showRoleContext) planShowCalendar(ctx context.Context, tx dal.ReadwriteTransaction, before dbo4calendarius.SingleCalendarProjection) (dal4calendarius.SingleCalendarWritePlan, error) {
+	return dal4calendarius.PlanSingleCalendarChange(ctx, tx, p.ref.SpaceID, p.ref.ShowID,
+		before, dbo4calendarius.ProjectSingleCalendar(p.ref.SpaceID, p.entry), nil)
 }
 
 // ShowRoleHolders lists, sorted, the contacts holding role on the show entry,
@@ -207,6 +223,7 @@ func (v *ShowEntries) PrepareRemoveShowStaffRoleInTx(ctx context.Context, tx dal
 	if !p.authority.mayChange(actor, role) {
 		return nil, ErrShowStaffGrantDenied
 	}
+	beforeCalendar := dbo4calendarius.ProjectSingleCalendar(p.ref.SpaceID, p.entry)
 	var updates []update.Update
 	if roleKey(p.entry.Related, targetContactID, role) != nil {
 		updates, err = processDirectedRelatedCommand(&p.entry.WithRelated, time.Now().UTC(), actorUID, dbo4linkage.RelationshipItemRolesCommand{
@@ -232,7 +249,7 @@ func (v *ShowEntries) PrepareRemoveShowStaffRoleInTx(ctx context.Context, tx dal
 			updates = append(updates, update.ByFieldName("userIDs", p.entry.UserIDs))
 		}
 	}
-	return preparedStaffUpdate(tx, dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID), updates), nil
+	return p.prepareStaffWrite(ctx, tx, updates, beforeCalendar)
 }
 
 // contactUserID is the user a contact is bound to: from its brief, or, when

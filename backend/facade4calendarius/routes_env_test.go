@@ -154,17 +154,53 @@ func (env *apiEnv) removeMember(user string) {
 	}
 }
 
-// setHappenings stores happenings and the briefs of the recurring ones.
+// setHappenings stores synthetic authoritative records and their calendar projections.
 func (env *apiEnv) setHappenings(happenings map[string]*dbo4calendarius.HappeningDbo) {
 	env.t.Helper()
-	calendar := &dbo4calendarius.CalendariusSpaceDbo{RecurringHappenings: make(map[string]*dbo4calendarius.CalendarHappeningBrief)}
+	calendar := &dbo4calendarius.CalendariusSpaceDbo{
+		RecurringHappenings: make(map[string]*dbo4calendarius.CalendarHappeningBrief),
+		SingleRefs:          make(map[string]dbo4calendarius.SingleCalendarRef),
+	}
+	days := make(map[string]dbo4calendarius.CalendarDayEntry)
 	for id, happening := range happenings {
 		env.set(dbo4calendarius.NewHappeningKey(envSpace, id), happening)
 		if happening.Type == dbo4calendarius.HappeningTypeRecurring {
 			calendar.RecurringHappenings[id] = dbo4calendarius.NewCalendarHappeningBriefFromDbo(happening)
 		}
+		index := dbo4calendarius.ProjectSingleCalendar(envSpace, happening)
+		if index.Ref != nil {
+			calendar.SingleRefs[id] = *index.Ref
+		}
+		dates := slices.Clone(happening.Dates)
+		for date := range index.Days {
+			dates = append(dates, date)
+		}
+		for _, date := range dates {
+			if _, exists := days[date]; !exists {
+				days[date] = env.loadDay(date)
+				if days[date].Data.Singles == nil {
+					days[date].Data.Singles = make(map[string]*dbo4calendarius.SingleCalendarBrief)
+				}
+			}
+			delete(days[date].Data.Singles, id)
+			if brief := index.Days[date]; brief != nil {
+				days[date].Data.Singles[id] = brief
+			}
+		}
 	}
 	env.set(dbo4spaceus.NewSpaceModuleKey(envSpace, const4calendarius.ExtensionID), calendar)
+	for _, day := range days {
+		env.set(day.Key, day.Data)
+	}
+}
+
+func (env *apiEnv) loadDay(date string) dbo4calendarius.CalendarDayEntry {
+	env.t.Helper()
+	day := dbo4calendarius.NewCalendarDayEntry(envSpace, date)
+	if err := env.db.Get(context.Background(), day.Record); !dalrecord.IsNotFound(err) {
+		require.NoError(env.t, err)
+	}
+	return day
 }
 
 // setTennis stores "tennis", every Tuesday at 18:00, with a price, "swim",
@@ -246,7 +282,9 @@ type envDB struct {
 	attempts int
 	// failRead, if set, is asked before every read in a transaction, with the
 	// collection, or "query".
-	failRead func(collection string) error
+	failRead             func(collection string) error
+	observeRead          func(dalrecord.Record)
+	forbidReadAfterWrite bool
 	// writes counts the writes of the transactions that committed.
 	writes int
 }
@@ -293,8 +331,11 @@ func (db *envDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, 
 }
 
 func (db *envDB) checkRead(records ...dalrecord.Record) error {
-	if db.failRead != nil {
-		for _, r := range records {
+	for _, r := range records {
+		if db.observeRead != nil {
+			db.observeRead(r)
+		}
+		if db.failRead != nil {
 			if err := db.failRead(r.Key().Collection()); err != nil {
 				return err
 			}
@@ -338,10 +379,23 @@ type envTx struct {
 }
 
 func (tx *envTx) Get(ctx context.Context, r dalrecord.Record) error {
+	if tx.db.forbidReadAfterWrite && tx.writes != 0 {
+		return errors.New("Firestore rejects reads after writes")
+	}
 	if err := tx.db.checkRead(r); err != nil {
 		return err
 	}
 	return tx.ReadwriteTransaction.Get(ctx, r)
+}
+
+func (tx *envTx) GetMulti(ctx context.Context, records []dalrecord.Record) error {
+	if tx.db.forbidReadAfterWrite && tx.writes != 0 {
+		return errors.New("Firestore rejects reads after writes")
+	}
+	if err := tx.db.checkRead(records...); err != nil {
+		return err
+	}
+	return tx.ReadwriteTransaction.GetMulti(ctx, records)
 }
 
 func (tx *envTx) Set(ctx context.Context, r dalrecord.Record) error {

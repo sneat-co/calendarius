@@ -126,7 +126,7 @@ func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTran
 	if !changed {
 		return nil
 	}
-	if len(calendarDay.Data.HappeningAdjustments) == 0 && len(calendarDay.Data.HappeningIDs) == 0 && len(calendarDay.Data.MovedHere) == 0 {
+	if calendarDay.Data.IsEmpty() {
 		if err := tx.Delete(ctx, calendarDay.Key); err != nil {
 			return fmt.Errorf("failed to delete calendar day record: %w", err)
 		}

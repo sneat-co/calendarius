@@ -157,6 +157,11 @@ func (v *EventHappeningsFacade) CreateEventHappening(
 			}
 			_ = receipt.Validate()
 
+			if err = dal4calendarius.WriteSingleCalendarChange(txCtx, tx, params, space, happeningID,
+				dbo4calendarius.SingleCalendarProjection{}, dbo4calendarius.ProjectSingleCalendar(space, dbo)); err != nil {
+				return err
+			}
+
 			if parentID != "" {
 				if err = tx.Set(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(space, parentID), overrides[parentID])); err != nil {
 					return fmt.Errorf("persist hierarchy parent: %w", err)
@@ -284,6 +289,7 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 			if err = ensureEventAuditAbsent(txCtx, tx, space, auditID); err != nil {
 				return err
 			}
+			beforeCalendar := dbo4calendarius.ProjectSingleCalendar(space, dbo)
 			spec := current.Spec()
 			applyEventHappeningPatch(&spec, request)
 			planChanged := spec != current.Spec()
@@ -320,6 +326,10 @@ func (v *EventHappeningsFacade) UpdateEventHappening(
 			}
 			if err = params.SpaceModuleEntry.Data.Validate(); err != nil {
 				return fmt.Errorf("invalid Calendarius Space projection: %w", err)
+			}
+			if err = dal4calendarius.WriteSingleCalendarChange(txCtx, tx, params, space, happeningID,
+				beforeCalendar, dbo4calendarius.ProjectSingleCalendar(space, dbo)); err != nil {
+				return err
 			}
 			if err = tx.Set(txCtx, dalrecord.NewRecordWithData(dbo4calendarius.NewHappeningKey(space, happeningID), dbo)); err != nil {
 				return fmt.Errorf("persist Event Happening update: %w", err)

@@ -326,3 +326,69 @@ func (c *callbackRWDB) RunReadwriteTransaction(ctx context.Context, fn dal.RWTxW
 	}
 	return err
 }
+
+type beforeCalendarCleanupDB struct {
+	dal.DB
+	before  func(context.Context, dal.ReadwriteTransaction) error
+	readErr error
+}
+
+func (v beforeCalendarCleanupDB) RunReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker, opts ...dal.TransactionOption) error {
+	if v.before != nil {
+		if err := v.DB.RunReadwriteTransaction(ctx, v.before); err != nil {
+			return err
+		}
+	}
+	return v.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return worker(ctx, cleanupDayReadTx{ReadwriteTransaction: tx, err: v.readErr})
+	}, opts...)
+}
+
+type cleanupDayReadTx struct {
+	dal.ReadwriteTransaction
+	err error
+}
+
+func (v cleanupDayReadTx) GetMulti(ctx context.Context, records []dalrecord.Record) error {
+	if v.err != nil {
+		return v.err
+	}
+	return v.ReadwriteTransaction.GetMulti(ctx, records)
+}
+
+func TestDeleteCalendarDaysProtectsSinglesFromRetirement(t *testing.T) {
+	ctx := context.Background()
+	db := sneatcoretesting.NewInMemoryTestDB()
+	const space = "protection"
+	ensureSingle := func(ctx context.Context, tx dal.ReadwriteTransaction, key *dalrecord.Key) error {
+		return tx.Set(ctx, dalrecord.NewRecordWithData(key, &map[string]any{"singles": map[string]any{"e": map[string]any{"title": "keep"}}}))
+	}
+	first := dbo4calendarius.NewCalendarDayKey(space, "2027-03-27")
+	second := dbo4calendarius.NewCalendarDayKey(space, "2027-03-28")
+	third := dbo4calendarius.NewCalendarDayKey(space, "2027-03-29")
+	seedCalendarDay(t, db, space, "2027-03-28")
+	seedCalendarDay(t, db, space, "2027-03-29")
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return ensureSingle(ctx, tx, first)
+	}))
+	dry, err := DeleteAllCalendarDays(ctx, db, DeleteAllCalendarDaysOptions{})
+	require.NoError(t, err)
+	require.Equal(t, 1, dry.Protected)
+	require.Zero(t, dry.Deleted)
+	before := beforeCalendarCleanupDB{DB: db, before: func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		if err := ensureSingle(ctx, tx, second); err != nil {
+			return err
+		}
+		return tx.Delete(ctx, third)
+	}}
+	actual, err := DeleteAllCalendarDays(ctx, before, DeleteAllCalendarDaysOptions{Apply: true})
+	require.NoError(t, err)
+	require.Equal(t, 2, actual.Protected)
+	require.Zero(t, actual.Deleted)
+	for _, key := range []*dalrecord.Key{first, second} {
+		require.NoError(t, db.Get(ctx, dalrecord.NewRecordWithData(key, new(map[string]any))))
+	}
+	seedCalendarDay(t, db, space, "2027-03-30")
+	_, err = DeleteAllCalendarDays(ctx, beforeCalendarCleanupDB{DB: db, readErr: errors.New("reread lost")}, DeleteAllCalendarDaysOptions{Apply: true})
+	require.ErrorContains(t, err, "reread lost")
+}

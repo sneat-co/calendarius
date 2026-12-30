@@ -51,6 +51,6 @@ func (v *ShowEntries) PrepareRemoveCallerInvitationOutcomeInTx(ctx context.Conte
 	if unavailable {
 		return ShowCallerInvitationRemovalOutcome{IdentityUnavailable: true}, nil
 	}
-	plan, err := p.plan(tx, uid, uid, id, "", true)
+	plan, err := p.plan(ctx, tx, uid, uid, id, "", true)
 	return ShowCallerInvitationRemovalOutcome{Plan: plan}, err
 }

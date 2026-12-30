@@ -50,7 +50,7 @@ func TestExpandFindsFrozenZoneAfterSeriesAndSpaceZoneChange(t *testing.T) {
 	agenda, err := newAgenda(dto4calendarius.AgendaRequest{From: "2027-07-04", To: "2027-07-04"}, "UTC")
 	require.NoError(t, err)
 	require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		return agenda.readRecurring(ctx, tx, pricesTestSpaceID)
+		return agenda.readCalendar(ctx, tx, pricesTestSpaceID)
 	}))
 	require.True(t, agendaHasOriginal(agenda, target.Date))
 }
@@ -127,7 +127,7 @@ func TestAgendaElapsedOverlapAcrossShortCivilDayAndLegacyLongMove(t *testing.T) 
 			a, err := newAgenda(dto4calendarius.AgendaRequest{From: clock.endDate, To: clock.endDate}, "Europe/Dublin")
 			require.NoError(t, err)
 			require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-				return a.readRecurring(ctx, tx, pricesTestSpaceID)
+				return a.readCalendar(ctx, tx, pricesTestSpaceID)
 			}))
 			require.Len(t, a.items, 1)
 			require.Equal(t, target.Date, a.items[0].LocalDate)

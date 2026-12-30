@@ -12,6 +12,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
@@ -44,11 +45,12 @@ type CallerEndVerifier interface {
 // plan on transaction retry. No snapshot or mutable updates are exposed.
 // Keep the returned pointer: the plan contains sync.Once and must not be copied.
 type PreparedShowCaller struct {
-	tx      dal.ReadwriteTransaction
-	key     *record.Key
-	updates []update.Update
-	once    sync.Once
-	err     error
+	tx       dal.ReadwriteTransaction
+	key      *record.Key
+	updates  []update.Update
+	calendar dal4calendarius.SingleCalendarWritePlan
+	once     sync.Once
+	err      error
 }
 
 func (p *PreparedShowCaller) Apply(ctx context.Context) error {
@@ -59,6 +61,10 @@ func (p *PreparedShowCaller) Apply(ctx context.Context) error {
 		if len(p.updates) > 0 {
 			p.err = p.tx.Update(ctx, p.key, p.updates)
 		}
+		if p.err == nil {
+			p.err = p.calendar.Apply(ctx, p.tx)
+		}
+
 	})
 	return p.err
 }
@@ -92,7 +98,7 @@ func (v *ShowEntries) PrepareShowCallerInTx(ctx context.Context, tx dal.Readwrit
 	if err != nil {
 		return nil, err
 	}
-	return p.plan(tx, actorUID, targetUID, target.contactID, "caller", false)
+	return p.plan(ctx, tx, actorUID, targetUID, target.contactID, "caller", false)
 }
 
 // PrepareAcceptCallerInTx promotes an existing caller entitlement only after
@@ -118,7 +124,7 @@ func (v *ShowEntries) PrepareAcceptCallerInTx(ctx context.Context, tx dal.Readwr
 	if err = proof.VerifyCallerInvitation(ctx, tx, ref, callerUID); err != nil {
 		return nil, err
 	}
-	return p.plan(tx, callerUID, callerUID, caller.contactID, "speaker", false)
+	return p.plan(ctx, tx, callerUID, callerUID, caller.contactID, "speaker", false)
 }
 
 // PrepareEndCallerInTx removes only temporary caller/speaker keys. Other roles,
@@ -165,11 +171,12 @@ func (v *ShowEntries) PrepareEndCallerOutcomeInTx(ctx context.Context, tx dal.Re
 	if unavailable {
 		return ShowCallerEndOutcome{IdentityUnavailable: true}, nil
 	}
-	plan, err := p.plan(tx, callerUID, callerUID, contactID, "", true)
+	plan, err := p.plan(ctx, tx, callerUID, callerUID, contactID, "", true)
 	return ShowCallerEndOutcome{Plan: plan}, err
 }
 
-func (p *showRoleContext) plan(tx dal.ReadwriteTransaction, actorUID, targetUID, id, role string, end bool) (*PreparedShowCaller, error) {
+func (p *showRoleContext) plan(ctx context.Context, tx dal.ReadwriteTransaction, actorUID, targetUID, id, role string, end bool) (*PreparedShowCaller, error) {
+	beforeCalendar := dbo4calendarius.ProjectSingleCalendar(p.ref.SpaceID, p.entry)
 	var updates []update.Update
 	path := []string{"related", dbo4calendarius.ParticipantRolesModuleID, dbo4calendarius.ParticipantRolesCollectionID, id, "rolesOfItem"}
 	if end {
@@ -198,7 +205,11 @@ func (p *showRoleContext) plan(tx dal.ReadwriteTransaction, actorUID, targetUID,
 		}
 	}
 	updates = append(updates, dbo4linkage.UpdateRelatedIDs(p.ref.SpaceID, &p.entry.WithRelated, &p.entry.WithRelatedIDs)...)
-	return &PreparedShowCaller{tx: tx, key: dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID), updates: updates}, nil
+	calendar, err := p.planShowCalendar(ctx, tx, beforeCalendar)
+	if err != nil {
+		return nil, err
+	}
+	return &PreparedShowCaller{tx: tx, key: dbo4calendarius.NewHappeningKey(p.ref.SpaceID, p.ref.ShowID), updates: updates, calendar: calendar}, nil
 }
 
 // ShowCallerAccess contains validated show-scoped identity, never raw Contactus

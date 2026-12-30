@@ -163,8 +163,8 @@ func (v *ShowEntries) CancelShowEntry(ctx context.Context, tx dal.ReadwriteTrans
 }
 
 // CancelShowEntryBySystem cancels the entry on behalf of the managing
-// extension itself, with no person: it reads only the entry (no membership
-// check) and stores canceled.by = {uid: <extension ID>, title: <its title>}.
+// extension itself, without a membership check. It updates the calendar day
+// and stores canceled.by = {uid: <extension ID>, title: <its title>}.
 // It still bumps the event version. No HTTP route reaches it.
 func (v *ShowEntries) CancelShowEntryBySystem(ctx context.Context, tx dal.ReadwriteTransaction, ref ShowEntryRef, reason string) error {
 	if tx == nil {
@@ -184,7 +184,12 @@ func (v *ShowEntries) CancelShowEntryBySystem(ctx context.Context, tx dal.Readwr
 	if err := v.checkShowEntry(params); err != nil {
 		return err
 	}
+	beforeCalendar := dbo4calendarius.ProjectSingleCalendar(ref.SpaceID, params.Happening.Data)
 	if err := cancelSingleHappeningWith(ctx, params, func() dbo4calendarius.Cancellation { return cancellation }); err != nil {
+		return err
+	}
+	if err := dal4calendarius.WriteSingleCalendarChange(ctx, tx, nil, ref.SpaceID, ref.ShowID,
+		beforeCalendar, dbo4calendarius.ProjectSingleCalendar(ref.SpaceID, params.Happening.Data)); err != nil {
 		return err
 	}
 	return dal4calendarius.SaveHappeningUpdates(ctx, tx, params)
