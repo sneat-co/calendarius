@@ -209,7 +209,7 @@ func (a *agenda) includeWeeklyOverrides(s *agendaSlot, days map[string]*dbo4cale
 		if _, scheduled := dbo4calendarius.WeeklyOccurrenceStart(s.HappeningSlot, date, s.zone); !scheduled {
 			continue
 		}
-		start, end, reason := s.occurrence(date, adjustment.Adjustment)
+		start, end, reason := s.occurrence(dbo4calendarius.EffectiveOverrideDate(date, adjustment), adjustment.Adjustment)
 		if reason == agendaPlaced && a.timedTouches(start, end) {
 			s.dates = append(s.dates, date)
 		}
@@ -224,18 +224,20 @@ func (a *agenda) addWeekly(s agendaSlot, legacy *dbo4calendarius.HappeningAdjust
 	for _, date := range s.dates {
 		shown := s
 		when := storedWhen(s.Timing, s.Weekdays)
+		effective := date
 		var change *dbo4calendarius.HappeningSlot
 		if _, adjustment := days[date].GetAdjustment(s.eventID, s.slotID); adjustment != nil {
 			if dbo4calendarius.HasMovedDestination(adjustment, date) {
 				continue
 			}
+			effective = dbo4calendarius.EffectiveOverrideDate(date, adjustment)
 			shown.cancelled = s.cancelled || adjustment.Cancellation != nil
 			if change = adjustment.Adjustment; change != nil {
 				when = date + ": " + storedWhen(change.Timing, nil)
 			}
 		}
 		shown.cancelled = shown.cancelled || date == legacyCancelled
-		start, end, reason := s.occurrence(date, change)
+		start, end, reason := s.occurrence(effective, change)
 		if reason != agendaBadChange && (!start.Before(a.end) || start.Before(a.start.Add(-agendaMaxOccurrence))) {
 			continue // too far away, whatever its end is
 		}
@@ -248,7 +250,7 @@ func (a *agenda) addWeekly(s agendaSlot, legacy *dbo4calendarius.HappeningAdjust
 }
 
 // occurrence projects the weekly slot and its same-date adjustment onto the
-// original civil date.
+// effective civil date.
 func (s agendaSlot) occurrence(date string, change *dbo4calendarius.HappeningSlot) (start, end time.Time, reason agendaReason) {
 	timing, zone := s.Timing, s.zone
 	// The stored dates are those of the series, not of this occurrence.

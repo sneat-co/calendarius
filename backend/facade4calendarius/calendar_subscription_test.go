@@ -600,3 +600,47 @@ func TestPublicationKeepsLongMoveIdentityAndElapsedTime(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, canceled.Body, "BEGIN:VEVENT")
 }
+
+// The typed reschedule writer before destination rows cloned the weekly
+// slot, changed the start date and set an end clock with no end date.
+func TestCalendarPriorTypedMove(t *testing.T) {
+	const origin, destination, zone = "2026-10-26", "2026-11-01", "America/New_York"
+	env := newCalendarEnv(t)
+	env.setSpace(envSpace, calendarZone)
+	h := inZone(zone, weekly("Practice", "09:00", "11:00", "mo"))
+	slot := h.Slots["s1"]
+	slot.Start.Date, slot.End.Date, slot.DurationInMinutes = origin, origin, 120
+	env.setHappenings(happenings{"weekly": h})
+	ctx := facade.WithSneatDB(t.Context(), env.db)
+	c, _ := fakeCalendarService()
+	cmd := dto4calendarius.CalendarCommand{Action: "apple_create", EntireSpace: true}
+	cmd.SpaceID = envSpace
+	issued, err := c.Command(facade.NewContextWithUserID(ctx, envMember), cmd)
+	require.NoError(t, err)
+	k := feedToken(t, issued.IssuedURL)
+	moved := *slot
+	moved.Start = dbo4calendarius.DateTime{Date: destination, Time: "00:30"}
+	moved.End = dbo4calendarius.DateTime{Time: "01:30"}
+	adjustment := dbo4calendarius.SlotAdjustment{Adjustment: &moved, RequestIDs: []string{"earlier-typed-move"}}
+	for _, canceled := range []bool{false, true, false} {
+		adjustment.Cancellation = nil
+		if canceled {
+			adjustment.Cancellation = &dbo4calendarius.Cancellation{}
+		}
+		env.setDay(origin, "weekly", adjustment)
+		one := env.download("weekly", "s1", origin)
+		body, err := c.Subscription(ctx, k, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
+		require.NoError(t, err)
+		if canceled {
+			require.NotEmpty(t, one.Problem)
+			require.NotContains(t, body.Body, "BEGIN:VEVENT")
+			continue
+		}
+		for _, file := range []string{one.Content, env.download("weekly", "", "").Content, body.Body} {
+			require.Contains(t, file, "DTSTART:20261101T043000Z")
+			require.Contains(t, file, "DTEND:20261101T063000Z")
+		}
+		require.Len(t, env.agenda(agendaQuery(destination, destination, "UTC")).Events, 1)
+		require.Empty(t, env.agenda(agendaQuery(origin, origin, "UTC")).Events)
+	}
+}

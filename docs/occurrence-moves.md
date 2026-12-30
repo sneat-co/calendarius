@@ -17,3 +17,9 @@ A source-only legacy adjustment cannot be discovered by a destination-key read. 
 Google delivery, Apple subscriptions and previews use the original occurrence date for identity and the moved start and end for display. If a surviving move no longer has a matching weekly recurrence, download that occurrence separately. The series download refuses to drop the move silently.
 
 The owner approved reusing this layout and the additional day reads for integrations on December 30, 2026. A 211-day window with weekly schedules uses about 220 day keys per Space including the overlap and time zone margins, plus original days needed to resolve repeated clocks. At a 15-minute refresh interval this is approximately 21,120 day reads per continuously published Google Space per day before those clock checks. Apple subscriptions and previews read on demand. No additional event cache or client writes are involved.
+
+## Compatibility before rollout
+
+The [December 30 read-only count](https://github.com/sneat-co/sneat-go/actions/runs/52764452409) found zero records under the production Calendarius day path. All three day documents belonged to other extensions. Nothing was changed. A typed move made with the previous writer has a request history, weekly slot, time zone and end clock without a destination row. When its source is loaded, exports and schedule readers honor that date and elapsed duration. A copied series range alone is insufficient evidence of a move.
+
+A destination-only lookup cannot discover a source-only move beyond the requested day keys. After the old writers stop and before enabling the new readers, verify each database has no such records. If that cannot be established, pause rollout and assess the affected records before deciding on compatibility reads or any separately approved data change. Keep the existing schedule reads for legacy cancellation checks, including one happening read for a series represented only by incoming moves.

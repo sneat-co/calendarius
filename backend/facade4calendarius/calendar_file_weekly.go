@@ -107,6 +107,7 @@ func (s agendaSlot) applyOccurrence(e *icalendar.Event, date string, day *dbo4ca
 	if day != nil {
 		if _, adjust := day.GetAdjustment(s.eventID, s.slotID); adjust != nil {
 			change = adjust.Adjustment
+			date = dbo4calendarius.EffectiveOverrideDate(date, adjust)
 			if dbo4calendarius.HasMovedDestination(adjust, date) {
 				// Files use the definitive source, even outside the rolling
 				// publication window. Keep the original recurrence ID.

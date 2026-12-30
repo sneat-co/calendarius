@@ -204,6 +204,17 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 			overrideHappenings = append(overrideHappenings, happening.Record)
 		}
 	}
+	// Incoming moves can be the only visible items for a series.
+	// Consult its authoritative legacy cancellations once as well.
+	for _, day := range days {
+		for _, m := range day.MovedHere {
+			if movedBrief(m) != nil && happenings[m.HappeningID] == nil {
+				h := dbo4calendarius.NewHappeningEntry(spaceID, m.HappeningID)
+				happenings[m.HappeningID] = h.Data
+				overrideHappenings = append(overrideHappenings, h.Record)
+			}
+		}
+	}
 	if len(overrideHappenings) != 0 {
 		if err := tx.GetMulti(ctx, overrideHappenings); err != nil {
 			return fmt.Errorf("load legacy cancellations for occurrence adjustments: %w", err)
@@ -229,7 +240,8 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 			}
 			a.addTimed(agendaSlot{
 				eventID: moved.HappeningID, slotID: moved.SlotID, title: brief.Title,
-				cancelled: moved.Canceled || brief.Status == dbo4calendarius.HappeningStatusCanceled,
+				cancelled: moved.Canceled || brief.Status == dbo4calendarius.HappeningStatusCanceled ||
+					moved.OriginalDate == dbo4calendarius.LegacyCancelledDate(&happenings[moved.HappeningID].Adjustments, moved.SlotID),
 			}, moved.OriginalDate, start, end)
 		}
 	}

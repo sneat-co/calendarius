@@ -103,10 +103,21 @@ func (a *agenda) publicationDays(ctx context.Context, tx dal.ReadTransaction, si
 	for _, slot := range weekly {
 		active[slotKey{slot.eventID, slot.slotID}] = slot
 	}
-	for _, date := range dbo4calendarius.PossibleMovedDates(a.start.Add(-agendaMaxOccurrence), a.end) {
+	add := func(date string) {
+		if days[date] != nil {
+			return
+		}
 		day := dbo4calendarius.NewCalendarDayEntry(sid, date)
 		days[date] = day.Data
 		records = append(records, day.Record)
+	}
+	for _, date := range dbo4calendarius.PossibleMovedDates(a.start.Add(-agendaMaxOccurrence), a.end) {
+		add(date)
+	}
+	for _, slot := range weekly {
+		for _, date := range slot.dates {
+			add(date)
+		}
 	}
 	for page := range slices.Chunk(records, 100) {
 		if err := tx.GetMulti(ctx, page); err != nil {
@@ -141,7 +152,7 @@ func (a *agenda) publicationDays(ctx context.Context, tx dal.ReadTransaction, si
 					continue
 				}
 			}
-			if !ok || m.Start.Date != date || !isAgendaDate(m.OriginalDate) || m.OriginalDate == date || !end.After(start) {
+			if !ok || m.Start.Date != date || !isAgendaDate(m.OriginalDate) || m.OriginalDate == date {
 				return errPrivateCalendar
 			}
 			a.addTimed(active[slotKey{m.HappeningID, m.SlotID}], m.OriginalDate, start, end)

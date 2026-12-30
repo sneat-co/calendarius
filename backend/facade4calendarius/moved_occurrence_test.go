@@ -385,7 +385,7 @@ func TestRecurringAgendaReadsRequestedAndOvernightDaysWithoutSourceHalo(t *testi
 		day, err := time.Parse(time.DateOnly, tc.request)
 		require.NoError(t, err)
 		require.ElementsMatch(t, displayDays(day.AddDate(0, 0, -8), 10), counts.keys)
-		require.Equal(t, []string{"ext"}, counts.other)
+		require.Equal(t, []string{"ext", "happenings"}, counts.other) // one authoritative legacy cancellation check
 		require.Len(t, a.items, 1)
 		require.Equal(t, "2027-02-04T01:30:00+00:00", a.items[0].End)
 	}

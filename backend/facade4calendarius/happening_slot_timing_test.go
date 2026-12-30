@@ -429,6 +429,8 @@ func TestSlotTimingReadOnlyShapes(t *testing.T) {
 		},
 	}}
 	setReason("time zone")
+	current.Adjustment.Start.Date, current.Adjustment.End.Date = target.Date, target.Date
+	setReason("time zone")
 	current.Adjustment = nil
 	cancellation := CreateCancellation(pricesTestUserID, "Canceled")
 	current.Cancellation = &cancellation

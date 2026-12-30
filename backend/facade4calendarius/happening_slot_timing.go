@@ -237,7 +237,8 @@ func hasSlotTimeZone(slot *dbo4calendarius.HappeningSlot) bool {
 
 func hasOccurrenceTimingSnapshot(slot *dbo4calendarius.HappeningSlot, date string) bool {
 	return date != "" && slot.Start.Date != "" && slot.End.Date != "" &&
-		slot.TimeZone != "" && slot.UTCOffset == "" && slot.EndUTCOffset == ""
+		slot.TimeZone != "" && slot.UTCOffset == "" && slot.EndUTCOffset == "" &&
+		(slot.Start.Date == date || dbo4calendarius.HasMovedDestination(&dbo4calendarius.SlotAdjustment{Adjustment: slot}, date))
 }
 
 func occurrenceSchedule(slot *dbo4calendarius.HappeningSlot, date string, adjustment *dbo4calendarius.SlotAdjustment) HappeningEditSchedule {
@@ -246,7 +247,7 @@ func occurrenceSchedule(slot *dbo4calendarius.HappeningSlot, date string, adjust
 		return HappeningEditSchedule{StartDate: moved.Start.Date, StartTime: moved.Start.Time, EndDate: moved.End.Date, EndTime: moved.End.Time}
 	}
 	timing := slot.Timing
-	timing.Start.Date, timing.End.Date = date, ""
+	timing.Start.Date, timing.End.Date = dbo4calendarius.EffectiveOverrideDate(date, adjustment), ""
 	if adjustment != nil && adjustment.Adjustment != nil {
 		change := adjustment.Adjustment.Timing
 		timing = changedTiming(timing, change)

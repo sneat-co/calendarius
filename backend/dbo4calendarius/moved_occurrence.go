@@ -96,7 +96,33 @@ func MovedFrom(adjustment *SlotAdjustment, date string) bool {
 // adjustment, which may contain a copied series date. It keeps older
 // incomplete timing visible on the original day.
 func HasMovedDestination(adjustment *SlotAdjustment, date string) bool {
-	return MovedFrom(adjustment, date) && adjustment.Adjustment.TimeZone != "" && adjustment.Adjustment.End.Date != ""
+	if !MovedFrom(adjustment, date) {
+		return false
+	}
+	s := adjustment.Adjustment
+	// A copied weekly slot can have both a start date and a Last on
+	// date. Only a normalized endpoint agrees with elapsed duration.
+	zone, err := calendariusmodels.LoadRecurringTimeZone(s.TimeZone)
+	if err != nil || s.End.Date == "" {
+		return false
+	}
+	start, ok := occurrenceLocalTime(s.Start, zone)
+	_, exact := s.SnapshotEnd(start)
+	return ok && exact
+}
+
+// EffectiveOverrideDate preserves a move saved by the old typed writer.
+// It copied a weekly slot, stored the zone and actual end clock without a
+// series end date, and recorded a mutation request on the original day.
+// A legacy form that merely copied the weekly dates lacks that evidence.
+func EffectiveOverrideDate(date string, a *SlotAdjustment) string {
+	if MovedFrom(a, date) && len(a.RequestIDs) > 0 {
+		s := a.Adjustment
+		if s.Repeats == RepeatPeriodWeekly && s.TimeZone != "" && s.Start.Time != "" && s.End.Date == "" && s.End.Time != "" {
+			return s.Start.Date
+		}
+	}
+	return date
 }
 
 // MovedViewDates lists the destination dates whose local day overlaps the

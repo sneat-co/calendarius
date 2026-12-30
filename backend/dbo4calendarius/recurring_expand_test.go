@@ -109,8 +109,8 @@ func TestExpandRecurring_DayAdjustments(t *testing.T) {
 		"2026-10-09": destination("2026-10-08", "2026-10-09", "07:15", "08:15"),
 		"2026-10-29": {HappeningIDs: []string{"other"}}, // other happening
 	}
-	days["2026-10-08"].HappeningAdjustments["h1"].Slots["s"].Adjustment.End.Date = "2026-10-09"
-	days["2026-10-22"].HappeningAdjustments["h1"].Slots["s"].Adjustment.End.Date = "2026-11-20"
+	days["2026-10-08"].HappeningAdjustments["h1"].Slots["s"].Adjustment.End = DateTime{Date: "2026-10-09", Time: "08:15"}
+	days["2026-10-22"].HappeningAdjustments["h1"].Slots["s"].Adjustment.End = DateTime{Date: "2026-11-20", Time: "19:00"}
 	from := time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)
 	got := expandOrFail(t, slots, nil, days, from, from.AddDate(0, 0, 31), nil)
 	want := []struct {

@@ -38,6 +38,7 @@ func TestCalendarFileFirstOccurrence(t *testing.T) {
 	move.Start = dbo4calendarius.DateTime{Date: "2026-11-02", Time: "09:00"}
 	move.End = dbo4calendarius.DateTime{Date: "2026-11-02", Time: "10:00"}
 	move.TimeZone = "UTC"
+	move.DurationInMinutes = 60
 	days := exportDays{prior: {HappeningAdjustments: map[string]*dbo4calendarius.HappeningAdjustment{"a": {Slots: map[string]*dbo4calendarius.SlotAdjustment{"s1": {Adjustment: move}}}}}}
 	_, problem = s.exportWeekly(icalendar.Event{}, "", nil, days, now)
 	require.Contains(t, problem, "earlier occurrence")

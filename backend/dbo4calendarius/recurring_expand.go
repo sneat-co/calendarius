@@ -159,8 +159,8 @@ func adjustedStart(slot *HappeningSlot, date string, original time.Time, loc *ti
 			return time.Time{}, fmt.Errorf("adjustment date: %w", err)
 		}
 	}
-	// Cross-day moves are displayed from their destination copy. An old
-	// source-only adjustment may have copied the series date; keep its clock.
+	// Indexed moves have already been excluded. The caller selected
+	// the effective date for any older unindexed adjustment.
 	newTime := adjustment.Start.Time
 	if newTime == "" {
 		newTime = slot.Start.Time
@@ -268,7 +268,7 @@ func ExpandRecurring(
 						continue
 					}
 					change = adjustment.Adjustment
-					if occurrence.Start, err = adjustedStart(slot, date, original, loc, change); err != nil {
+					if occurrence.Start, err = adjustedStart(slot, EffectiveOverrideDate(date, adjustment), original, loc, change); err != nil {
 						return nil, fmt.Errorf("slot %s on %s: %w", slotID, date, err)
 					}
 					occurrence.Rescheduled = !occurrence.Start.Equal(occurrence.OriginalStart)
@@ -285,7 +285,7 @@ func ExpandRecurring(
 	for date, day := range days {
 		for _, moved := range day.MovedHere {
 			loc := zones[moved.SlotID]
-			if moved.HappeningID != happeningID || moved.Start.Date != date || loc == nil {
+			if moved.HappeningID != happeningID || moved.Start.Date != date || loc == nil || moved.OriginalDate == LegacyCancelledDate(legacy, moved.SlotID) {
 				continue
 			}
 			start, end, ok := moved.ResolvedTimes(days[moved.OriginalDate])

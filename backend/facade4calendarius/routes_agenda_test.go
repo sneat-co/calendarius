@@ -98,6 +98,9 @@ func (env *apiEnv) setIndexedAgendaMoves(moves ...dbo4calendarius.MovedOccurrenc
 		day.MovedHere = append(day.MovedHere, move)
 		source := slotFor(move.Start.Date, move.Start.Time, move.End.Date, move.End.Time)
 		source.TimeZone = move.TimeZone
+		if start, end, alternate, ok := move.Times(); ok && alternate.IsZero() {
+			source.DurationInMinutes = int(end.Sub(start) / time.Minute)
+		}
 		env.setDay(move.OriginalDate, move.HappeningID, dbo4calendarius.SlotAdjustment{Adjustment: source})
 	}
 	for date, day := range days {

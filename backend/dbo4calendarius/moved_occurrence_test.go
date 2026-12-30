@@ -237,3 +237,31 @@ func TestTimingSnapshotEndUsesExactElapsedFoldAndRejectsLegacyMismatches(t *test
 		})
 	}
 }
+
+func TestMoveDistinguishesOlderTypedAdjustmentAndCopiedSeriesDates(t *testing.T) {
+	const origin = "2026-10-26"
+	base := zonedWeeklySlot("America/New_York", "09:00", 120, Monday2)
+	base.Start.Date, base.End.Date, base.End.Time = "2026-10-12", "2026-11-23", "11:00"
+	override := *base
+	a := &SlotAdjustment{Adjustment: &override}
+	require.False(t, HasMovedDestination(a, origin))
+	require.Equal(t, origin, EffectiveOverrideDate(origin, a))
+	a.RequestIDs = []string{"previous-write"}
+	require.Equal(t, origin, EffectiveOverrideDate(origin, a))
+	days := map[string]*CalendarDayDbo{origin: {HappeningAdjustments: map[string]*HappeningAdjustment{"h1": {Slots: map[string]*SlotAdjustment{"s": a}}}}}
+	slots := map[string]*HappeningSlot{"s": base}
+	start := time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
+	items := expandOrFail(t, slots, nil, days, start, start.Add(24*time.Hour), nil)
+	require.Len(t, items, 1)
+	require.Equal(t, origin, items[0].Start.Format(time.DateOnly))
+
+	override.Start = DateTime{Date: "2026-11-01", Time: "00:30"}
+	override.End = DateTime{Time: "01:30"}
+	require.False(t, HasMovedDestination(a, origin))
+	require.Equal(t, override.Start.Date, EffectiveOverrideDate(origin, a))
+	start = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	items = expandOrFail(t, slots, nil, days, start, start.Add(24*time.Hour), nil)
+	require.Len(t, items, 1)
+	require.Equal(t, origin, items[0].LocalDate)
+	require.Equal(t, "06:30", items[0].End.UTC().Format("15:04"))
+}

@@ -130,6 +130,8 @@ func normalizeOccurrenceTiming(base, adjustment *dbo4calendarius.HappeningSlot, 
 		return err
 	}
 	timing := changedTiming(base.Timing, adjustment.Timing)
+	// A recurring slot's previous offset may be from another season.
+	timing.UTCOffset, timing.EndUTCOffset = adjustment.UTCOffset, adjustment.EndUTCOffset
 	start, ok := agendaInstant(adjustment.Start.Date, timing.Start.Time, timing.UTCOffset, zone)
 	if !ok {
 		return validation.NewErrBadRequestFieldValue("schedule", "enter a valid moved start")

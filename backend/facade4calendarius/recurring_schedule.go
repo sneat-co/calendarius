@@ -765,6 +765,7 @@ func (f *RecurringScheduleFacade) RescheduleOccurrenceWithOptions(
 				return err
 			}
 			moved := *slot
+			moved.UTCOffset, moved.EndUTCOffset = "", ""
 			moved.Start = dbo4calendarius.DateTime{Date: local.Format(time.DateOnly), Time: local.Format("15:04")}
 			duration := dbo4calendarius.SlotDuration(slot)
 			end := local.Add(duration)
