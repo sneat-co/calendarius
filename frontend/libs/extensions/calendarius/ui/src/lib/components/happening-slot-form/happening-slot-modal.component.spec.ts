@@ -69,11 +69,14 @@ describe('SingleSlotFormComponent', () => {
     fixture.detectChanges();
     const previous = fixture.nativeElement.querySelector('sneat-happening-slot-form');
     expect(previous).not.toBeNull();
+    const focus = vi.spyOn(HappeningSlotFormComponent.prototype, 'focusPrimaryControl').mockImplementation(() => undefined);
     component['reloadSlot']();
     fixture.detectChanges();
     const reloaded = fixture.nativeElement.querySelector('sneat-happening-slot-form');
     expect(getSlotTiming).toHaveBeenCalledTimes(2);
     expect(reloaded).not.toBeNull();
     expect(reloaded).not.toBe(previous);
+    expect(focus).toHaveBeenCalledOnce();
+    focus.mockRestore();
   });
 });

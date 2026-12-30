@@ -20,7 +20,7 @@
   @if (loading()) {
     <p class="scope" role="status">Loading schedule…</p>
   } @else if (loadError(); as reason) {
-    <p class="scope" role="status">{{ reason }}</p>
+    <p #loadNotice class="scope" tabindex="-1" role="status">{{ reason }}</p>
   } @else if (!slot.id || revision()) {
     <!-- A keyed reload starts a fresh draft, even when the response arrives synchronously. -->
     @for (current of [loadedSlot() ?? slot]; track current) {

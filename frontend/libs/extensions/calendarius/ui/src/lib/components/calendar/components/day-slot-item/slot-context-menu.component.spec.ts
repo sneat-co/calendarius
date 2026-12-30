@@ -1,11 +1,14 @@
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, Injector, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ErrorLogger } from '@sneat/core';
+import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import { ContactsSelectorService } from '@sneat/extension-contactus-ui';
 import { SpaceNavService } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
 import { AlertController, PopoverController } from '@ionic/angular';
 import { of } from 'rxjs';
+import { CalendarDay, ICalendarDayInput } from '../../../../services/calendar-day';
+import { CalendarDayService } from '../../../../services/calendar-day.service';
+import { groupRecurringSlotsByWeekday } from '../../../../services/calendar-types';
 import { HappeningService } from '../../../../services/happening.service';
 import { HappeningSlotModalService } from '../../../happening-slot-form/happening-slot-modal.service';
 import { SlotContextMenuComponent } from './slot-context-menu.component';
@@ -91,6 +94,63 @@ describe('SlotContextMenuComponent', () => {
     });
   });
 
+  it.each(['single', 'recurring'] as const)('opens a %s projected with an ID-only Space reference', async (type) => {
+    const space = { id: 'space1', type: 'family' };
+    const source = { id: space.id };
+    const brief = { title: 'Sunday lunch', status: 'active', kind: 'activity', type };
+    const slot = {
+      repeats: type === 'single' ? 'once' : 'weekly',
+      start: { time: '12:00' }, end: { time: '13:00' },
+      ...(type === 'recurring' ? { weekdays: ['su'] } : {}),
+    };
+    const recurring = groupRecurringSlotsByWeekday({
+      id: space.id, space: source, dbo: { recurringHappenings: type === 'recurring'
+        ? { h1: { ...brief, slots: { s1: slot } } } : {} },
+    } as Parameters<typeof groupRecurringSlotsByWeekday>[0]);
+    const inputs = signal<readonly ICalendarDayInput[]>([{
+      spaceID: space.id, $recurringSlots: signal(recurring), recurringSlots$: of(recurring),
+    }]);
+    const day = new CalendarDay(
+      new Date(2027, 6, 4), TestBed.inject(Injector), inputs,
+      TestBed.inject<IErrorLogger>(ErrorLogger),
+      { watchSinglesOnSpecificDay: (spaceRef: unknown) => of(type === 'single'
+        ? [{ id: 'h1', space: spaceRef, dbo: { ...brief, slots: { s1: slot } } }] : []) } as unknown as HappeningService,
+      { watchSpaceDay: () => of({ id: 'day', dbo: null }) } as unknown as CalendarDayService,
+    );
+    TestBed.tick();
+    const projected = day.slots?.[0];
+    day.destroy();
+    expect(projected?.happening.space).toEqual({ id: 'space1' });
+
+    fixture.componentRef.setInput('$space', space);
+    fixture.componentRef.setInput('dateID', '2027-07-04');
+    fixture.componentRef.setInput('slotContext', projected);
+    await component['edit'](new Event('click'), type === 'single' ? 'one-off' : 'single');
+    const edit = TestBed.inject(HappeningSlotModalService).editSingleHappeningSlot;
+    expect(edit).toHaveBeenCalledOnce();
+    expect(vi.mocked(edit).mock.calls[0][1].space).toEqual(space);
+    await component['splitExpense'](new Event('click'));
+    expect(TestBed.inject(SpaceNavService).navigateForwardToSpacePage).toHaveBeenCalledWith(
+      space, 'new-bill', { queryParams: { source: 'calendarius', happeningID: 'h1', occurrenceDate: '2027-07-04', slotID: 's1' } },
+    );
+    expect(projected?.happening.space).toEqual({ id: 'space1' });
+  });
+
+  it('rejects an explicit conflicting Space type even when the IDs match', async () => {
+    selectSeries();
+    const selected = component.slotContext();
+    if (!selected) {
+      throw new Error('Expected a selected occurrence');
+    }
+    fixture.componentRef.setInput('slotContext', {
+      ...selected, happening: { ...selected.happening, space: { id: 'space1', type: 'team' } },
+    });
+    await component['edit'](new Event('click'), 'series');
+    await component['splitExpense'](new Event('click'));
+    expect(TestBed.inject(HappeningSlotModalService).editSingleHappeningSlot).not.toHaveBeenCalled();
+    expect(TestBed.inject(SpaceNavService).navigateForwardToSpacePage).not.toHaveBeenCalled();
+  });
+
   it('does not open a draft for an occurrence from another Space', async () => {
     fixture.componentRef.setInput('$space', { id: 'space1', type: 'family' });
     fixture.componentRef.setInput('dateID', '2027-01-03');
@@ -163,6 +223,36 @@ describe('SlotContextMenuComponent', () => {
     component['$happeningState'].set(undefined);
     component.revokeCancellation(new Event('click'));
     expect(service.revokeHappeningCancellation).toHaveBeenCalledWith({ spaceID: 'space1', happeningID: 'h1' });
+  });
+
+  it.each([false, true])('restores only the timing that was shown (changed: %s)', (changed) => {
+    selectSeries();
+    const selected = component.slotContext();
+    if (!selected) {
+      throw new Error('Expected a selected occurrence');
+    }
+    fixture.componentRef.setInput('slotContext', {
+      ...selected, adjustment: { adjustment: {
+        repeats: 'once', start: { time: '12:15' }, end: { time: '13:15' },
+      } },
+    });
+    const service = TestBed.inject(HappeningService);
+    const adjustment = {
+      startDate: '', startTime: '12:15', endDate: '', endTime: changed ? '13:30' : '13:15',
+      durationInMinutes: 0,
+    };
+    const target = { spaceID: 'space1', happeningID: 'h1', slotID: 'slot1', date: '2027-07-04' };
+    vi.mocked(service.getSlotTiming).mockReturnValueOnce(of({
+      ...target, revision: 'latest', canRestore: true, schedule: adjustment, adjustment,
+    }));
+    component['cancelAdjustment'](new Event('click'));
+    expect(service.getSlotTiming).toHaveBeenCalledWith(target);
+    if (changed) {
+      expect(service.saveSlotTiming).not.toHaveBeenCalled();
+      expect(component['adjustmentError']()).toContain('Close and reopen');
+    } else {
+      expect(service.saveSlotTiming).toHaveBeenCalledWith({ ...target, revision: 'latest', restore: true });
+    }
   });
 
   it('omits timing restore when only adjustment metadata remains', () => {

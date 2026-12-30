@@ -10,6 +10,7 @@ import {
   inject,
   input,
   model,
+  signal,
 } from '@angular/core';
 import {
   FormControl,
@@ -110,6 +111,24 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   @Output() readonly addClick = new EventEmitter<ITiming>();
 
   @ViewChild('durationInput') durationInput?: IonInput;
+  @ViewChild('startDateInput') private startDateInput?: IonInput;
+  @ViewChild('startTimeInput') private startTimeInput?: IonInput;
+  @ViewChild('endTimeInput') private endTimeInput?: IonInput;
+
+  protected readonly endTimeError = signal('');
+
+  focusPrimaryControl(): void {
+    this.focusTimingInput(this.startDateInput ?? this.startTimeInput);
+  }
+
+  private focusTimingInput(input?: IonInput): void {
+    // The native control may still be hydrating after a keyed form reload.
+    void input?.getInputElement().then(element => {
+      if (element?.isConnected) {
+        element.focus();
+      }
+    });
+  }
 
   protected readonly today = new Date();
   protected maxDate = new Date(this.today.getFullYear() + 1, 11, 31)
@@ -403,9 +422,17 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   }
 
   protected addSlot(): void {
-    if (this.saving() || !this.isValid) {
+    if (this.saving()) {
       return;
     }
+    if (!this.isValid) {
+      if (this.mode() === 'single' && !isValidaTimeString(this.endTime.value || '')) {
+        this.endTimeError.set('Enter an end time.');
+        this.focusTimingInput(this.endTimeInput);
+      }
+      return;
+    }
+    this.endTimeError.set('');
     const timing = this.timing();
     const dated = this.mode() === 'single' && !this.editableEndDate()
       ? { ...timing, end: { ...timing.end, date: this.displayEndDate() } }
@@ -565,6 +592,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   }
 
   protected onEndTimeChanged(): void {
+    this.endTimeError.set('');
     const slot = this.timing();
     this.timing.set({
       ...slot,

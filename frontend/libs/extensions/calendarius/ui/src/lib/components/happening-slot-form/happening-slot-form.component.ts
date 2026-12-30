@@ -138,6 +138,10 @@ export class HappeningSlotFormComponent
   @ViewChild('startEndDatetimeForm')
   startEndDatetimeForm?: StartEndDatetimeFormComponent;
 
+  focusPrimaryControl(): void {
+    this.startEndDatetimeForm?.focusPrimaryControl();
+  }
+
   protected timing: ITiming = emptyTiming;
 
   protected readonly error = signal('');

@@ -31,8 +31,14 @@ type SlotTimingView struct {
 	Revision   string                        `json:"revision"`
 	Schedule   HappeningEditSchedule         `json:"schedule"`
 	Weekdays   []dbo4calendarius.WeekdayCode `json:"weekdays,omitempty"`
+	Adjustment *SlotTimingAdjustment         `json:"adjustment,omitempty"`
 	CanRestore bool                          `json:"canRestore"`
 	Reason     string                        `json:"reason,omitempty"`
+}
+
+type SlotTimingAdjustment struct {
+	HappeningEditSchedule
+	DurationInMinutes int `json:"durationInMinutes"`
 }
 
 type SlotTimingChange struct {
@@ -154,7 +160,7 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 		return view
 	}
 	if h.Type == dbo4calendarius.HappeningTypeSingle && slot.Repeats == dbo4calendarius.RepeatPeriodOnce && target.Date == "" {
-		schedule, reason := happeningEditSchedule(h, slot)
+		schedule, reason := oneOffEditSchedule(h, slot, true)
 		view.Schedule, view.Reason = *schedule, reason
 		return view
 	}
@@ -182,9 +188,9 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 	}
 	switch {
 	case len(h.Prices) != 0 || slot.Pricing != nil || effective.Pricing != nil:
-		view.Reason = "Change the schedule in the flow that manages this priced happening."
+		view.Reason = pricedTimingReason
 	case hasSlotTimeZone(slot) || hasSlotTimeZone(effective):
-		view.Reason = "Use the flow that manages this schedule’s time zone."
+		view.Reason = zonedTimingReason
 	case slot.DurationInMinutes >= 24*60 || effective.DurationInMinutes >= 24*60:
 		view.Reason = "This editor supports recurring slots shorter than 24 hours."
 	case adjustment != nil && slices.ContainsFunc(adjustment.Reservations, func(reservation dbo4calendarius.SlotReservation) bool {
@@ -193,6 +199,15 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 		view.Reason = "This occurrence has reservations."
 	case target.Date != "":
 		view.Schedule = occurrenceSchedule(slot, target.Date, adjustment)
+		if view.CanRestore {
+			view.Adjustment = &SlotTimingAdjustment{
+				HappeningEditSchedule: HappeningEditSchedule{
+					StartDate: effective.Start.Date, StartTime: effective.Start.Time,
+					EndDate: effective.End.Date, EndTime: effective.End.Time,
+				},
+				DurationInMinutes: effective.DurationInMinutes,
+			}
+		}
 	default:
 		if slot.DurationInMinutes > 0 {
 			view.Schedule.EndTime = addClockMinutes(slot.Start.Time, slot.DurationInMinutes)

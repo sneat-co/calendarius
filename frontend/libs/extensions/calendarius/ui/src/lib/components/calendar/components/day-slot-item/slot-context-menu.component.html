@@ -151,6 +151,9 @@
       }
     </ion-item-group>
   }
+  @if (adjustmentError(); as error) {
+    <p class="occurrence-header" role="alert">{{ error }}</p>
+  }
   @if ($disabled()) {
     <div class="occurrence-header" role="status">
       <ion-spinner /> Updating calendar…

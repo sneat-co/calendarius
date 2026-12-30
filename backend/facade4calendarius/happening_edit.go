@@ -255,22 +255,42 @@ func happeningEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendariu
 		}
 		return nil, incomplete
 	}
+	return oneOffEditSchedule(h, slot, false)
+}
+
+const pricedTimingReason = "Schedule editing for priced happenings is unavailable here."
+const zonedTimingReason = "This editor does not support schedules with a time zone or UTC offset."
+
+func oneOffEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot, allowIncomplete bool) (*HappeningEditSchedule, string) {
 	schedule := &HappeningEditSchedule{StartDate: slot.Start.Date, StartTime: slot.Start.Time, EndDate: slot.End.Date, EndTime: slot.End.Time}
+	switch {
+	case len(h.Prices) != 0 || slot.Pricing != nil:
+		return schedule, pricedTimingReason
+	case hasSlotTimeZone(slot):
+		return schedule, zonedTimingReason
+	}
+	if schedule.EndTime == "" && slot.DurationInMinutes > 0 {
+		if slot.DurationInMinutes >= 2*24*60 {
+			return schedule, "This editor supports a single day or two consecutive dates."
+		}
+		if start, err := time.Parse(editScheduleDateTime, schedule.StartDate+"T"+schedule.StartTime); err == nil {
+			end := start.Add(time.Duration(slot.DurationInMinutes) * time.Minute)
+			schedule.EndDate, schedule.EndTime = end.Format(time.DateOnly), end.Format("15:04")
+		}
+	}
 	if schedule.EndDate == "" {
-		// Use the same implicit overnight convention as the agenda. A missing
-		// end time stays missing in the read-only summary.
 		schedule.EndDate = schedule.StartDate
 		start, startOK := dbo4calendarius.ClockMinutes(schedule.StartTime)
 		end, endOK := dbo4calendarius.ClockMinutes(schedule.EndTime)
-		if startOK && endOK && end < start && slot.EndUTCOffset == "" && isAgendaDate(schedule.StartDate) {
+		if startOK && endOK && end < start && isAgendaDate(schedule.StartDate) {
 			schedule.EndDate = addDays(schedule.StartDate, 1)
 		}
 	}
-	if len(h.Prices) != 0 || slot.Pricing != nil {
-		return schedule, "Change the schedule in the flow that manages this priced happening."
-	}
-	if slot.TimeZone != "" || slot.UTCOffset != "" || slot.EndUTCOffset != "" || slot.DurationInMinutes != 0 {
-		return schedule, "Use the calendar time controls for schedules with a time zone, offset or duration."
+	if schedule.EndTime == "" {
+		if allowIncomplete {
+			return schedule, ""
+		}
+		return schedule, "Open Change date or time for this slot to enter an end time."
 	}
 	return schedule, schedule.restriction()
 }
@@ -341,26 +361,35 @@ func planHappeningEdit(before HappeningEditView, happening *dbo4calendarius.Happ
 	return plan, nil
 }
 
+const editScheduleDateTime = "2006-01-02T15:04"
+
 func (s HappeningEditSchedule) restriction() string {
-	const dateTime = "2006-01-02T15:04"
-	start, startErr := time.Parse(dateTime, s.StartDate+"T"+s.StartTime)
-	end, endErr := time.Parse(dateTime, s.EndDate+"T"+s.EndTime)
+	_, reason := s.span()
+	return reason
+}
+
+func (s HappeningEditSchedule) span() (int, string) {
+	start, startErr := time.Parse(editScheduleDateTime, s.StartDate+"T"+s.StartTime)
+	end, endErr := time.Parse(editScheduleDateTime, s.EndDate+"T"+s.EndTime)
 	if startErr != nil || endErr != nil || !end.After(start) {
-		return "Enter a complete date and time range with the end after the start."
+		return 0, "Enter a complete date and time range with the end after the start."
 	}
-	// The current index stores the start and end dates only. Single-day
-	// and consecutive dates are the ranges it can represent completely.
+	// The date index stores the start and end dates.
 	if s.EndDate > start.AddDate(0, 0, 1).Format(time.DateOnly) {
-		return "This editor supports a single day or two consecutive dates."
+		return 0, "This editor supports a single day or two consecutive dates."
 	}
-	return ""
+	return int(end.Sub(start) / time.Minute), ""
 }
 
 func (s HappeningEditSchedule) apply(slot dbo4calendarius.HappeningSlot) (dbo4calendarius.HappeningSlot, error) {
-	if reason := s.restriction(); reason != "" {
+	minutes, reason := s.span()
+	if reason != "" {
 		return slot, validation.NewErrBadRequestFieldValue("schedule", reason)
 	}
 	slot.Start = dbo4calendarius.DateTime{Date: s.StartDate, Time: s.StartTime}
 	slot.End = dbo4calendarius.DateTime{Date: s.EndDate, Time: s.EndTime}
+	if slot.DurationInMinutes > 0 {
+		slot.DurationInMinutes = minutes
+	}
 	return slot, nil
 }

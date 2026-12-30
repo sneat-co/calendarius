@@ -3,6 +3,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   EventEmitter,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  viewChild,
   DestroyRef,
   Output,
   OnInit,
@@ -60,6 +64,9 @@ export class HappeningSlotModalComponent
 
   private readonly happeningService = inject(HappeningService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly slotForm = viewChild(HappeningSlotFormComponent);
+  private readonly loadNotice = viewChild<ElementRef<HTMLElement>>('loadNotice');
   protected readonly revision = signal('');
   protected readonly loadedSlot = signal<IHappeningSlotWithID | undefined>(undefined);
   protected readonly loadError = signal('');
@@ -116,6 +123,7 @@ export class HappeningSlotModalComponent
     const spaceID = this.happening.space?.id;
     if (!spaceID || this.space?.id !== spaceID || this.space.type !== this.happening.space?.type) {
       this.loadError.set('The selected slot is unavailable in this Space.');
+      this.focusLoadedSlot();
       return;
     }
     this.revision.set('');
@@ -128,6 +136,7 @@ export class HappeningSlotModalComponent
         this.loading.set(false);
         if (view.reason) {
           this.loadError.set(view.reason);
+          this.focusLoadedSlot();
           return;
         }
         const { startDate, startTime, endDate, endTime } = view.schedule;
@@ -139,11 +148,24 @@ export class HappeningSlotModalComponent
           weekdays: view.weekdays ?? this.slot.weekdays,
         });
         this.revision.set(view.revision);
+        this.focusLoadedSlot();
       },
       error: () => {
         this.loading.set(false);
         this.loadError.set('Could not load this schedule. Close the editor and try again.');
+        this.focusLoadedSlot();
       },
     });
   }
+  private focusLoadedSlot(): void {
+    afterNextRender(() => {
+      const notice = this.loadNotice();
+      if (notice) {
+        notice.nativeElement.focus();
+      } else {
+        this.slotForm()?.focusPrimaryControl();
+      }
+    }, { injector: this.injector });
+  }
+
 }

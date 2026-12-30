@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -50,9 +51,12 @@ import {
   ICancelHappeningRequest,
   IDeleteSlotRequest,
   IHappeningContactRequest,
+  ISlotTimingAdjustment,
   ISlotRefRequest,
   ISlotRequest,
 } from '../../../../services/happening.service';
+
+const timingChanged = 'The timing changed. Close and reopen these actions before restoring the original time.';
 
 const notImplemented = 'Sorry, not implemented yet';
 
@@ -112,13 +116,26 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     return selected && effectiveOccurrenceTiming(selected.timing, selected.adjustment);
   });
 
-  protected readonly hasTimingAdjustment = computed(() => {
+  private readonly shownAdjustment = computed(() => {
     const timing = this.slotContext()?.adjustment?.adjustment;
-    return !!(timing && (
-      timing.start?.date || timing.start?.time || timing.end?.date || timing.end?.time ||
-      timing.durationMinutes || ('durationInMinutes' in timing && timing.durationInMinutes)
-    ));
+    if (!timing) {
+      return undefined;
+    }
+    const storedDuration = 'durationInMinutes' in timing ? timing.durationInMinutes : timing.durationMinutes;
+    return {
+      startDate: timing.start?.date ?? '',
+      startTime: timing.start?.time ?? '',
+      endDate: timing.end?.date ?? '',
+      endTime: timing.end?.time ?? '',
+      durationInMinutes: typeof storedDuration === 'number' ? storedDuration : 0,
+    };
   });
+
+  protected readonly hasTimingAdjustment = computed(() =>
+    Object.values(this.shownAdjustment() ?? {}).some(Boolean),
+  );
+
+  protected readonly adjustmentError = signal('');
 
   protected readonly shownOccurrenceDate = computed(() =>
     this.isSeries() ? civilDate(this.slotContext()?.adjustment?.adjustment?.start?.date) ??
@@ -129,8 +146,14 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     const selected = this.slotContext();
     const space = this.$space();
     const target = selected?.happening.space;
-    return space?.id && space.type && selected?.happening.id &&
-      target?.id === space.id && target.type === space.type ? selected : undefined;
+    if (!space?.id || !space.type || !selected?.happening.id || target?.id !== space.id ||
+      (target.type !== undefined && target.type !== space.type)) {
+      return undefined;
+    }
+    // Calendar day projections may carry only the Space ID.
+    return target.type === undefined
+      ? { ...selected, happening: { ...selected.happening, space: { ...target, type: space.type } } }
+      : selected;
   });
 
   protected readonly canEditSchedule = computed(() => {
@@ -169,12 +192,13 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     event.preventDefault();
     event.stopPropagation();
     const source = this.$splitExpenseSource();
+    const space = this.$space();
     if (!source || this.$disabled()) {
       return;
     }
     try {
       await this.popoverController.dismiss();
-      await this.spaceNavService.navigateForwardToSpacePage(this.$space(), 'new-bill', { queryParams: source });
+      await this.spaceNavService.navigateForwardToSpacePage(space, 'new-bill', { queryParams: source });
     } catch (error) {
       this.errorLogger.logError(error, 'Could not open Splitus');
     }
@@ -252,22 +276,32 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       return;
     }
 
+    this.adjustmentError.set('');
     this.$happeningState.set('cancelling-adjustment');
     const target = { spaceID: this.$spaceID(), happeningID, slotID: slot.id, date: dateID };
+    const shown = this.shownAdjustment();
     this.happeningService.getSlotTiming(target).pipe(
-      switchMap(view => view.canRestore && !view.reason
-        ? this.happeningService.saveSlotTiming({ ...target, revision: view.revision, restore: true })
-        : throwError(() => new Error(view.reason || 'The original time is already in use.'))),
+      switchMap(view => {
+        if (view.reason) {
+          return throwError(() => new Error(view.reason));
+        }
+        const current = view.adjustment;
+        if (this.matchingSelection() !== slotContext || !view.canRestore ||
+          !shown || !current || Object.keys(shown).some(key =>
+            shown[key as keyof ISlotTimingAdjustment] !== current[key as keyof ISlotTimingAdjustment])) {
+          return throwError(() => new Error(timingChanged));
+        }
+        return this.happeningService.saveSlotTiming({ ...target, revision: view.revision, restore: true });
+      }),
     ).subscribe({
-        next: () => this.dismissPopover(),
-        error: (err) => {
-          this.errorLogger.logError(
-            err,
-            'Could not restore the original time',
-          );
-          this.$happeningState.set(undefined);
-        },
-      });
+      next: () => this.dismissPopover(),
+      error: (err: unknown) => {
+        this.adjustmentError.set(err instanceof HttpErrorResponse && err.status === 409
+          ? timingChanged
+          : err instanceof Error ? err.message : 'Could not restore the original time.');
+        this.$happeningState.set(undefined);
+      },
+    });
   }
 
   protected async edit(event: Event, editMode: 'series' | 'single' | 'one-off'): Promise<void> {

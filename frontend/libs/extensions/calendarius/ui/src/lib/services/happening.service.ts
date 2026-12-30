@@ -84,11 +84,16 @@ export interface ISlotTimingTarget extends ISlotRefRequest {
   readonly date?: string;
 }
 
+export interface ISlotTimingAdjustment extends IHappeningEditSchedule {
+  readonly durationInMinutes: number;
+}
+
 export interface ISlotTimingView extends ISlotTimingTarget {
   readonly revision: string;
   readonly schedule: IHappeningEditSchedule;
   readonly weekdays?: readonly WeekdayCode2[];
   readonly canRestore: boolean;
+  readonly adjustment?: ISlotTimingAdjustment;
   readonly reason?: string;
 }
 

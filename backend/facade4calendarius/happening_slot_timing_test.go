@@ -2,6 +2,7 @@ package facade4calendarius
 
 import (
 	"context"
+	"fmt"
 	"github.com/crediterra/money"
 	"math"
 	"testing"
@@ -79,6 +80,58 @@ func TestSlotDateIndexKeepsAnotherLegacyOvernightSlot(t *testing.T) {
 	require.Equal(t, dbo4calendarius.DateTime{Time: "01:00"}, entry.Data.Slots["s2"].End)
 }
 
+func TestSlotTimingRepairsMissingEndAndKeepsExplicitDuration(t *testing.T) {
+	for _, duration := range []int{0, 60} {
+		t.Run(fmt.Sprint(duration), func(t *testing.T) {
+			ctx, db, id := seedHappeningEdit(t, false)
+			entry := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, id)
+			require.NoError(t, db.Get(ctx, entry.Record))
+			slot := entry.Data.Slots["s1"]
+			slot.Start.Time, slot.End, slot.DurationInMinutes = "23:00", dbo4calendarius.DateTime{}, duration
+			// Seed a legacy record created before an end clock time was required.
+			require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return dal.WithoutValidation(tx).Set(ctx, entry.Record)
+			}))
+			target := slotTimingTarget(id)
+			view := loadTimingView(t, ctx, target)
+			require.Empty(t, view.Reason)
+			if duration > 0 {
+				require.Equal(t, "2027-01-04", view.Schedule.EndDate)
+				require.Equal(t, "00:00", view.Schedule.EndTime)
+			} else {
+				require.Empty(t, view.Schedule.EndTime)
+				require.ErrorContains(t, SaveSlotTiming(ctx, pricesTestUserID, SlotTimingChange{
+					SlotTimingTarget: target, Revision: view.Revision, Schedule: &view.Schedule,
+				}), "complete date and time")
+			}
+			view.Schedule.EndDate, view.Schedule.EndTime = "2027-01-04", "00:30"
+			require.NoError(t, SaveSlotTiming(ctx, pricesTestUserID, SlotTimingChange{
+				SlotTimingTarget: target, Revision: view.Revision, Schedule: &view.Schedule,
+			}))
+			require.NoError(t, db.Get(ctx, entry.Record))
+			slot = entry.Data.Slots["s1"]
+			require.Equal(t, "Café", slot.Locations[0].Title)
+			require.Equal(t, dbo4calendarius.DateTime{Date: "2027-01-04", Time: "00:30"}, slot.End)
+			require.Equal(t, []string{"2027-01-03", "2027-01-04"}, entry.Data.Dates)
+			if duration > 0 {
+				require.Equal(t, 90, slot.DurationInMinutes)
+			} else {
+				require.Zero(t, slot.DurationInMinutes)
+			}
+		})
+	}
+}
+
+func TestOneOffTimingDoesNotDeriveAnUnsupportedEnd(t *testing.T) {
+	h := new(dbo4calendarius.HappeningDbo)
+	slot := new(dbo4calendarius.HappeningSlot)
+	slot.Start = dbo4calendarius.DateTime{Date: "2027-01-03", Time: "23:00"}
+	slot.DurationInMinutes = 2 * 24 * 60
+	view, reason := oneOffEditSchedule(h, slot, true)
+	require.Contains(t, reason, "two consecutive dates")
+	require.Empty(t, view.EndTime)
+}
+
 func TestSlotTimingWeeklyRefreshesDurationAndRetainsPricingOnConflict(t *testing.T) {
 	ctx, db, id := seedHappeningEdit(t, true)
 	entry := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, id)
@@ -136,6 +189,9 @@ func TestSlotTimingOccurrencePreservesMetadataAndConcurrentCancellation(t *testi
 	view := loadTimingView(t, ctx, target)
 	require.Equal(t, "2027-01-04", view.Schedule.StartDate)
 	require.Equal(t, "18:30", view.Schedule.EndTime)
+	require.Equal(t, &SlotTimingAdjustment{
+		HappeningEditSchedule: HappeningEditSchedule{StartDate: "2027-01-04", StartTime: "17:00"},
+	}, view.Adjustment)
 	change := SlotTimingChange{SlotTimingTarget: target, Revision: view.Revision, Schedule: &view.Schedule}
 	change.Schedule.StartTime = "17:15"
 	require.NoError(t, SaveSlotTiming(ctx, pricesTestUserID, change))
@@ -147,6 +203,7 @@ func TestSlotTimingOccurrencePreservesMetadataAndConcurrentCancellation(t *testi
 	view = loadTimingView(t, ctx, target)
 	restore := SlotTimingChange{SlotTimingTarget: target, Revision: view.Revision, Restore: true}
 	require.True(t, view.CanRestore)
+	require.Equal(t, 75, view.Adjustment.DurationInMinutes)
 	cancellation := CreateCancellation(pricesTestUserID, "Changed plans")
 	current.Cancellation = &cancellation
 	saveTimingRecord(t, ctx, db, day.Record)

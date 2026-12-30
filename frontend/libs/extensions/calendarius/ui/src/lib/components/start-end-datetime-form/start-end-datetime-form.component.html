@@ -6,9 +6,9 @@
         <ion-col size="12" size-md="4">
           <ion-item class="sneat-no-end-padding" lines="none">
             <ion-input
+              #startTimeInput
               type="time"
               label="At"
-              #startTimeInput
               [formControl]="startTime"
               (ionBlur)="onStartTimeBlur()"
               (ionChange)="onStartTimeChanged()"
@@ -118,6 +118,7 @@
           <span>{{ civilDate(startDate.value || undefined) | date: "EEE, d MMM" : "UTC" }}</span>
         } @else {
           <ion-input
+            #startDateInput
             type="date"
             aria-label="Start date"
             [formControl]="startDate"
@@ -125,6 +126,7 @@
           />
         }
         <ion-input
+          #startTimeInput
           type="time"
           aria-label="Start time"
           [formControl]="startTime"
@@ -148,8 +150,10 @@
         }}</span>
         }
         <ion-input
+          #endTimeInput
           type="time"
           aria-label="End time"
+          [attr.aria-describedby]="endTimeError() ? 'calendar-slot-end-time-error' : null"
           [formControl]="endTime"
           (ionChange)="onEndTimeChanged()"
         />
@@ -199,6 +203,9 @@
         The duration must be whole minutes, from 1 minute to 23 hours 59
         minutes.
       </p>
+    }
+    @if (endTimeError(); as error) {
+      <p class="range-error" id="calendar-slot-end-time-error" role="alert">{{ error }}</p>
     }
     @if (startDate.value && startTime.value) {
       <ion-button class="range-submit" [disabled]="saving()" (click)="addSlot()">{{

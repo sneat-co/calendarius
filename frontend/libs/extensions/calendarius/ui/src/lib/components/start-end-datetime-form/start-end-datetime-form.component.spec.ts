@@ -334,6 +334,30 @@ describe('StartEndDatetimeFormComponent', () => {
     expect(component.timing().end?.date).toBe('2027-06-06');
   });
 
+  it('explains and focuses an empty end time without saving', async () => {
+    fixture.componentRef.setInput('mode', 'single');
+    fixture.componentRef.setInput('date', undefined);
+    fixture.componentRef.setInput('editableEndDate', true);
+    fixture.componentRef.setInput('timing', {
+      start: { date: '2027-07-04', time: '08:00' }, end: { date: '2027-07-04' },
+    });
+    fixture.detectChanges();
+    const focus = vi.fn();
+    const endTimeInput = { getInputElement: async () => ({ isConnected: true, focus }) };
+    component['endTimeInput'] = endTimeInput as unknown as typeof component['endTimeInput'];
+    const emit = vi.spyOn(component.addClick, 'emit');
+    component['addSlot']();
+    expect(component['endTimeError']()).toBe('Enter an end time.');
+    await Promise.resolve();
+    expect(focus).toHaveBeenCalledOnce();
+    expect(emit).not.toHaveBeenCalled();
+    component['endTime'].setValue('09:00');
+    component['onEndTimeChanged']();
+    component['addSlot']();
+    expect(emit).toHaveBeenCalledOnce();
+    expect(component['endTimeError']()).toBe('');
+  });
+
   it('indexes the displayed end date when creating an implicit overnight slot', () => {
     fixture.componentRef.setInput('mode', 'single');
     fixture.componentRef.setInput('date', undefined);
