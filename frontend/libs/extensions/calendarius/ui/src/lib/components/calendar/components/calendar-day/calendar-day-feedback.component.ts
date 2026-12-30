@@ -45,7 +45,7 @@ export class CalendarDayFeedbackComponent {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly announcement = viewChild<ElementRef<HTMLElement>>('announcement');
-  private readonly result = signal<{ spaceID: string; dateID: string; message: string } | undefined>(undefined);
+  private readonly result = signal<{ spaceID: string; dateID: string; message: string; kind: 'edit' | 'retry' } | undefined>(undefined);
   private readonly retryAttempt = signal<{ spaceID: string; dateID: string; trigger: HTMLElement } | undefined>(undefined);
   protected readonly retryMessage = computed(() => {
     switch (this.scheduleState()) {
@@ -62,6 +62,9 @@ export class CalendarDayFeedbackComponent {
   constructor() {
     effect(() => {
       const state = this.scheduleState();
+      if (state && this.result()?.kind === 'retry') {
+        this.result.set(undefined);
+      }
       const attempt = this.retryAttempt();
       if (!attempt) {
         return;
@@ -73,7 +76,7 @@ export class CalendarDayFeedbackComponent {
         const active = document.activeElement;
         const focused = active === attempt.trigger || attempt.trigger.contains(active) ||
           (!attempt.trigger.isConnected && active === document.body);
-        this.setAnnouncement(attempt.spaceID, attempt.dateID, 'Calendar is up to date.', focused);
+        this.setAnnouncement(attempt.spaceID, attempt.dateID, 'Calendar is up to date.', focused, 'retry');
         this.retryAttempt.set(undefined);
       }
     });
@@ -95,14 +98,14 @@ export class CalendarDayFeedbackComponent {
     if (spaceID !== this.spaceID() || dateID !== this.dateID() || this.scheduleState() === 'unavailable') {
       return;
     }
-    this.setAnnouncement(spaceID, dateID, message, true);
+    this.setAnnouncement(spaceID, dateID, message, true, 'edit');
   }
 
-  private setAnnouncement(spaceID: string, dateID: string, message: string, focus: boolean): void {
+  private setAnnouncement(spaceID: string, dateID: string, message: string, focus: boolean, kind: 'edit' | 'retry'): void {
     if (!this.host.nativeElement.isConnected) {
       return;
     }
-    this.result.set({ spaceID, dateID, message });
+    this.result.set({ spaceID, dateID, message, kind });
     if (!focus) {
       return;
     }

@@ -38,6 +38,15 @@ describe('CalendarDayFeedbackComponent', () => {
     const announcement = fixture.nativeElement.querySelector('.announcement');
     expect(announcement.textContent.trim()).toBe('Calendar is up to date.');
     expect(document.activeElement).toBe(keepFocus ? announcement : elsewhere);
+    if (!keepFocus) {
+      setState('stale');
+      expect(announcement.textContent.trim()).toBe('');
+      expect(document.activeElement).toBe(elsewhere);
+      fixture.nativeElement.querySelector('ion-button').click();
+      setState();
+      expect(announcement.textContent.trim()).toBe('Calendar is up to date.');
+      expect(document.activeElement).toBe(elsewhere);
+    }
   });
 
   it('moves focus to the day status and announces removal only for that Space and date', () => {
@@ -56,5 +65,8 @@ describe('CalendarDayFeedbackComponent', () => {
     const notice = fixture.nativeElement.querySelector('[role=status]');
     expect(notice.textContent.trim()).toBe('Original date and time restored.');
     expect(document.activeElement).toBe(notice);
+    fixture.componentRef.setInput('scheduleState', 'stale');
+    fixture.detectChanges();
+    expect(notice.textContent.trim()).toBe('Original date and time restored.');
   });
 });
