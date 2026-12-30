@@ -89,11 +89,13 @@ func (c CalendarConnections) configureGoogle(ctx facade.ContextWithUser, r googl
 		case "stop_read":
 			g.Reader = googlecal.Grant{}
 			g.ReadGeneration = ""
+			g.Sources = privateSources{}
 			g.Attempt = googleAttempt{}
 			return nil
 		case "disconnect", "revoke_now":
 			g.Attempt = googleAttempt{}
 			g.ReadGeneration = ""
+			g.Sources = privateSources{}
 			g.Delivery.Stopping = r.Action
 			g.Delivery.Started = now
 			for j := range g.Selections {

@@ -39,6 +39,15 @@ describe('ScheduleWeekComponent', () => {
     fixture.detectChanges();
   });
 
+  it('keeps the active year and month across New Year', () => {
+    const getCalendarDay = vi.fn();
+    fixture.componentRef.setInput('$spaceDaysProvider', { getCalendarDay });
+    fixture.componentRef.setInput('$week', { startDate: new Date(2030, 11, 30) });
+    fixture.detectChanges();
+    expect(getCalendarDay).toHaveBeenCalledWith(new Date(2030, 11, 31));
+    expect(getCalendarDay).toHaveBeenCalledWith(new Date(2031, 0, 1));
+  });
+
   it('should create', () => {
     expect(component).toBeTruthy();
   });

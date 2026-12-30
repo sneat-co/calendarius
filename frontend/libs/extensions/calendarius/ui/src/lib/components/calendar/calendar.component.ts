@@ -112,10 +112,11 @@ export class CalendarComponent
       error: this.errorLogger.logErrorHandler('failed to get calendar filter'),
     });
 
-    this.calendarStateService.dateChanged.subscribe({
+    this.calendarStateService.dateChanged.pipe(takeUntil(this.destroyed$)).subscribe({
       next: (changed) => {
         const { date } = changed;
         this.$date.set(date);
+        this.dateChanged.emit(localDateToIso(date));
       },
     });
     setTimeout(() => this.$isWeekTabActivated.set(true), 500);
