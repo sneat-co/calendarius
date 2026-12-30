@@ -421,6 +421,7 @@ func TestAdjustSlotInCalendarDay_DirectCases(t *testing.T) {
 	}
 	reqDay2 := req
 	reqDay2.Date = "2026-09-02"
+	reqDay2.Slot.Start.Date = reqDay2.Date
 	_ = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		if err := adjustSlotInCalendarDay(ctx, tx, nil, reqDay2); err != nil {
 			t.Fatalf("expected success when happeningAdjustment.Slots was nil, got: %v", err)
