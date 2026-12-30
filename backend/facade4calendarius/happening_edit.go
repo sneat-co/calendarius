@@ -37,7 +37,7 @@ const (
 )
 
 // HappeningEditSchedule uses local Calendar dates and 24-hour times. The editor
-// can change the range on an ordinary one-off without a timezone override.
+// can change the range on an ordinary one-off in the Space time zone.
 type HappeningEditSchedule struct {
 	StartDate string `json:"startDate"`
 	StartTime string `json:"startTime"`
@@ -94,7 +94,7 @@ func readHappeningEdit(ctx context.Context, userID, spaceID, happeningID string,
 	}
 	err := readHappeningForEdit(ctx, userID, spaceID, happeningID,
 		func(_ context.Context, _ dal.ReadTransaction, h *dbo4calendarius.HappeningDbo, space *dbo4spaceus.SpaceDbo) error {
-			before, err := happeningEditView(spaceID, happeningID, h, space.InviteGate != "")
+			before, err := happeningEditView(spaceID, happeningID, h, space.InviteGate != "", moveFallback(agendaSpaceZone(space)))
 			view = before
 			if err != nil || patch == nil {
 				return err
@@ -145,7 +145,7 @@ func SaveHappeningEdit(ctx context.Context, userID string, request HappeningEdit
 	}
 	err := saveHappeningEditTx(ctx, userID, request.target(),
 		func(_ facade.ContextWithUser, _ dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-			before, err := happeningEditView(request.SpaceID, request.HappeningID, params.Happening.Data, params.Space.Data.InviteGate != "")
+			before, err := happeningEditView(request.SpaceID, request.HappeningID, params.Happening.Data, params.Space.Data.InviteGate != "", moveFallback(agendaSpaceZone(params.Space.Data)))
 			if err != nil {
 				return err
 			}
@@ -162,7 +162,7 @@ func SaveHappeningEdit(ctx context.Context, userID string, request HappeningEdit
 			if request.Title != nil || request.Summary != nil || request.Description != nil {
 				applyHappeningTextUpdates(params, plan.text)
 			}
-			view, err = happeningEditView(request.SpaceID, request.HappeningID, params.Happening.Data, params.Space.Data.InviteGate != "")
+			view, err = happeningEditView(request.SpaceID, request.HappeningID, params.Happening.Data, params.Space.Data.InviteGate != "", moveFallback(agendaSpaceZone(params.Space.Data)))
 			return err
 		})
 	if err != nil {
@@ -201,7 +201,7 @@ func (request HappeningEditRequest) target() dto4calendarius.HappeningRequest {
 	}
 }
 
-func happeningEditView(spaceID, happeningID string, h *dbo4calendarius.HappeningDbo, gated bool) (HappeningEditView, error) {
+func happeningEditView(spaceID, happeningID string, h *dbo4calendarius.HappeningDbo, gated bool, zone *time.Location) (HappeningEditView, error) {
 	view := HappeningEditView{
 		SpaceID: spaceID, HappeningID: happeningID,
 		Title: h.Title, Summary: h.Summary, Description: h.Description,
@@ -233,7 +233,7 @@ func happeningEditView(spaceID, happeningID string, h *dbo4calendarius.Happening
 	}
 	if view.Scope == HappeningEditSingle {
 		_, slot := ordinaryEditSlot(h)
-		view.Schedule, view.RescheduleReason = happeningEditSchedule(h, slot)
+		view.Schedule, view.RescheduleReason = happeningEditSchedule(h, slot, zone)
 		view.CanReschedule = view.CanEdit && view.RescheduleReason == ""
 	}
 	return view, nil
@@ -248,7 +248,7 @@ func happeningEditRevision(value any) (string, error) {
 	return hex.EncodeToString(hash[:]), nil
 }
 
-func happeningEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot) (*HappeningEditSchedule, string) {
+func happeningEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot, zone *time.Location) (*HappeningEditSchedule, string) {
 	const incomplete = "A complete start and end are required to edit the schedule here."
 	if slot == nil {
 		if len(h.Slots) > 1 {
@@ -256,20 +256,20 @@ func happeningEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendariu
 		}
 		return nil, incomplete
 	}
-	return oneOffEditSchedule(h, slot, false)
+	return oneOffEditSchedule(h, slot, false, zone)
 }
 
 const pricedTimingReason = "Schedule editing for priced happenings is unavailable here."
-const zonedTimingReason = "This editor does not support schedules with a time zone or UTC offset."
+const zonedTimingReason = "This editor supports local start and end times in the Space time zone."
 const invalidRangeReason = "Enter a complete date and time range with the end after the start."
 const excessSpanReason = "This editor supports a single day or two consecutive dates."
 
-func oneOffEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot, allowIncomplete bool) (*HappeningEditSchedule, string) {
+func oneOffEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot, allowIncomplete bool, zone *time.Location) (*HappeningEditSchedule, string) {
 	schedule := &HappeningEditSchedule{StartDate: slot.Start.Date, StartTime: slot.Start.Time, EndDate: slot.End.Date, EndTime: slot.End.Time}
 	switch {
 	case len(h.Prices) != 0 || slot.Pricing != nil:
 		return schedule, pricedTimingReason
-	case hasSlotTimeZone(slot):
+	case unsupportedEditorZone(slot, zone):
 		return schedule, zonedTimingReason
 	}
 	if schedule.EndTime == "" && slot.DurationInMinutes > 0 {
@@ -396,6 +396,21 @@ func (s HappeningEditSchedule) apply(slot dbo4calendarius.HappeningSlot) (dbo4ca
 	}
 	slot.Start = dbo4calendarius.DateTime{Date: s.StartDate, Time: s.StartTime}
 	slot.End = dbo4calendarius.DateTime{Date: s.EndDate, Time: s.EndTime}
+	if slot.TimeZone != "" {
+		// Editing a zoned one-off must round trip both local clocks.
+		// A wall-clock interval can disappear or shrink over a DST gap.
+		zone := moveFallback(slot.TimeZone)
+		if zone == nil {
+			return slot, validation.NewErrBadRequestFieldValue("schedule", zonedTimingReason)
+		}
+		start, _ := agendaInstant(s.StartDate, s.StartTime, "", zone)
+		end, _ := agendaInstant(s.EndDate, s.EndTime, "", zone)
+		if start.In(zone).Format(editScheduleDateTime) != s.StartDate+"T"+s.StartTime ||
+			end.In(zone).Format(editScheduleDateTime) != s.EndDate+"T"+s.EndTime || !end.After(start) {
+			return slot, validation.NewErrBadRequestFieldValue("schedule", "choose valid times across the clock change")
+		}
+		minutes = int(end.Sub(start) / time.Minute)
+	}
 	if slot.DurationInMinutes > 0 {
 		slot.DurationInMinutes = minutes
 	}

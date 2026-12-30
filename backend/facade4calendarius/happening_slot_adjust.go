@@ -159,18 +159,47 @@ func adjustSlotInCalendarDay(
 			request.Slot.Start.Date = ""
 		}
 		zone = moveFallback(agendaSpaceZone(params.Space.Data))
-		// The app posts an occurrence with its original date and two
-		// clocks. Resolve the civil end before saving, just as in the
-		// timing editor. A copied series end is not an occurrence end.
 		change := &request.Slot.HappeningSlot
-		if base != nil && change.Repeats == dbo4calendarius.RepeatPeriodOnce &&
+		clockForm := change.Repeats == dbo4calendarius.RepeatPeriodOnce || change.Repeats == dbo4calendarius.RepeatPeriodWeekly
+		if base != nil && clockForm && (change.Start.Date == request.Date || change.Start.Date == "") &&
+			change.End.Date == base.End.Date && (change.End.Date != request.Date ||
+			change.End.Time < change.Start.Time && change.DurationInMinutes == 0) {
+			change.End.Date = ""
+		}
+		// The form posts an identity date and two clocks. Older clients
+		// copied the series dates. Neither form requests a move home.
+		_, prior := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
+		if base != nil && clockForm && prior != nil && prior.Adjustment != nil &&
 			(change.Start.Date == request.Date || change.Start.Date == "") &&
-			change.Start.Time != "" && change.End.Time != "" && change.Start.Time != change.End.Time &&
+			(change.End.Date == "" || change.End.Date == base.End.Date) &&
+			change.Start.Time != "" && change.End.Time != "" &&
+			change.UTCOffset == "" && change.EndUTCOffset == "" &&
+			(change.TimeZone == "" || change.TimeZone == base.TimeZone || change.TimeZone == prior.Adjustment.TimeZone) {
+			if prior.Adjustment.UTCOffset != "" || prior.Adjustment.EndUTCOffset != "" {
+				return validation.NewErrBadRequestFieldValue("schedule", zonedTimingReason)
+			}
+			if before, ok := storedOccurrenceRange(base, request.Date, prior); ok {
+				change.Start.Date, change.End.Date = before.StartDate, ""
+				change.TimeZone = prior.Adjustment.TimeZone
+				// An explicit elapsed duration can select the other end in a
+				// fold, even if both clocks are identical. A clock-only retry
+				// inherits the previously validated endpoint.
+				same := change.Start.Time == before.StartTime && change.End.Time == before.EndTime
+				storedMinutes := prior.Adjustment.DurationInMinutes
+				if same && (change.DurationInMinutes == 0 || change.DurationInMinutes == storedMinutes) {
+					change.End.Date, change.DurationInMinutes = before.EndDate, storedMinutes
+				} else if storedMinutes >= 24*60 || before.EndDate > addDays(before.StartDate, 1) {
+					return validation.NewErrBadRequestFieldValue("schedule", "a multi-day occurrence needs an explicit date range")
+				} else if change.Start.Time == change.End.Time && change.DurationInMinutes == 0 {
+					return validation.NewErrBadRequestFieldValue("schedule", "choose distinct times or provide an elapsed duration")
+				}
+			}
+		}
+		if base != nil && clockForm &&
+			(change.Start.Date == request.Date || change.Start.Date == "") &&
+			change.Start.Time != "" && change.End.Time != "" && (change.Start.Time != change.End.Time || change.DurationInMinutes > 0) &&
 			(zone != nil || base.TimeZone != "" || change.TimeZone != "") {
 			change.Start.Date = request.Date
-			if change.End.Date == base.End.Date && change.End.Date != request.Date {
-				change.End.Date = ""
-			}
 			if err := normalizeOccurrenceTiming(base, change, zone, true); err != nil {
 				return err
 			}

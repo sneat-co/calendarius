@@ -155,12 +155,12 @@ func TestOneOffTimingDoesNotDeriveAnUnsupportedEnd(t *testing.T) {
 	slot := new(dbo4calendarius.HappeningSlot)
 	slot.Start = dbo4calendarius.DateTime{Date: "2027-01-03", Time: "23:00"}
 	slot.DurationInMinutes = 2 * 24 * 60
-	view, reason := oneOffEditSchedule(h, slot, true)
+	view, reason := oneOffEditSchedule(h, slot, true, nil)
 	require.Contains(t, reason, "two consecutive dates")
 	require.Empty(t, view.EndTime)
 
 	slot.End = dbo4calendarius.DateTime{Date: "2027-01-05", Time: "08:00"}
-	_, reason = oneOffEditSchedule(h, slot, true)
+	_, reason = oneOffEditSchedule(h, slot, true, nil)
 	require.Contains(t, reason, "two consecutive dates")
 }
 

@@ -131,6 +131,13 @@ func normalizeOccurrenceTiming(base, adjustment *dbo4calendarius.HappeningSlot, 
 	timing.Start.Date = adjustment.Start.Date
 	timing.End.Date = adjustment.End.Date
 	end := start.Add(time.Duration(adjustment.DurationInMinutes) * time.Minute)
+	// Forms can supply an elapsed duration and both clocks without the
+	// end date. A matching duration disambiguates a fold or full day.
+	if timing.End.Date == "" && adjustment.DurationInMinutes > 0 &&
+		adjustment.DurationInMinutes <= 7*24*60 && timing.EndUTCOffset == "" &&
+		end.In(zone).Format("15:04") == timing.End.Time {
+		timing.End.Date = end.In(zone).Format(time.DateOnly)
+	}
 	if timing.End.Date == "" || end.In(zone).Format(editScheduleDateTime) != timing.End.Date+"T"+timing.End.Time {
 		var reason agendaReason
 		end, reason = agendaEnd(start, timing, zone)
@@ -140,7 +147,7 @@ func normalizeOccurrenceTiming(base, adjustment *dbo4calendarius.HappeningSlot, 
 	}
 	// A skipped clock hour can normalize two distinct inputs to the
 	// same instant. Never turn a positive schedule into an empty one.
-	if end.Equal(start) && timing.Start.Time != timing.End.Time && timing.End.Time != "" {
+	if end.Equal(start) && (adjustment.DurationInMinutes > 0 || timing.Start.Time != timing.End.Time && timing.End.Time != "") {
 		return validation.NewErrBadRequestFieldValue("schedule", "these times coincide after the clock change, choose another start or end")
 	}
 	if newMove && end.Sub(start) > agendaMaxOccurrence {
