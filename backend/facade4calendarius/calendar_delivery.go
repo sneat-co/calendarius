@@ -56,7 +56,7 @@ func (c CalendarConnections) configureGoogle(ctx facade.ContextWithUser, r googl
 			if g.Writer.Refresh != "" || g.Reader.Refresh != "" || len(g.Selections) != 0 {
 				return facade.ErrConflict
 			}
-			*g = googleSettings{}
+			*g = googleSettings{Matches: g.Matches}
 			return nil
 		case "publish":
 			if g.Writer.Refresh == "" || g.Destination.CalendarID == "" {
@@ -291,7 +291,9 @@ func (c CalendarConnections) deliverSpace(ctx context.Context, tx dal.ReadTransa
 				a, e := publicationAgenda(ctx, tx, p, sel, now)
 				err = e
 				if err == nil {
-					events, err = a.forPublication(sel)
+					if err = g.filterCopies(ctx, tx, uid, sel.SpaceID, a); err == nil {
+						events, err = a.forPublication(sel)
+					}
 				}
 			}
 			if err != nil {
@@ -331,5 +333,5 @@ func (c CalendarConnections) revoke(ctx context.Context, g *googleSettings, now 
 		}
 		problem = disconnectedWarning
 	}
-	*g = googleSettings{ID: rand.Text(), Email: g.Email, Destination: g.Destination, Delivery: deliveryState{Problem: problem}}
+	*g = googleSettings{ID: rand.Text(), Email: g.Email, Matches: g.Matches, Destination: g.Destination, Delivery: deliveryState{Problem: problem}}
 }

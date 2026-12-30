@@ -6,6 +6,7 @@ import {
   inject,
 } from '@angular/core';
 import { CalendarConnectionsComponent } from './calendar-connections.component';
+import { SpaceNavService } from '@sneat/space-services';
 import { ParamMap } from '@angular/router';
 import {
   IonBackButton,
@@ -69,6 +70,13 @@ export class CalendarPageComponent extends SpaceBaseComponent {
   protected readonly $tab = signal<CalendarTab>('day');
   protected readonly $date = signal('');
   protected readonly $member = signal<IMemberContext | undefined>(undefined);
+
+  private readonly calendarNav = inject(SpaceNavService);
+  protected openImported(id: string): void {
+    if (this.space) {
+      void this.calendarNav.navigateForwardToSpacePage(this.space, 'happening/' + id, { replaceUrl: true }).catch(() => this.connections()?.showSaved());
+    }
+  }
 
   private readonly connections = viewChild(CalendarConnectionsComponent);
 

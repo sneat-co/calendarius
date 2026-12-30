@@ -51,7 +51,8 @@ func (c CalendarConnections) External(ctx facade.ContextWithUser, r externalComm
 			return facade.ErrConflict
 		}
 		member := dal4spaceus.NewSpaceWorkerParams(user, r.SpaceID)
-		if _, err = publicationMembership(ctx, tx, member); err != nil {
+		auth, err := publicationMembership(ctx, tx, member)
+		if err != nil {
 			return err
 		}
 		result.ConnectionID = g.ID
@@ -99,7 +100,7 @@ func (c CalendarConnections) External(ctx facade.ContextWithUser, r externalComm
 				return nil
 			}
 			result.Zone = member.Space.Data.Timezone.Iana
-			return c.visibleEvents(work, client, r, &result, g.Sources.Choices, sources, user.GetUserID())
+			return c.visibleEvents(work, client, r, &result, g.Sources.Choices, sources, user.GetUserID(), tx, g, auth)
 		}
 	}
 	if r.Action == "select" {
@@ -152,7 +153,7 @@ func civilBoundary(day time.Time, zone *time.Location) time.Time {
 	}
 	return time.Unix(minSec, 0).In(zone)
 }
-func (c CalendarConnections) visibleEvents(ctx context.Context, client *cal.Service, r externalCommand, result *externalView, choices []externalChoice, sources map[string]googlecal.Source, uid string) error {
+func (c CalendarConnections) visibleEvents(ctx context.Context, client *cal.Service, r externalCommand, result *externalView, choices []externalChoice, sources map[string]googlecal.Source, uid string, tx dal.ReadTransaction, g *googleSettings, auth calendarMembership) error {
 	zone, err := time.LoadLocation(result.Zone)
 	if err != nil {
 		return errPrivateCalendar
@@ -208,13 +209,14 @@ func (c CalendarConnections) visibleEvents(ctx context.Context, client *cal.Serv
 	}
 	wg.Wait()
 	cursor.Tokens = map[int]string{}
+	var rows []personalRow
 	for i := first; i < last; i++ {
 		p := parts[i]
 		if p.err != nil {
 			return errPrivateCalendar
 		}
 		for _, row := range p.rows {
-			result.Events = append(result.Events, row.Display)
+			rows = append(rows, personalRow{row, choices[i].Key, sources[choices[i].Key].ID})
 		}
 		if p.page.Token != "" {
 			cursor.Tokens[i] = p.page.Token
@@ -231,6 +233,9 @@ func (c CalendarConnections) visibleEvents(ctx context.Context, client *cal.Serv
 			return errPrivateCalendar
 		}
 		result.Next = base64.RawURLEncoding.EncodeToString(encrypted)
+	}
+	if err = c.matchExternal(ctx, tx, r.SpaceID, uid, g, rows, result, auth); err != nil {
+		return err
 	}
 	slices.SortStableFunc(result.Events, func(a, b dto4calendarius.ExternalEvent) int { return cmp.Compare(a.Start, b.Start) })
 	return nil
