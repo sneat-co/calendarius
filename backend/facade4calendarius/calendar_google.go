@@ -56,6 +56,7 @@ type googleSettings struct {
 	Attempt        googleAttempt
 	Destination    googlecal.Destination
 	Writer, Reader googlecal.Grant
+	Matches        map[string]bool
 	ReadGeneration string
 	Sources        privateSources
 	Selections     []googleSelection
