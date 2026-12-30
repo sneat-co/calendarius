@@ -40,7 +40,10 @@ interface OtherLink {
   spaceID: string;
 }
 interface Status {
+  // Only an Apple status or discovery page can seed the Apple editor.
+  refreshChoices?: boolean;
   pausedGoogleID?: string;
+  excludedCopies?: number;
   google?: GoogleStatus;
   offset?: number;
   more?: boolean;
@@ -121,6 +124,11 @@ export class CalendarConnectionsComponent implements OnDestroy {
   private request?: Subscription;
   private readonly consent = new CalendarConsent();
   protected readonly publishingGoogle = signal(false);
+  protected readonly pauseMessage = computed(() =>
+    this.phase() === "choose" && this.publishingGoogle()
+      ? undefined
+      : (this.previewData() ?? this.status())?.paused,
+  );
   protected readonly stop = signal<
     | "forget"
     | "disconnect"
@@ -207,6 +215,8 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.send("status");
   }
   protected step(phase: Phase) {
+    if (phase === "status" || phase === "remove")
+      this.publishingGoogle.set(false);
     this.problemBeforeReload = undefined;
     this.problem.set("");
     this.notice.set("");
@@ -230,7 +240,8 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.all.set(!!apple && !apple.happeningIDs?.length);
     this.titles.set(!!apple?.showTitle);
     this.step("choose");
-    if (google) this.send("status", true);
+    if (google || state?.refreshChoices || state?.offset)
+      this.send("status", true);
   }
   protected select(id: string, checked: boolean) {
     this.selected.update((ids) =>
@@ -243,6 +254,11 @@ export class CalendarConnectionsComponent implements OnDestroy {
       : iso.slice(0, 16).replace("T", " ") +
           " UTC" +
           (iso.endsWith("Z") ? "" : iso.slice(19));
+  }
+  private revoked() {
+    this.notice.set(
+      "Link revoked. Remove the subscription in Apple Calendar to clear old entries.",
+    );
   }
   protected removeOther(link: OtherLink) {
     this.other.set(link);
@@ -281,6 +297,9 @@ export class CalendarConnectionsComponent implements OnDestroy {
         : {}),
       ...(discover ? { discover: true, offset } : {}),
       ...(preview ? { preview: true } : {}),
+      ...((discover || preview) && this.publishingGoogle()
+        ? { googleSelection: true }
+        : {}),
       ...(preview || action === "apple_create" || action === "apple_rotate"
         ? {
             entireSpace: this.all(),
@@ -294,8 +313,37 @@ export class CalendarConnectionsComponent implements OnDestroy {
         if (this.spaceID() !== spaceID || this.owner() !== owner) return;
         this.busy.set(false);
         const { issuedURL, ...value } = result;
+        // Preview is a subset. Mutations can retain old choices in the
+        // merged status, but those may be for a different selection.
+        value.refreshChoices =
+          action !== "status" ||
+          preview ||
+          (discover && this.publishingGoogle());
         if (quiet) {
           this.status.set(value);
+          return;
+        }
+        // The reply for a different Space has that Space's Google settings.
+        // Never merge it into the current Space, including on failure.
+        if (removing) {
+          if (!value.appleAvailable || value.problem) {
+            this.problem.set(
+              value.problem ||
+                "Cannot confirm revocation. Reload your calendars.",
+            );
+            return;
+          }
+          this.status.update(
+            (s) =>
+              s && {
+                ...s,
+                otherLinks: s.otherLinks?.filter(
+                  (link) => link.id !== removing.id,
+                ),
+              },
+          );
+          this.step("status");
+          this.revoked();
           return;
         }
         if (action === "status" || !value.appleAvailable) {
@@ -305,10 +353,12 @@ export class CalendarConnectionsComponent implements OnDestroy {
               current?.id !== value.apple?.id ||
               googleID !== (value.google?.id ?? value.pausedGoogleID))
           ) {
-            this.status.set(value);
+            // Draft results contain neither saved pause state nor a full
+            // schedule. A changed connection needs a fresh status response.
+            this.status.set(undefined);
             this.step("status");
-            this.notice.set(
-              "The connection changed. Review the current selection before editing.",
+            this.problem.set(
+              "The connection changed. Reload status to review the current selection.",
             );
             return;
           }
@@ -345,18 +395,13 @@ export class CalendarConnectionsComponent implements OnDestroy {
           this.status.update((previous) => ({
             ...previous,
             ...value,
-            apple: removing ? previous?.apple : value.apple,
-            otherLinks: previous?.otherLinks?.filter(
-              (link) => link.id !== removing?.id,
-            ),
-            paused: removing ? previous?.paused : undefined,
+            apple: value.apple,
+            otherLinks: previous?.otherLinks,
+            paused: undefined,
           }));
           this.issued.set(issuedURL ?? "");
           this.step(issuedURL ? "issued" : "status");
-          if (action === "apple_remove")
-            this.notice.set(
-              "Link revoked. Remove the subscription in Apple Calendar to clear old entries.",
-            );
+          if (action === "apple_remove") this.revoked();
         }
       },
       error: () => {
