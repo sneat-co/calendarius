@@ -168,10 +168,22 @@ func weeklySlotProblem(slot *dbo4calendarius.HappeningSlot) agendaReason {
 //
 // The end date of a weekly slot is the day the app calls "Last on".
 func (a *agenda) weeklyDates(s agendaSlot) []string {
+	first := previousLocalDay(a.start, s.zone)
+	if earlier := a.start.Add(-dbo4calendarius.SlotDuration(s.HappeningSlot)); earlier.Before(first) {
+		first = earlier
+	}
 	// The only error is a bad time zone, which addHappening has refused.
 	dates, _ := dbo4calendarius.RecurringCandidateDates(
-		map[string]*dbo4calendarius.HappeningSlot{s.slotID: s.HappeningSlot}, a.start.Add(-agendaMaxOccurrence), a.end, a.fallback)
-	return slices.DeleteFunc(dates, func(date string) bool { return s.End.Date != "" && date > s.End.Date })
+		map[string]*dbo4calendarius.HappeningSlot{s.slotID: s.HappeningSlot}, first, a.end, a.fallback)
+	return dates
+}
+
+// previousLocalDay includes starts that continue past midnight. No day before
+// it is read for an incoming move, whose start day is its only destination key.
+func previousLocalDay(start time.Time, zone *time.Location) time.Time {
+	date := start.In(zone).AddDate(0, 0, -1).Format(time.DateOnly)
+	at, _ := agendaInstant(date, "00:00", "", zone)
+	return at
 }
 
 // addWeekly places the occurrences of a weekly slot. An occurrence that is
@@ -184,6 +196,9 @@ func (a *agenda) addWeekly(s agendaSlot, legacy *dbo4calendarius.HappeningAdjust
 		when := storedWhen(s.Timing, s.Weekdays)
 		var change *dbo4calendarius.HappeningSlot
 		if _, adjustment := days[date].GetAdjustment(s.eventID, s.slotID); adjustment != nil {
+			if dbo4calendarius.HasMovedDestination(adjustment, date) {
+				continue
+			}
 			shown.cancelled = s.cancelled || adjustment.Cancellation != nil
 			if change = adjustment.Adjustment; change != nil {
 				when = date + ": " + storedWhen(change.Timing, nil)
@@ -218,14 +233,19 @@ func (s agendaSlot) occurrence(date string, change *dbo4calendarius.HappeningSlo
 			if zone, err = dbo4calendarius.SlotLocation(change, zone); err != nil {
 				return start, end, agendaBadChange
 			}
+			if change.Start.Date != "" && !isAgendaDate(change.Start.Date) {
+				return start, end, agendaBadChange
+			}
 			moved, ok := agendaInstant(cmp.Or(change.Start.Date, date), timing.Start.Time, "", zone)
 			if !ok {
 				return start, end, agendaBadChange
 			}
-			if moved.Sub(start).Abs() <= calendariusmodels.OccurrenceRescheduleMaxShift {
+			if moved.Sub(start).Abs() <= dbo4calendarius.LegacySourceMoveMaxShift {
 				timing.Start.Date = cmp.Or(change.Start.Date, date)
+				start = moved
+			} else {
+				start, _ = agendaInstant(date, timing.Start.Time, "", zone)
 			}
-			start, _ = agendaInstant(timing.Start.Date, timing.Start.Time, "", zone)
 		}
 	}
 	if end, reason = agendaEnd(start, timing, zone); reason == agendaPlaced && end.Sub(start) > agendaMaxOccurrence {
@@ -314,8 +334,8 @@ func storedWhen(timing dbo4calendarius.Timing, weekdays []dbo4calendarius.Weekda
 }
 
 func isAgendaDate(date string) bool {
-	_, err := time.Parse(time.DateOnly, date)
-	return err == nil
+	parsed, err := time.Parse(time.DateOnly, date)
+	return err == nil && parsed.Year() >= 1
 }
 
 // mayTouch reports whether a one-off happening can be on the agenda, by its
@@ -358,6 +378,7 @@ func (a *agenda) addAllDay(s agendaSlot, first, last string) {
 func (a *agenda) add(s agendaSlot, localDate string, at time.Time, event dto4calendarius.AgendaEvent) {
 	event.EventID, event.SlotID, event.Title = s.eventID, s.slotID, s.title
 	event.Repeats = localDate != ""
+	event.LocalDate = localDate
 	event.Status = dto4calendarius.AgendaStatusActive
 	if s.cancelled {
 		event.Status = dto4calendarius.AgendaStatusCancelled

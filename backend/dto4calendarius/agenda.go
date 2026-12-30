@@ -81,7 +81,9 @@ const (
 type AgendaEvent struct {
 	EventID string `json:"eventID"`
 	SlotID  string `json:"slotID"`
-	Title   string `json:"title"`
+	// LocalDate identifies the original recurring occurrence even after a move.
+	LocalDate string `json:"localDate,omitempty"`
+	Title     string `json:"title"`
 	// Start and End are times with the UTC offset of the agenda's time zone.
 	// If AllDay, they are dates, and End is the last day, included.
 	Start   string `json:"start"`

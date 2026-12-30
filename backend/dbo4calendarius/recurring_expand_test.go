@@ -95,6 +95,7 @@ func TestExpandRecurring_DayAdjustments(t *testing.T) {
 		return &CalendarDayDbo{HappeningIDs: []string{"h1"}, HappeningAdjustments: map[string]*HappeningAdjustment{"h1": {Slots: map[string]*SlotAdjustment{"s": sa}}}}
 	}
 	days := map[string]*CalendarDayDbo{
+		"2026-10-30": nil,
 		"2026-10-01": dayWith(&SlotAdjustment{Cancellation: cancelled, Adjustment: moveTo("2026-10-01", "18:00")}), // legacy cancel copy
 		"2026-10-08": dayWith(&SlotAdjustment{Adjustment: moveTo("2026-10-09", "07:15")}),                          // moved
 		"2026-10-15": dayWith(&SlotAdjustment{Adjustment: moveTo("", "")}),                                         // empty = unchanged
@@ -205,7 +206,7 @@ func TestExpandRecurring_LegacySlotsAndFilters(t *testing.T) {
 		t.Fatalf("SlotLocation = %v, %v", loc, err)
 	}
 	dates, err := RecurringCandidateDates(slots, from, from.AddDate(0, 0, 1), berlin)
-	if err != nil || len(dates) == 0 || dates[0] != "2026-06-08" {
+	if err != nil || len(dates) != 1 || dates[0] != "2026-07-06" {
 		t.Fatalf("candidate dates = %v, %v", dates, err)
 	}
 	if _, ok := WeeklyOccurrenceStart(slots["legacy"], "bad", berlin); ok {
