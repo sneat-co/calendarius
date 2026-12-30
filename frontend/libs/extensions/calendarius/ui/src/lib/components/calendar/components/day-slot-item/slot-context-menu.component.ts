@@ -31,7 +31,7 @@ import { WithSpaceInput } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
 import { CalendarNavServicesModule } from '../../../../services';
 import { HappeningUIState, IHappeningContext, HappeningStatus } from '@sneat/extension-calendarius-contract';
-import { ISlotUIContext } from '@sneat/extension-calendarius-contract';
+import { CalendarDaySlot } from '../../../../services/calendar-types';
 import {
   ContactsSelectorModule,
   ContactsSelectorService,
@@ -52,6 +52,7 @@ import {
   IDeleteSlotRequest,
   IHappeningContactRequest,
   ISlotTimingAdjustment,
+  ISlotTimingView,
   ISlotRefRequest,
   ISlotRequest,
 } from '../../../../services/happening.service';
@@ -89,7 +90,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   readonly dateID = input<string | undefined>(undefined);
   // TODO: Skipped for migration because:
   //  Your application code writes to the input. This prevents migration.
-  public readonly slotContext = model<ISlotUIContext | undefined>(undefined);
+  public readonly slotContext = model<CalendarDaySlot | undefined>(undefined);
 
   // protected readonly happening = signal<IHappeningContext | undefined>(
   // 	undefined,
@@ -109,7 +110,8 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     return (happening?.dbo?.status ?? happening?.brief?.status) === 'canceled';
   });
 
-  protected readonly occurrenceDate = computed(() => civilDate(this.dateID()));
+  private readonly occurrenceDateID = computed(() => this.slotContext()?.movedHere?.originalDate ?? this.dateID());
+  protected readonly occurrenceDate = computed(() => civilDate(this.occurrenceDateID()));
   protected readonly hasOccurrenceDate = computed(() => !!this.occurrenceDate());
   protected readonly occurrenceTiming = computed(() => {
     const selected = this.slotContext();
@@ -132,15 +134,16 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   });
 
   protected readonly hasTimingAdjustment = computed(() =>
-    Object.values(this.shownAdjustment() ?? {}).some(Boolean),
+    !!this.slotContext()?.movedHere || Object.values(this.shownAdjustment() ?? {}).some(Boolean),
   );
 
   protected readonly adjustmentError = signal('');
 
-  protected readonly shownOccurrenceDate = computed(() =>
-    this.isSeries() ? civilDate(this.slotContext()?.adjustment?.adjustment?.start?.date) ??
-      this.occurrenceDate() : this.occurrenceDate(),
-  );
+  protected readonly shownOccurrenceDate = computed(() => {
+    const selected = this.slotContext();
+    const adjustedDate = selected?.movedHere?.start.date ?? selected?.adjustment?.adjustment?.start?.date;
+    return (this.isSeries() ? civilDate(adjustedDate) : undefined) ?? this.occurrenceDate();
+  });
 
   protected readonly matchingSelection = computed(() => {
     const selected = this.slotContext();
@@ -170,7 +173,8 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   }
 
   public get isCancelled(): boolean {
-    return this.isHappeningCanceled() || !!this.slotContext()?.adjustment?.canceled;
+    const selected = this.slotContext();
+    return this.isHappeningCanceled() || !!selected?.adjustment?.canceled || !!selected?.movedHere?.canceled;
   }
 
   protected readonly $disabled = computed(() => !!this.$happeningState());
@@ -178,7 +182,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   protected readonly $splitExpenseSource = computed(() => {
     const space = this.$space();
     const selected = this.matchingSelection();
-    const occurrenceDate = this.dateID();
+    const occurrenceDate = this.occurrenceDateID();
     const happeningID = selected?.happening.id;
     if (!space?.id || !space.type || !happeningID || selected?.happening.space?.id !== space.id ||
       !this.hasOccurrenceDate() || this.isCancelled) {
@@ -258,37 +262,42 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     this.notImplemented();
   }
 
+  private matchesShownTiming(view: ISlotTimingView, slot: CalendarDaySlot): boolean {
+    const moved = slot.movedHere;
+    if (moved) {
+      const { startDate, startTime, endDate, endTime } = view.schedule;
+      return view.date === moved.originalDate &&
+        startDate === moved.start.date && startTime === moved.start.time &&
+        endDate === moved.end.date && endTime === moved.end.time;
+    }
+    const shown = this.shownAdjustment();
+    const current = view.adjustment;
+    return !!shown && !!current && Object.keys(shown).every(key =>
+      shown[key as keyof ISlotTimingAdjustment] === current[key as keyof ISlotTimingAdjustment]);
+  }
+
   protected cancelAdjustment(event: Event): void {
     event.stopPropagation();
     event.preventDefault();
-    const dateID = this.dateID();
+    const dateID = this.occurrenceDateID();
     if (!dateID) {
       return;
     }
     const slotContext = this.matchingSelection();
-    const slot = slotContext?.slot;
-    if (!slot?.id || !this.isSeries() || this.isCancelled || !this.hasOccurrenceDate() ||
+    if (!slotContext?.slot.id || !this.isSeries() || this.isCancelled || !this.hasOccurrenceDate() ||
       this.$disabled() || !this.hasTimingAdjustment()) {
       return;
     }
-    const happeningID = slotContext?.happening?.id;
-    if (!happeningID) {
-      return;
-    }
-
     this.adjustmentError.set('');
     this.$happeningState.set('cancelling-adjustment');
-    const target = { spaceID: this.$spaceID(), happeningID, slotID: slot.id, date: dateID };
-    const shown = this.shownAdjustment();
+    const target = { spaceID: this.$spaceID(), happeningID: slotContext.happening.id, slotID: slotContext.slot.id, date: dateID };
     this.happeningService.getSlotTiming(target).pipe(
       switchMap(view => {
         if (view.reason) {
           return throwError(() => new Error(view.reason));
         }
-        const current = view.adjustment;
         if (this.matchingSelection() !== slotContext || !view.canRestore ||
-          !shown || !current || Object.keys(shown).some(key =>
-            shown[key as keyof ISlotTimingAdjustment] !== current[key as keyof ISlotTimingAdjustment])) {
+          !this.matchesShownTiming(view, slotContext)) {
           return throwError(() => new Error(timingChanged));
         }
         return this.happeningService.saveSlotTiming({ ...target, revision: view.revision, restore: true });
@@ -314,7 +323,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       (editMode === 'single' && !this.hasOccurrenceDate())) {
       return;
     }
-    const dateID = this.dateID();
+    const dateID = this.occurrenceDateID();
     const recurring: EditRecurringSlotParams | undefined = dateID && editMode !== 'one-off'
       ? {
           dateID: dateID,
@@ -386,7 +395,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   }
 
   private stopEvent(event: Event): {
-    slotContext: ISlotUIContext;
+    slotContext: CalendarDaySlot;
     happening: IHappeningContext;
     space: ISpaceContext;
   } {
@@ -428,7 +437,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       weekday: mode === 'slot' ? slotContext.wd : undefined,
       date:
         mode === 'slot' && this.isSeries()
-          ? this.dateID()
+          ? this.occurrenceDateID()
           : undefined,
     });
     return request;
@@ -632,6 +641,6 @@ export class SlotContextMenuComponent extends WithSpaceInput {
 export class SlotContextPopoverComponent {
   @Input({ required: true }) space!: ISpaceContext;
   @Input() contactusSpace?: IContactusSpaceDboAndID;
-  @Input() slotContext?: ISlotUIContext;
+  @Input() slotContext?: CalendarDaySlot;
   @Input() dateID?: string;
 }

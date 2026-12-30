@@ -18,7 +18,7 @@ import {
   IonSpinner,
 } from '@ionic/angular';
 import { dateToIso } from '@sneat/core';
-import { ISlotUIContext, jsDayToWeekday, NewHappeningParams, sortSlotItems, WeekdayNumber, IScheduleNavService, SCHEDULE_NAV_SERVICE } from '@sneat/extension-calendarius-contract';
+import { jsDayToWeekday, NewHappeningParams, sortSlotItems, WeekdayNumber, IScheduleNavService, SCHEDULE_NAV_SERVICE } from '@sneat/extension-calendarius-contract';
 import { WithSpaceInput } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
 import { Subscription } from 'rxjs';
@@ -30,6 +30,7 @@ import { isSlotVisible } from '../../../calendar-slots';
 import { Weekday } from '../../weekday';
 import { isToday, isTomorrow } from '../../../calendar-core';
 import { DaySlotItemComponent } from '../day-slot-item/day-slot-item.component';
+import { CalendarDaySlot, calendarOccurrenceKey } from '../../../../services/calendar-types';
 
 @Component({
   imports: [
@@ -69,9 +70,12 @@ export class CalendarDayComponent
   protected readonly $isToday = signal<boolean>(false);
   protected readonly $isTomorrow = signal<boolean>(false);
 
-  public readonly allSlots = signal<ISlotUIContext[] | undefined>(undefined);
-  public readonly slots = signal<ISlotUIContext[] | undefined>(undefined);
+  public readonly allSlots = signal<CalendarDaySlot[] | undefined>(undefined);
+  public readonly slots = signal<CalendarDaySlot[] | undefined>(undefined);
   public readonly slotsHiddenByFilter = signal<number | undefined>(undefined);
+  protected occurrenceKey(slot: CalendarDaySlot): string {
+    return calendarOccurrenceKey(slot, this.$weekday()?.day?.dateID);
+  }
 
   public constructor() {
     super();
@@ -129,7 +133,7 @@ export class CalendarDayComponent
     }
   }
 
-  private readonly processSlots = (slots?: ISlotUIContext[]) => {
+  private readonly processSlots = (slots?: CalendarDaySlot[]) => {
     this.allSlots.set(slots);
     this.applyFilter();
   };

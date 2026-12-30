@@ -28,7 +28,7 @@
         </ion-buttons>
       </ion-item-divider>
     }
-    @for (slot of slots(); track slot.slot.id) {
+    @for (slot of slots(); track occurrenceKey(slot)) {
       <sneat-day-slot-item
         [$space]="$space()"
         [dateID]="weekday.day?.dateID"

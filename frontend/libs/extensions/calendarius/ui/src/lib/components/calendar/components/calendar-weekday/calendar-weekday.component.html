@@ -1,11 +1,12 @@
 @let weekday = $weekday();
 @let day = $day();
+@let slots = day?.slots$ | async;
 
 <ion-item-divider color="light" class="sneat-tiny-end-padding">
   <ion-label (click)="onDateSelected()" tappable>
-    @if (day?.slots?.length) {
+    @if (slots?.length) {
       <b>{{ weekday.longTitle }}</b>
-    } @else if (!day?.slots?.length) {
+    } @else {
       {{ weekday.longTitle }}
     }
     @if (day?.date) {
@@ -35,7 +36,7 @@
     <ion-spinner name="lines-small" slot="end" color="medium" />
   </ion-item>
 } @else if (day) {
-  @for (slot of day.slots; track slot.slot.id) {
+  @for (slot of slots; track occurrenceKey(slot)) {
     @if (showSlot(slot, $day(), $filter())) {
       <sneat-day-slot-item
         [$space]="$space() || slot.happening.space"

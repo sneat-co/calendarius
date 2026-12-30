@@ -413,6 +413,43 @@ describe('StartEndDatetimeFormComponent', () => {
     expect(rows[1].textContent).toContain('Mon, 5 Jul');
   });
 
+  it.each([
+    ['12:00', '13:00', '2027-02-03'],
+    ['23:00', '01:00', '2027-02-04'],
+  ])('moves %s–%s with its duration intact and infers the correct end date', (startTime, endTime, endDate) => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ErrorLogger, useValue: {} },
+        { provide: ModalController, useValue: {} },
+      ],
+    }).overrideComponent(StartEndDatetimeFormComponent, {
+      set: { imports: [DatePipe], schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+    });
+    const shown = TestBed.createComponent(StartEndDatetimeFormComponent);
+    shown.componentRef.setInput('mode', 'single');
+    shown.componentRef.setInput('date', '2027-01-03');
+    shown.componentRef.setInput('editableStartDate', true);
+    shown.componentRef.setInput('timing', {
+      start: { date: '2027-01-03', time: startTime }, end: { time: endTime },
+    });
+    shown.detectChanges();
+    const dateInput = shown.nativeElement.querySelector('ion-input[aria-label="Start date"]');
+    expect(dateInput).toBeTruthy();
+    expect(shown.nativeElement.querySelector('ion-input[aria-label="End date"]')).toBeNull();
+    const form = shown.componentInstance;
+    const added = vi.fn();
+    form.addClick.subscribe(added);
+    form['startDate'].setValue('2027-02-03');
+    dateInput.dispatchEvent(new CustomEvent('ionChange'));
+    form['addSlot']();
+    expect(added).toHaveBeenCalledWith(expect.objectContaining({
+      start: { date: '2027-02-03', time: startTime },
+      end: { date: endDate, time: endTime },
+    }));
+    expect(form.date()).toBe('2027-01-03');
+  });
+
   it.each(['recurring', 'single'] as const)(
     'shows a message about a wrong duration of a %s event',
     (mode) => {

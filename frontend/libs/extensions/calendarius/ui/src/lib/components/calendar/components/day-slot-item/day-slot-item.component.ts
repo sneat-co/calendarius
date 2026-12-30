@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import {
   Component,
   input,
@@ -26,15 +27,17 @@ import {
   HappeningServiceModule,
 } from '../../../../services';
 import {
-  ISlotUIContext,
   SOURCE_LINKED_DATE_TASK_NAVIGATOR,
 } from '@sneat/extension-calendarius-contract';
+import { CalendarDaySlot } from '../../../../services/calendar-types';
+import { civilDate } from '../../../calendar-core';
 import { HappeningSlotModalServiceModule } from '../../../happening-slot-form/happening-slot-modal.service';
 import { HappeningSlotParticipantsComponent } from '../../../happening-slot-participants/happening-slot-participants.component';
 import { TimingBadgeComponent } from '../timing-badge/timing-badge.component';
 
 @Component({
   imports: [
+    DatePipe,
     HappeningServiceModule,
     ContactsSelectorModule,
     HappeningSlotModalServiceModule,
@@ -63,7 +66,7 @@ export class DaySlotItemComponent extends WithSpaceInput {
     { optional: true },
   );
 
-  public readonly $slotContext = input.required<ISlotUIContext>();
+  public readonly $slotContext = input.required<CalendarDaySlot>();
 
   readonly dateID = input<string | undefined>(undefined);
 
@@ -73,9 +76,11 @@ export class DaySlotItemComponent extends WithSpaceInput {
   readonly contactusSpace = input<IContactusSpaceDboAndID | undefined>(undefined);
 
   protected readonly $isCanceled = computed(() => {
-    const { happening, adjustment } = this.$slotContext();
-    return happening?.brief?.status === 'canceled' || !!adjustment?.canceled;
+    const { happening, adjustment, movedHere } = this.$slotContext();
+    return (happening.dbo?.status ?? happening.brief?.status) === 'canceled'
+      || !!adjustment?.canceled || !!movedHere?.canceled;
   });
+  protected readonly $movedFrom = computed(() => civilDate(this.$slotContext().movedHere?.originalDate));
   protected readonly $isDateOnlyTask = computed(() => {
     const context = this.$slotContext();
     return (
@@ -147,7 +152,8 @@ export class DaySlotItemComponent extends WithSpaceInput {
       await popover.present(event);
       await popover.onDidDismiss();
       if (trigger instanceof HTMLElement && trigger.isConnected) {
-        trigger.focus();
+        const button = trigger.shadowRoot?.querySelector('button') ?? trigger;
+        button.focus();
       }
     } catch (error) {
       this.errorLogger.logError(error, 'Could not open calendar actions');

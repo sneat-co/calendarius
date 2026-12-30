@@ -206,6 +206,70 @@ describe('SlotContextMenuComponent', () => {
     expect(service.revokeHappeningCancellation).toHaveBeenCalledWith(expected);
   });
 
+  function selectMovedLesson(canceled = false): void {
+    selectSeries();
+    fixture.componentRef.setInput('dateID', '2027-02-03');
+    const start = { date: '2027-02-03', time: '12:00' };
+    const end = { date: '2027-02-03', time: '13:00' };
+    fixture.componentRef.setInput('slotContext', {
+      ...component.slotContext(),
+      timing: { start, end },
+      movedHere: {
+        happeningID: 'h1', slotID: 'slot1', originalDate: '2027-01-03',
+        start, end, timeZone: 'Europe/Dublin', ...(canceled ? { canceled: true } : {}),
+      },
+    });
+  }
+
+  it('uses the original day to edit, cancel and reinstate a moved lesson', async () => {
+    selectMovedLesson();
+    expect(component['shownOccurrenceDate']()?.toISOString()).toBe('2027-02-03T00:00:00.000Z');
+    expect(component['occurrenceDate']()?.toISOString()).toBe('2027-01-03T00:00:00.000Z');
+    expect(component['occurrenceTiming']()?.start?.time).toBe('12:00');
+    const event = new Event('click');
+    await component['edit'](event, 'single');
+    const edit = TestBed.inject(HappeningSlotModalService).editSingleHappeningSlot;
+    expect(edit).toHaveBeenCalledWith(
+      event, expect.objectContaining({ id: 'h1' }),
+      expect.objectContaining({ dateID: '2027-01-03', editMode: 'single' }),
+      expect.objectContaining({ id: 'slot1' }),
+    );
+    const service = TestBed.inject(HappeningService);
+    const target = { spaceID: 'space1', happeningID: 'h1', slotID: 'slot1', date: '2027-01-03' };
+    await component.markCanceled(event, 'slot');
+    expect(service.cancelHappening).toHaveBeenCalledWith(expect.objectContaining(target));
+    component['$happeningState'].set(undefined);
+    selectMovedLesson(true);
+    expect(component.isCancelled).toBe(true);
+    component.revokeCancellation(event);
+    expect(service.revokeHappeningCancellation).toHaveBeenCalledWith(expect.objectContaining(target));
+  });
+
+  it.each(['unchanged', 'another day', 'another time'])(
+    'restores a move only when the original key and frozen timing still match (%s)',
+    (change) => {
+      selectMovedLesson();
+      const service = TestBed.inject(HappeningService);
+      const target = { spaceID: 'space1', happeningID: 'h1', slotID: 'slot1', date: '2027-01-03' };
+      vi.mocked(service.getSlotTiming).mockReturnValueOnce(of({
+        ...target, revision: 'latest', canRestore: true,
+        date: change === 'another day' ? '2027-01-10' : target.date,
+        schedule: {
+          startDate: '2027-02-03', startTime: '12:00',
+          endDate: '2027-02-03', endTime: change === 'another time' ? '13:30' : '13:00',
+        },
+      }));
+      component['cancelAdjustment'](new Event('click'));
+      expect(service.getSlotTiming).toHaveBeenCalledWith(target);
+      if (change === 'unchanged') {
+        expect(service.saveSlotTiming).toHaveBeenCalledWith({ ...target, revision: 'latest', restore: true });
+      } else {
+        expect(service.saveSlotTiming).not.toHaveBeenCalled();
+        expect(component['adjustmentError']()).toContain('Close and reopen');
+      }
+    },
+  );
+
   it('requires confirmation before canceling the entire series', async () => {
     selectSeries();
     const create = vi.mocked(TestBed.inject(AlertController).create);

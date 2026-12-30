@@ -66,6 +66,7 @@ const minutesInDay = 24 * 60;
       border-bottom: 1px solid var(--ion-color-light-shade);
     }
     .range-row ion-input { min-width: 0; min-height: 44px; }
+    :host-context(.ion-palette-dark) .range-row ion-input { color-scheme: dark; }
     .end-day { color: var(--ion-color-medium); }
     .timing-options, .range-error, .range-submit { margin: .25rem 1rem; }
     .timing-options summary { min-height: 44px; align-content: center; cursor: pointer; }
@@ -99,6 +100,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   private readonly modalController = inject(ModalController);
 
   readonly addSlotLabel = input<string | undefined>(undefined);
+  readonly editableStartDate = input(false);
   readonly editableEndDate = input(false);
   readonly saving = input(false);
   readonly mode = input.required<HappeningType | undefined>();

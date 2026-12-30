@@ -4,12 +4,21 @@ import { IErrorLogger } from "@sneat/core";
 import { CalendarDay, ICalendarDayInput } from "./calendar-day";
 import { HappeningService } from "./happening.service";
 import { CalendarDayService } from "./calendar-day.service";
-import { NEVER, of, Subject } from "rxjs";
+import { BehaviorSubject, NEVER, of, Subject } from "rxjs";
 import {
+  HappeningStatus,
+  IHappeningBrief,
+  IHappeningSlot,
   ISlotAdjustment,
   ISlotUIContext,
 } from "@sneat/extension-calendarius-contract";
-import { RecurringSlotsWithMonthly } from "./calendar-types";
+import {
+  CalendarDayDboWithMoves,
+  calendarOccurrenceKey,
+  groupRecurringSlotsByWeekday,
+  IMovedHere,
+  RecurringSlotsWithMonthly,
+} from "./calendar-types";
 
 describe("CalendarDay", () => {
   it("should create", () => {
@@ -107,6 +116,7 @@ describe("CalendarDay", () => {
     const recurring: RecurringSlotsWithMonthly = {
       byWeekday: {},
       monthly: [monthlyBill],
+      byHappening: new Map(),
     };
 
     const dayFor = (date: Date): CalendarDay => {
@@ -185,6 +195,7 @@ describe("CalendarDay", () => {
       const recurring: RecurringSlotsWithMonthly = {
         byWeekday: { th: [{ ...weekly }] },
         monthly: [],
+        byHappening: new Map(),
       };
       const injector = TestBed.inject(Injector);
       const $inputs = signal<readonly ICalendarDayInput[]>([
@@ -252,6 +263,7 @@ describe("CalendarDay", () => {
       const recurring: RecurringSlotsWithMonthly = {
         byWeekday: { th: [shared] },
         monthly: [],
+        byHappening: new Map(),
       };
       const days$ = new Subject<{ id: string; dbo: unknown }>();
       const day = new CalendarDay(
@@ -309,6 +321,144 @@ describe("CalendarDay", () => {
         canceled: { at: "2026-10-01", by: { uid: "u1" } },
       };
       expect(slotOn(canceled)?.adjustment).toEqual(canceled);
+    });
+  });
+
+  describe("moved occurrences", () => {
+    const space = { id: "space-1" };
+    const sourceDate = "2027-01-03";
+    const destinationDate = "2027-02-03";
+    const weekly: IHappeningSlot = {
+      repeats: "weekly",
+      weekdays: ["su"],
+      start: { time: "12:00" },
+      end: { time: "13:00" },
+    };
+    const moved: IMovedHere = {
+      happeningID: "lesson",
+      slotID: "weekly",
+      originalDate: sourceDate,
+      start: { date: destinationDate, time: "12:00" },
+      end: { date: destinationDate, time: "13:00" },
+      timeZone: "Europe/Dublin",
+    };
+
+    function group(
+      slot?: IHappeningSlot,
+      status: HappeningStatus = "active",
+    ): RecurringSlotsWithMonthly {
+      const lesson: IHappeningBrief = {
+        type: "recurring", kind: "activity", title: "Piano lesson", status,
+        slots: slot ? { weekly: slot } : {},
+      };
+      return groupRecurringSlotsByWeekday({
+        id: "calendarius", space, dbo: { recurringHappenings: { lesson } },
+      });
+    }
+
+    function createCalendar(
+      snapshots: Record<string, CalendarDayDboWithMoves>,
+      initialSlots: RecurringSlotsWithMonthly,
+    ) {
+      const $recurringSlots = signal(initialSlots);
+      const recurringSlots$ = new BehaviorSubject(initialSlots);
+      const inputs = signal<readonly ICalendarDayInput[]>([
+        { spaceID: space.id, $recurringSlots, recurringSlots$ },
+      ]);
+      const watchSinglesOnSpecificDay = vi.fn(() => of([]));
+      const watchSpaceDay = vi.fn((_space, id: string) => of({ id, dbo: snapshots[id] ?? null }));
+      const days: CalendarDay[] = [];
+      const open = (id: string) => {
+        const day = new CalendarDay(
+          new Date(id + "T12:00:00"),
+          TestBed.inject(Injector),
+          inputs,
+          { logError: vi.fn(), logErrorHandler: () => vi.fn() } as unknown as IErrorLogger,
+          { watchSinglesOnSpecificDay } as unknown as HappeningService,
+          { watchSpaceDay } as unknown as CalendarDayService,
+        );
+        days.push(day);
+        TestBed.tick();
+        return day;
+      };
+      return {
+        open,
+        watchSpaceDay,
+        watchSinglesOnSpecificDay,
+        setRecurring: (slots: RecurringSlotsWithMonthly) => {
+          $recurringSlots.set(slots);
+          recurringSlots$.next(slots);
+          TestBed.tick();
+        },
+        destroy: () => days.forEach((day) => day.destroy()),
+      };
+    }
+
+    it.each(["2027-02-03", "2027-03-03"])(
+      "projects the January 3 lesson once on %s and stays at noon after changing the series",
+      (date) => {
+        const entry = { ...moved, start: { ...moved.start, date }, end: { ...moved.end, date } };
+        const calendar = createCalendar({
+          [sourceDate]: {
+            happeningAdjustments: { lesson: { slots: {
+              weekly: { adjustment: { repeats: "once", start: entry.start, end: entry.end } },
+            } } },
+          },
+          [date]: { happeningAdjustments: {}, movedHere: [entry, entry] },
+        }, group(weekly));
+        const destination = calendar.open(date);
+        const source = calendar.open(sourceDate);
+        expect(source.slots).toEqual([]);
+        expect(destination.slots).toHaveLength(1);
+        expect(destination.slots?.[0].movedHere).toEqual(entry);
+        calendar.setRecurring(group({ ...weekly, start: { time: "11:59" } }));
+        expect(source.slots).toEqual([]);
+        expect(destination.slots?.map(({ timing }) => timing.start?.time)).toEqual(["12:00"]);
+        expect(calendar.watchSpaceDay.mock.calls).toEqual([[space, date], [space, sourceDate]]);
+        expect(calendar.watchSinglesOnSpecificDay.mock.calls).toEqual([[space, date], [space, sourceDate]]);
+        calendar.destroy();
+      },
+    );
+
+    it("keeps an ordinary occurrence and two incoming lessons distinct and drops deleted series or slots", () => {
+      const canceled = { ...moved, originalDate: "2027-01-10", canceled: true } as const;
+      const weeklyOnWednesday: IHappeningSlot = {
+        ...weekly, weekdays: ["su", "we"], start: { time: "11:59" },
+      };
+      const calendar = createCalendar({
+        [destinationDate]: { happeningAdjustments: {}, movedHere: [moved, canceled] },
+      }, group(weeklyOnWednesday));
+      const day = calendar.open(destinationDate);
+      expect(day.slots?.map(({ movedHere }) => movedHere?.originalDate)).toEqual([
+        undefined, sourceDate, "2027-01-10",
+      ]);
+      expect(day.slots?.[2].movedHere?.canceled).toBe(true);
+      const keys = day.slots?.map((slot) => calendarOccurrenceKey(slot, day.dateID));
+      expect(new Set(keys).size).toBe(3);
+      calendar.setRecurring(group(weeklyOnWednesday, "canceled"));
+      expect(day.slots?.map(({ happening }) => happening.brief?.status)).toEqual([
+        "canceled", "canceled", "canceled",
+      ]);
+      expect(day.slots?.map((slot) => calendarOccurrenceKey(slot, day.dateID))).toEqual(keys);
+      calendar.setRecurring(group());
+      expect(day.slots).toEqual([]);
+      calendar.setRecurring(groupRecurringSlotsByWeekday(undefined));
+      expect(day.slots).toEqual([]);
+      calendar.destroy();
+    });
+
+    it("keeps a move with equal wall-clock endpoints during a daylight-saving fold", () => {
+      const date = "2027-10-31";
+      const start = { date, time: "01:30" };
+      const end = { date, time: "01:30" };
+      const calendar = createCalendar({
+        [date]: { happeningAdjustments: {}, movedHere: [{ ...moved, start, end }] },
+      }, group({ ...weekly, weekdays: ["mo"] }));
+      const day = calendar.open(date);
+      expect(day.slots).toHaveLength(1);
+      expect(day.slots?.[0].timing).toEqual({ start, end });
+      expect(calendar.watchSpaceDay.mock.calls).toEqual([[space, date]]);
+      calendar.destroy();
     });
   });
 });

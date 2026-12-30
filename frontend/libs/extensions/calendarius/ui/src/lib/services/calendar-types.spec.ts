@@ -42,7 +42,7 @@ describe("calendar-types utilities", () => {
   describe("groupRecurringSlotsByWeekday", () => {
     it("should return empty slots when calendariusSpace is undefined", () => {
       const result = groupRecurringSlotsByWeekday(undefined);
-      expect(result).toEqual({ byWeekday: {}, monthly: [] });
+      expect(result).toEqual({ byWeekday: {}, monthly: [], byHappening: new Map() });
     });
 
     it("should return empty slots when no recurring happenings", () => {
@@ -52,7 +52,7 @@ describe("calendar-types utilities", () => {
         dbo: {},
       } as ICalendariusSpaceContext;
       const result = groupRecurringSlotsByWeekday(space);
-      expect(result).toEqual({ byWeekday: {}, monthly: [] });
+      expect(result).toEqual({ byWeekday: {}, monthly: [], byHappening: new Map() });
     });
 
     it("should group slots by weekday", () => {

@@ -263,6 +263,7 @@
     [date]="date()"
     [mode]="date() ? 'single' : $happeningType()"
     [timing]="timing"
+    [editableStartDate]="!!revision() && !!date()"
     [editableEndDate]="!!revision() && !date() && $happeningType() === 'single'"
     [saving]="isUpdating() || stale()"
     [addSlotLabel]="slot()?.id ? 'Save changes' : 'Add slot'"

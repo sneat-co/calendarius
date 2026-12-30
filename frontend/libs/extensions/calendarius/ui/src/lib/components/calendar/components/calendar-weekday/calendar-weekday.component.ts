@@ -1,3 +1,4 @@
+import { AsyncPipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -23,6 +24,7 @@ import { ISlotUIContext, NewHappeningParams, IScheduleNavService, SCHEDULE_NAV_S
 import { ISpaceContext } from '@sneat/space-models';
 import { ClassName, SneatBaseComponent } from '@sneat/ui';
 import { CalendarDay } from '../../../../services/calendar-day';
+import { CalendarDaySlot, calendarOccurrenceKey } from '../../../../services/calendar-types';
 import {
   emptyCalendarFilter,
   CalendarFilterService,
@@ -34,6 +36,7 @@ import { DaySlotItemComponent } from '../day-slot-item/day-slot-item.component';
 
 @Component({
   imports: [
+    AsyncPipe,
     DaySlotItemComponent,
     ShortMonthNamePipe,
     IonItemDivider,
@@ -54,6 +57,9 @@ export class CalendarWeekdayComponent extends SneatBaseComponent {
 
   public readonly $weekday = input.required<Weekday>();
   protected readonly $day = computed(() => this.$weekday().day);
+  protected occurrenceKey(slot: CalendarDaySlot): string {
+    return calendarOccurrenceKey(slot, this.$day()?.dateID);
+  }
 
   @Output() readonly dateSelected = new EventEmitter<Date>();
 

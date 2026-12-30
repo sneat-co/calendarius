@@ -8,6 +8,8 @@ import {
 import { ErrorLogger, IErrorLogger } from "@sneat/core";
 import { ISpaceContext } from "@sneat/space-models";
 import { ModuleSpaceItemService } from "@sneat/space-services";
+import { map } from "rxjs";
+import { CalendarDayDboWithMoves } from "./calendar-types";
 
 @Injectable()
 export class CalendarDayService {
@@ -35,7 +37,20 @@ export class CalendarDayService {
   // The day record holds reservation holder and resource refs (visible to
   // Space members, not for logs), so snapshots are not logged.
   public watchSpaceDay(space: ISpaceContext, dateID: string) {
-    return this.spaceItemService.watchSpaceItemByIdWithSpaceRef(space, dateID);
+    return this.spaceItemService
+      .watchSpaceItemByIdWithSpaceRef<CalendarDayDboWithMoves>(space, dateID)
+      .pipe(map((day) => {
+        if (!day.dbo || day.dbo.happeningAdjustments) {
+          return day;
+        }
+        // A destination-only day has no source adjustments in storage.
+        const happeningAdjustments = {};
+        return {
+          ...day,
+          dbo: { ...day.dbo, happeningAdjustments },
+          brief: { ...day.brief, happeningAdjustments },
+        };
+      }));
   }
 }
 

@@ -10,6 +10,9 @@
             –{{ ends | date: "shortTime" : "UTC" }}
           }
         }
+        @if (selected.movedHere; as move) {
+          · {{ move.timeZone }}
+        }
       </p>
       @if (shownOccurrenceDate()?.getTime() !== occurrenceDate()?.getTime()) {
         <p>Original date {{ occurrenceDate() | date: "EEE, d MMM y" : "UTC" }}</p>
@@ -44,7 +47,7 @@
       @if (isSeries() && hasOccurrenceDate() && selected.slot.id) {
         @if (canEditSchedule()) {
           <ion-item button [detail]="false" (click)="edit($event, 'single')" [disabled]="$disabled()">
-            <ion-label>Change time for this occurrence</ion-label>
+            <ion-label>Change date or time</ion-label>
           </ion-item>
         }
         @if (hasTimingAdjustment()) {
@@ -53,7 +56,7 @@
             [detail]="false"
             (click)="cancelAdjustment($event)"
             [disabled]="$disabled()"
-            ><ion-label>Restore the original time</ion-label></ion-item
+            ><ion-label>{{ selected.movedHere ? "Restore the original date and time" : "Restore the original time" }}</ion-label></ion-item
           >
         }
       }

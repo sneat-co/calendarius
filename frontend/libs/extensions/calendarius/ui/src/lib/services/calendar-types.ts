@@ -6,6 +6,7 @@ import {
   RecurringSlots,
   WeekdayCode2,
   IHappeningBrief,
+  ICalendarDayDbo,
 } from "@sneat/extension-calendarius-contract";
 import { zipMapBriefsWithIDs } from "@sneat/space-models";
 
@@ -39,6 +40,35 @@ export const emptyRecurringsByWeekday = (): RecurringsByWeekday =>
  */
 export interface RecurringSlotsWithMonthly extends RecurringSlots {
   readonly monthly: ISlotUIContext[];
+  readonly byHappening: ReadonlyMap<string, ReadonlyMap<string, ISlotUIContext>>;
+}
+
+// Use the shared IMovedHere type once the new contract is released.
+export interface IMovedHere {
+  readonly happeningID: string;
+  readonly slotID: string;
+  readonly originalDate: string;
+  readonly start: Readonly<{ date: string; time: string }>;
+  readonly end: Readonly<{ date: string; time: string }>;
+  readonly timeZone: string;
+  readonly canceled?: true;
+}
+
+export type CalendarDayDboWithMoves = ICalendarDayDbo & {
+  readonly movedHere?: readonly IMovedHere[];
+};
+
+export interface CalendarDaySlot extends ISlotUIContext {
+  readonly movedHere?: IMovedHere;
+}
+
+export function calendarOccurrenceKey(slot: CalendarDaySlot, dateID?: string): string {
+  return JSON.stringify([
+    slot.happening.space.id,
+    slot.happening.id,
+    slot.slot.id,
+    slot.movedHere?.originalDate ?? dateID,
+  ]);
 }
 
 const isoDateParts = (
@@ -69,9 +99,11 @@ export const monthlySlotOccursOn = (
 export const groupRecurringSlotsByWeekday = (
   calendariusSpace?: ICalendariusSpaceContext,
 ): RecurringSlotsWithMonthly => {
+  const byHappening = new Map<string, ReadonlyMap<string, ISlotUIContext>>();
   const slots: RecurringSlotsWithMonthly = {
     byWeekday: {},
     monthly: [],
+    byHappening,
   };
   if (!calendariusSpace?.dbo?.recurringHappenings) {
     // console.log(logPrefix + ', no slots for team:', calendariusSpace);
@@ -79,29 +111,23 @@ export const groupRecurringSlotsByWeekday = (
   }
   zipMapBriefsWithIDs(calendariusSpace.dbo.recurringHappenings).forEach(
     (rh) => {
-      Object.entries(rh.brief.slots || {})?.forEach(([slotID, rs]) => {
-        const happening: IHappeningContext = {
-          id: rh.id,
-          brief: rh.brief,
-          space: calendariusSpace.space,
-        };
-        const slotItems = slotUIContextsFromRecurringSlot(
-          happening,
-          slotID,
-          rs,
-        );
-        slotItems.forEach((si) => {
-          if (si.wd) {
-            let weekday = slots.byWeekday[si.wd];
-            if (!weekday) {
-              weekday = [];
-              slots.byWeekday[si.wd] = weekday;
-            }
-            weekday.push(si);
-          } else if (si.repeats === "monthly" && si.slot.start?.date) {
-            slots.monthly.push(si);
-          }
-        });
+      const happening: IHappeningContext = {
+        id: rh.id,
+        brief: rh.brief,
+        space: calendariusSpace.space,
+      };
+      const happeningSlots = new Map<string, ISlotUIContext>();
+      byHappening.set(rh.id, happeningSlots);
+      Object.entries(rh.brief.slots || {}).forEach(([slotID, rs]) => {
+        const context = recurringSlotContext(happening, slotID, rs);
+        happeningSlots.set(slotID, context);
+        if (rs.weekdays?.length) {
+          rs.weekdays.forEach((wd) => {
+            (slots.byWeekday[wd] ??= []).push({ ...context, wd });
+          });
+        } else if (rs.repeats === "monthly" && rs.start?.date) {
+          slots.monthly.push(context);
+        }
       });
     },
   );
@@ -109,13 +135,12 @@ export const groupRecurringSlotsByWeekday = (
   return slots;
 };
 
-const slotUIContextsFromRecurringSlot = (
+const recurringSlotContext = (
   r: IHappeningContext,
   slotID: string,
   rs: IHappeningSlot,
-): ISlotUIContext[] => {
-  const si = {
-    // date: rs.start.date,
+): ISlotUIContext => {
+  return {
     slot: { ...rs, id: slotID },
     happening: r,
     title: r.brief?.title || r.id,
@@ -123,8 +148,4 @@ const slotUIContextsFromRecurringSlot = (
     repeats: rs.repeats,
     timing: { start: rs.start, end: rs.end },
   };
-  if (rs.weekdays?.length) {
-    return rs.weekdays.map((wd) => ({ ...si, wd }));
-  }
-  return [si];
 };

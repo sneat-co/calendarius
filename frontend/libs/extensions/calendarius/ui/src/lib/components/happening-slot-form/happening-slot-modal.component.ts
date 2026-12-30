@@ -36,6 +36,7 @@ import {
 @Component({
   selector: 'sneat-slot-modal',
   templateUrl: './happening-slot-modal.component.html',
+  host: { '(ionViewDidEnter)': 'focusLoadedSlot()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .scope {
@@ -157,7 +158,7 @@ export class HappeningSlotModalComponent
       },
     });
   }
-  private focusLoadedSlot(): void {
+  protected focusLoadedSlot(): void {
     afterNextRender(() => {
       const notice = this.loadNotice();
       if (notice) {

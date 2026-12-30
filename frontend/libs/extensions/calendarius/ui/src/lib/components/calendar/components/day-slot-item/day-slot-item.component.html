@@ -1,10 +1,17 @@
 <style>
   .canceled {
     text-decoration: line-through;
-    color: grey;
+  }
+  .slot-actions::part(native):focus-visible {
+    outline: 2px solid var(--ion-color-primary);
+    outline-offset: -2px;
   }
 </style>
 @let slotContext = $slotContext();
+@let movedFrom = $movedFrom() | date: 'EEE, d MMM y' : 'UTC';
+@let movedFromFormat = slotContext.movedHere?.originalDate?.slice(0, 4) === dateID()?.slice(0, 4)
+  ? 'EEE, d MMM'
+  : 'EEE, d MMM y';
 
 <ion-item
   tappable="true"
@@ -31,7 +38,7 @@
     slot="start"
     class="sneat-small-end-margin"
     [class.canceled]="$isCanceled()"
-    style="font-weight: normal; background-color: white"
+    style="font-weight: normal"
   >
     <!-- We use ion-badge here trying to workaround issue with ion-buttons slot=end not rendering on 1st paint -->
     @if ($isDateOnlyTask()) {
@@ -54,6 +61,9 @@
     </span>
     @if ($isCanceled()) {
       <ion-text color="medium">&nbsp;&mdash; canceled</ion-text>
+    }
+    @if (movedFrom) {
+      <p><ion-text color="medium">Moved from {{ $movedFrom() | date: movedFromFormat : 'UTC' }}</ion-text></p>
     }
 
     <!--		@if (mode === 'full') {-->
@@ -92,9 +102,11 @@
   @if (!$isDateOnlyTask()) {
     <ion-buttons slot="end">
       <ion-button
+        class="slot-actions"
         (click)="showContextMenu($event)"
         color="medium"
         title="Actions"
+        [attr.aria-label]="'Actions for ' + slotContext.title + (movedFrom ? ', moved from ' + movedFrom : '')"
       >
         <ion-icon name="ellipsis-vertical-outline"></ion-icon>
       </ion-button>

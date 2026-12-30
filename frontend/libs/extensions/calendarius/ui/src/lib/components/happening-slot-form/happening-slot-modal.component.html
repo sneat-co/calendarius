@@ -12,7 +12,7 @@
 <ion-content>
   @if (dateID) {
     <p class="scope">
-      This occurrence · {{ civilDate(dateID) | date: "EEE, d MMM y" : "UTC" }}
+      Originally {{ civilDate(dateID) | date: "EEE, d MMM y" : "UTC" }}
     </p>
   } @else if ((happening.dbo?.type ?? happening.brief?.type) === "recurring" && slot.id) {
     <p class="scope">Recurring schedule</p>
