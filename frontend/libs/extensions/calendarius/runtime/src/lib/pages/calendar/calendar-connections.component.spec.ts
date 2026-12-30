@@ -226,6 +226,8 @@ describe("Private subscriptions", () => {
     expect(page.textContent).not.toContain("Replace this Apple link");
     click("Cancel");
     expect(page.textContent).toContain("Replace this Apple link");
+    click("Revoke link");
+    expect(page.querySelector("h2")?.textContent).toContain("Apple Calendar");
   });
   it("offers a full disconnect when reading is the only Google grant", () => {
     const { post, page, click, button } = render();

@@ -213,6 +213,8 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.send("status");
   }
   protected step(phase: Phase) {
+    if (phase === "status" || phase === "remove")
+      this.publishingGoogle.set(false);
     this.problemBeforeReload = undefined;
     this.problem.set("");
     this.notice.set("");
