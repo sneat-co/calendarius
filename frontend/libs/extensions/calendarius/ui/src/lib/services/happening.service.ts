@@ -434,7 +434,9 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
       id: slot.id,
       repeats: "once",
       start: { time: slot.start?.time || "", date },
-      end: slot.end,
+      // This form edits clocks on one original date. A copied "Last on"
+      // or a previous overnight endpoint is not a new end date.
+      end: slot.end?.time ? { time: slot.end.time } : undefined,
       durationMinutes: slot.durationMinutes,
     };
     const request: IHappeningSlotDateRequest = {

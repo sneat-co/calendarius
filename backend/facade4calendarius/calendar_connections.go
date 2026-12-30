@@ -131,6 +131,11 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 	if err := r.Validate(); err != nil {
 		return result, err
 	}
+	// Host capability only. Opening a happening never reads private
+	// settings or a source claim to decide which actions to show.
+	if r.Action == "availability" {
+		return dto4calendarius.CalendarConnections{GoogleAvailable: c.googleEnabled(), AppleAvailable: c.appleEnabled()}, nil
+	}
 	if !c.appleEnabled() && (r.Action != "status" || !c.googleEnabled()) {
 		return result, nil
 	}
