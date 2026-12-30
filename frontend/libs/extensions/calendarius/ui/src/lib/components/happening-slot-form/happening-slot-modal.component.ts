@@ -3,13 +3,12 @@ import {
   ChangeDetectionStrategy,
   Component,
   EventEmitter,
-  OnChanges,
-  OnDestroy,
+  DestroyRef,
   Output,
-  SimpleChanges,
   OnInit,
   inject,
   Input,
+  signal,
 } from '@angular/core';
 import {
   IonButton,
@@ -23,8 +22,8 @@ import {
 import { emptyHappeningSlot, ITiming, IHappeningContext, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
 import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import { ISpaceContext } from '@sneat/space-models';
-// import { HappeningService } from '../../services/happening.service';
-import { Subject } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HappeningService } from '../../services/happening.service';
 import { civilDate } from '../calendar-core';
 import {
   HappeningSlotFormComponent,
@@ -41,6 +40,7 @@ import {
     }
     ion-buttons ion-button { min-height: 44px; }
   `,
+  providers: [HappeningService],
   imports: [
     DatePipe,
     HappeningSlotFormComponent,
@@ -53,12 +53,16 @@ import {
   ],
 })
 export class HappeningSlotModalComponent
-  implements OnChanges, OnDestroy, OnInit
+  implements OnInit
 {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
   private readonly modalController = inject(ModalController);
 
-  private readonly destroyed = new Subject<void>();
+  private readonly happeningService = inject(HappeningService);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly revision = signal('');
+  protected readonly loadError = signal('');
+  protected readonly loading = signal(false);
 
   @Input() space?: ISpaceContext;
   @Input({ required: true }) happening!: IHappeningContext;
@@ -100,71 +104,45 @@ export class HappeningSlotModalComponent
     await this.modalController.dismiss();
   }
 
-  // async save(event: Event): Promise<void> {
-  // 	console.log('save()', event);
-  // 	event.stopPropagation();
-  // 	if (!this.space) {
-  // 		this.errorLogger.logError('space context is not set');
-  // 		return;
-  // 	}
-  // 	if (!this.happening) {
-  // 		this.errorLogger.logError('happening context is not set');
-  // 		return;
-  // 	}
-  // 	switch (this.happening.brief?.type) {
-  // 		case 'single':
-  // 	}
-  // 	alert('breakpoint');
-  // 	if (this.happening?.brief?.type === 'single' || !this.dateID) {
-  // 		this.happeningService
-  // 			.updateSlot(this.space.id, this.happening.id, this.slot)
-  // 			.pipe(takeUntil(this.destroyed))
-  // 			.subscribe({
-  // 				next: () =>
-  // 					this.modalController
-  // 						.dismiss()
-  // 						.catch(this.errorLogger.logErrorHandler('failed to close modal')),
-  // 				error: this.errorLogger.logErrorHandler(
-  // 					'Failed to update happening slot',
-  // 				),
-  // 			});
-  // 	} else if (this.happening?.brief?.type === 'recurring' && this.dateID) {
-  // 		this.happeningService
-  // 			.adjustSlot(this.space.id, this.happening.id, this.slot, this.dateID)
-  // 			.pipe(takeUntil(this.destroyed))
-  // 			.subscribe({
-  // 				next: () =>
-  // 					this.modalController
-  // 						.dismiss()
-  // 						.catch(this.errorLogger.logErrorHandler('failed to close modal')),
-  // 				error: this.errorLogger.logErrorHandler(
-  // 					'Failed to adjust happening slot',
-  // 				),
-  // 			});
-  // 	}
-  // }
-
   ngOnInit(): void {
-    // console.log('HappeningSlotModalComponent.ngOnInit()', this.slot);
-    this.processHappening();
+    this.reloadSlot();
   }
 
-  ngOnChanges(changes: SimpleChanges): void {
-    if (changes['happening']) {
-      this.processHappening();
+  protected reloadSlot(): void {
+    if (!this.slot.id || this.loading()) {
+      return;
     }
-  }
-
-  private processHappening(): void {
-    // if (this.happening?.brief?.type === 'single') {
-    // 	if (this.happening?.brief?.slots?.length === 1) {
-    // 		this.singleSlot = this.happening.brief.slots[0];
-    // 	}
-    // }
-  }
-
-  ngOnDestroy(): void {
-    this.destroyed.next();
-    this.destroyed.complete();
+    const spaceID = this.happening.space?.id;
+    if (!spaceID || this.space?.id !== spaceID || this.space.type !== this.happening.space?.type) {
+      this.loadError.set('The selected slot is unavailable in this Space.');
+      return;
+    }
+    this.revision.set('');
+    this.loadError.set('');
+    this.loading.set(true);
+    this.happeningService.getSlotTiming({
+      spaceID, happeningID: this.happening.id, slotID: this.slot.id, ...(this.dateID ? { date: this.dateID } : {}),
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (view) => {
+        this.loading.set(false);
+        if (view.reason) {
+          this.loadError.set(view.reason);
+          return;
+        }
+        const { startDate, startTime, endDate, endTime } = view.schedule;
+        this.slot = {
+          id: this.slot.id,
+          repeats: this.slot.repeats,
+          start: { date: startDate, time: startTime },
+          end: { date: endDate, time: endTime },
+          weekdays: view.weekdays ?? this.slot.weekdays,
+        };
+        this.revision.set(view.revision);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set('Could not load this schedule. Close the editor and try again.');
+      },
+    });
   }
 }

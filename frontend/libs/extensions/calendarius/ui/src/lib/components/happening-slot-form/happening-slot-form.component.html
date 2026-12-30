@@ -263,6 +263,8 @@
     [date]="date()"
     [mode]="date() ? 'single' : $happeningType()"
     [timing]="timing"
+    [editableEndDate]="!!revision() && !date() && $happeningType() === 'single'"
+    [saving]="isUpdating() || stale()"
     [addSlotLabel]="slot()?.id ? 'Save changes' : 'Add slot'"
     (timingChange)="onTimingChanged($event)"
     (addClick)="addSlot($event)"
@@ -292,7 +294,10 @@
   <ion-list lines="none">
     @if (error()) {
       <ion-item>
-        <ion-label color="danger">{{ error() }}</ion-label>
+        <ion-label color="danger" role="alert">{{ error() }}</ion-label>
+        @if (slot()?.id) {
+          <ion-button slot="end" fill="clear" (click)="reloadRequested.emit()">Reload latest</ion-button>
+        }
       </ion-item>
     }
 
@@ -301,7 +306,7 @@
         <ion-button
           slot="end"
           color="primary"
-          [disabled]="isUpdating()"
+          [disabled]="isUpdating() || stale()"
           (click)="applyChanges()"
           size="medium"
         >

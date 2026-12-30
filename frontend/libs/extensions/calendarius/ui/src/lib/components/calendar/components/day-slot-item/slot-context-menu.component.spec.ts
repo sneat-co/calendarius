@@ -4,7 +4,7 @@ import { ErrorLogger } from '@sneat/core';
 import { ContactsSelectorService } from '@sneat/extension-contactus-ui';
 import { SpaceNavService } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
-import { PopoverController } from '@ionic/angular';
+import { AlertController, PopoverController } from '@ionic/angular';
 import { of } from 'rxjs';
 import { HappeningService } from '../../../../services/happening.service';
 import { HappeningSlotModalService } from '../../../happening-slot-form/happening-slot-modal.service';
@@ -27,6 +27,7 @@ describe('SlotContextMenuComponent', () => {
           provide: SpaceNavService,
           useValue: { navigateForwardToSpacePage: vi.fn() },
         },
+        { provide: AlertController, useValue: { create: vi.fn() } },
         {
           provide: PopoverController,
           useValue: { dismiss: vi.fn(() => Promise.resolve()) },
@@ -38,6 +39,8 @@ describe('SlotContextMenuComponent', () => {
             cancelHappening: vi.fn(() => of({})),
             revokeHappeningCancellation: vi.fn(() => of({})),
             cancelAdjustment: vi.fn(() => of({})),
+            getSlotTiming: vi.fn(() => of({ revision: 'original', canRestore: true })),
+            saveSlotTiming: vi.fn(() => of(undefined)),
             addParticipant: vi.fn(() => of(undefined)),
             removeParticipant: vi.fn(() => of(undefined)),
           },
@@ -108,6 +111,60 @@ describe('SlotContextMenuComponent', () => {
     await (component as unknown as { splitExpense(event: Event): Promise<void> }).splitExpense(new Event('click'));
     expect(TestBed.inject(SpaceNavService).navigateForwardToSpacePage).not.toHaveBeenCalled();
   });
+  function selectSeries(canceled = false): void {
+    const space = { id: 'space1', type: 'family' };
+    fixture.componentRef.setInput('$space', space);
+    fixture.componentRef.setInput('dateID', '2027-07-04');
+    fixture.componentRef.setInput('slotContext', {
+      slot: { id: 'slot1', repeats: 'weekly' },
+      happening: { id: 'h1', space, brief: { type: 'recurring', kind: 'activity', status: 'active' } },
+      wd: 'su',
+      ...(canceled ? { adjustment: { canceled: {} } } : {}),
+    });
+  }
+
+  it('opens the weekly editor from an individually canceled occurrence', async () => {
+    selectSeries(true);
+    const event = new Event('click');
+    await component['edit'](event, 'single');
+    const service = TestBed.inject(HappeningSlotModalService);
+    expect(service.editSingleHappeningSlot).not.toHaveBeenCalled();
+    await component['edit'](event, 'series');
+    expect(service.editSingleHappeningSlot).toHaveBeenCalledOnce();
+    expect(vi.mocked(service.editSingleHappeningSlot).mock.calls[0][2]?.editMode).toBe('series');
+  });
+
+  it('cancels and restores only the keyed occurrence', async () => {
+    selectSeries();
+    const expected = { spaceID: 'space1', happeningID: 'h1', slotID: 'slot1', date: '2027-07-04', weekday: 'su' };
+    const service = TestBed.inject(HappeningService);
+    await component.markCanceled(new Event('click'), 'slot');
+    expect(service.cancelHappening).toHaveBeenCalledWith(expected);
+    component['$happeningState'].set(undefined);
+    selectSeries(true);
+    component.revokeCancellation(new Event('click'));
+    expect(service.revokeHappeningCancellation).toHaveBeenCalledWith(expected);
+  });
+
+  it('requires confirmation before canceling the entire series', async () => {
+    selectSeries();
+    const create = vi.mocked(TestBed.inject(AlertController).create);
+    const dialog = (role: string) => ({
+      present: async () => undefined,
+      onDidDismiss: async () => ({ role }),
+    }) as HTMLIonAlertElement;
+    create.mockResolvedValueOnce(dialog('cancel'));
+    const service = TestBed.inject(HappeningService);
+    await component.markCanceled(new Event('click'), 'whole');
+    expect(service.cancelHappening).not.toHaveBeenCalled();
+    create.mockResolvedValueOnce(dialog('confirm'));
+    await component.markCanceled(new Event('click'), 'whole');
+    expect(service.cancelHappening).toHaveBeenCalledWith({ spaceID: 'space1', happeningID: 'h1' });
+    component['$happeningState'].set(undefined);
+    component.revokeCancellation(new Event('click'));
+    expect(service.revokeHappeningCancellation).toHaveBeenCalledWith({ spaceID: 'space1', happeningID: 'h1' });
+  });
+
   it('refuses all occurrence mutations when the selected happening is in a different Space', async () => {
     fixture.componentRef.setInput('$space', { id: 'space1', type: 'family' });
     fixture.componentRef.setInput('dateID', '2027-07-04');

@@ -102,8 +102,17 @@ func applySingleHappeningDateUpdates(params *dal4calendarius.HappeningWorkerPara
 		if happeningSlot.Start.Date != "" {
 			dateSet[happeningSlot.Start.Date] = struct{}{}
 		}
-		if happeningSlot.End.Date != "" {
-			dateSet[happeningSlot.End.Date] = struct{}{}
+		endDate := happeningSlot.End.Date
+		if endDate == "" && happeningSlot.Repeats == dbo4calendarius.RepeatPeriodOnce &&
+			happeningSlot.EndUTCOffset == "" && isAgendaDate(happeningSlot.Start.Date) {
+			start, startOK := dbo4calendarius.ClockMinutes(happeningSlot.Start.Time)
+			end, endOK := dbo4calendarius.ClockMinutes(happeningSlot.End.Time)
+			if startOK && endOK && end < start {
+				endDate = addDays(happeningSlot.Start.Date, 1)
+			}
+		}
+		if endDate != "" {
+			dateSet[endDate] = struct{}{}
 		}
 	}
 	params.Happening.Data.Dates = params.Happening.Data.Dates[:0]

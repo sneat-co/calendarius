@@ -42,6 +42,7 @@ func TestHappeningHandlers_VerifyError(t *testing.T) {
 		{"httpUpdateHappeningTexts", httpUpdateHappeningTexts},
 		{"httpPreviewHappeningEdit", httpPreviewHappeningEdit},
 		{"httpSaveHappeningEdit", httpSaveHappeningEdit},
+		{"httpSaveSlotTiming", httpSaveSlotTiming},
 	}
 
 	for _, tc := range handlers {
@@ -84,6 +85,7 @@ func TestHappeningHandlers_Execute(t *testing.T) {
 		{"httpUpdateHappeningTexts", httpUpdateHappeningTexts},
 		{"httpPreviewHappeningEdit", httpPreviewHappeningEdit},
 		{"httpSaveHappeningEdit", httpSaveHappeningEdit},
+		{"httpSaveSlotTiming", httpSaveSlotTiming},
 	}
 
 	for _, tc := range handlers {

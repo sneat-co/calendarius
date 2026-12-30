@@ -98,6 +98,8 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   private readonly modalController = inject(ModalController);
 
   readonly addSlotLabel = input<string | undefined>(undefined);
+  readonly editableEndDate = input(false);
+  readonly saving = input(false);
   readonly mode = input.required<HappeningType | undefined>();
   readonly date = input.required<string | undefined>();
 
@@ -190,7 +192,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   // has the end before it. A stored event of a day or longer that nobody
   // touched keeps its end, so its other fields can be saved.
   public get isDurationValid(): boolean {
-    return this.duration.valid || this.duration.pristine;
+    return !this.showsDurationOptions() || this.duration.valid || this.duration.pristine;
   }
 
   // Is public property as might be used by component's parent component
@@ -199,7 +201,9 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     return (
       this.isDurationValid &&
       isValidaTimeString(this.startTime.value || '') &&
-      (!this.endTime.value || isValidaTimeString(this.endTime.value))
+      (this.mode() === 'single'
+        ? !!civilDate(this.startDate.value || undefined) && isValidaTimeString(this.endTime.value || '')
+        : !this.endTime.value || isValidaTimeString(this.endTime.value))
     );
   }
 
@@ -224,8 +228,21 @@ export class StartEndDatetimeFormComponent implements OnChanges {
 
   protected readonly civilDate = civilDate;
 
+  protected showsDurationOptions(): boolean {
+    if (this.mode() !== 'single' || this.date()) {
+      return true;
+    }
+    const start = this.timing().start;
+    const end = this.timing().end;
+    const startDay = civilDate(start?.date);
+    const endDay = civilDate(end?.date);
+    return !this.editableEndDate() && (!startDay || !endDay ||
+      (endDay.getTime() - startDay.getTime() < 86_400_000 ||
+        (end?.date === nextCivilDay(start?.date) && (end?.time || '') < (start?.time || ''))));
+  }
+
   protected displayEndDate(): string | undefined {
-    return this.timing().end?.date || this.inferredEndDate();
+    return (!this.date() && this.timing().end?.date) || this.inferredEndDate();
   }
 
   private inferredEndDate(): string | undefined {
@@ -235,11 +252,9 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     return start && end && end < start ? nextCivilDay(date) : date;
   }
 
-  private alignExplicitEndDate(timing: ITiming): ITiming {
-    if (this.mode() !== 'single' || !timing.end?.date) {
-      return timing;
-    }
-    return { ...timing, end: { ...timing.end, date: this.inferredEndDate() } };
+  protected onEndDateChanged(): void {
+    const timing = this.timing();
+    this.timing.set({ ...timing, end: { ...timing.end, date: this.endDate.value || '' } });
   }
 
   private onDateChanged(): void {
@@ -388,16 +403,15 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   }
 
   protected addSlot(): void {
-    if (this.mode() === 'single' && !this.timing().start?.date) {
-      alert('Please select date');
-      return;
-    }
-    if (!this.isDurationValid) {
+    if (this.saving() || !this.isValid) {
       return;
     }
     const timing = this.timing();
-    this.timing.set({ ...timing });
-    this.addClick.emit(timing);
+    const dated = this.mode() === 'single' && !this.editableEndDate()
+      ? { ...timing, end: { ...timing.end, date: this.displayEndDate() } }
+      : timing;
+    this.timing.set({ ...dated });
+    this.addClick.emit(dated);
   }
 
   protected onStartTimeBlur(): void {
@@ -418,7 +432,10 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     const oldStart = civilDate(slot.start?.date);
     const oldEnd = civilDate(slot.end?.date);
     const newStart = civilDate(startDate);
-    const shiftedEnd = oldStart && oldEnd && newStart
+    if (!newStart) {
+      return;
+    }
+    const shiftedEnd = !this.editableEndDate() && oldStart && oldEnd
       ? new Date(newStart.getTime() + oldEnd.getTime() - oldStart.getTime()).toISOString().slice(0, 10)
       : slot.end?.date;
     this.timing.set({
@@ -456,10 +473,11 @@ export class StartEndDatetimeFormComponent implements OnChanges {
       });
     }
     if (this.mode() === 'single') {
-      if (!this.date()) {
-        this.timing.set(this.alignExplicitEndDate(this.timing()));
+      if (!this.endTime.value && isValidaTimeString(this.startTime.value || '') && !this.editableEndDate()) {
+        this.setEndTime();
+      } else {
+        this.setDuration();
       }
-      this.setDuration();
       this.emitTimingChanged('onStartTimeChanged');
     } else if (isValidaTimeString(this.startTime.value as string) && this.duration.value) {
       this.setEndTime();
@@ -468,7 +486,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
 
   protected onDurationChanged(): void {
     // console.log('StartEndDatetimeFormComponent.onDurationChanged()');
-    if (isValidaTimeString(this.startTime.value as string)) {
+    if (this.showsDurationOptions() && isValidaTimeString(this.startTime.value as string)) {
       this.setEndTime();
     } else {
       this.emitTimingChanged('onDurationChanged');
@@ -538,19 +556,20 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     const endTime = `${endHour}:${endMin}`;
     this.endTime.setValue(endTime);
     const slot = this.timing();
-    this.timing.set(this.alignExplicitEndDate({
+    const date = this.mode() === 'single' && slot.end?.date ? this.inferredEndDate() : slot.end?.date;
+    this.timing.set({
       ...slot,
-      end: { ...slot.end, time: endTime },
-    }));
+      end: { ...slot.end, time: endTime, ...(date ? { date } : {}) },
+    });
     this.emitTimingChanged('setEndTime');
   }
 
   protected onEndTimeChanged(): void {
     const slot = this.timing();
-    this.timing.set(this.alignExplicitEndDate({
+    this.timing.set({
       ...slot,
       end: { ...slot.end, time: this.endTime.value || '' },
-    }));
+    });
     if (isValidaTimeString(this.startTime.value as string)) {
       this.setDuration();
     }

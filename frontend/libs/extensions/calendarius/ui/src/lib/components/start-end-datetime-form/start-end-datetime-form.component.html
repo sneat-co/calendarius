@@ -134,10 +134,19 @@
       </div>
       <div class="range-row">
         <span>To</span>
+        @if (editableEndDate()) {
+          <ion-input
+            type="date"
+            aria-label="End date"
+            [formControl]="endDate"
+            (ionChange)="onEndDateChanged()"
+          />
+        } @else {
         <span class="end-day">{{
           (civilDate(displayEndDate()) | date: "EEE, d MMM" : "UTC") ||
             "Choose a start date"
         }}</span>
+        }
         <ion-input
           type="time"
           aria-label="End time"
@@ -146,6 +155,7 @@
         />
       </div>
     </div>
+    @if (showsDurationOptions()) {
     <details class="timing-options">
       <summary>{{ date() ? "Duration" : "Duration and shortcuts" }}</summary>
       <ion-item lines="none">
@@ -183,6 +193,7 @@
         >
       }
     </details>
+    }
     @if (!isDurationValid) {
       <p class="range-error" role="alert">
         The duration must be whole minutes, from 1 minute to 23 hours 59
@@ -190,7 +201,7 @@
       </p>
     }
     @if (startDate.value && startTime.value) {
-      <ion-button class="range-submit" (click)="addSlot()">{{
+      <ion-button class="range-submit" [disabled]="saving()" (click)="addSlot()">{{
         addSlotLabel()
       }}</ion-button>
     }

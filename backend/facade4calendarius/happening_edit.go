@@ -91,38 +91,48 @@ func readHappeningEdit(ctx context.Context, userID, spaceID, happeningID string,
 	if err := validateHappeningEditTarget(spaceID, happeningID); err != nil {
 		return view, err
 	}
+	err := readHappeningForEdit(ctx, userID, spaceID, happeningID,
+		func(_ context.Context, _ dal.ReadTransaction, h *dbo4calendarius.HappeningDbo, gated bool) error {
+			before, err := happeningEditView(spaceID, happeningID, h, gated)
+			view = before
+			if err != nil || patch == nil {
+				return err
+			}
+			plan, err := planHappeningEdit(view, h, *patch)
+			view = plan.preview
+			return err
+		})
+	if err != nil {
+		return HappeningEditView{}, err
+	}
+	return view, nil
+}
+
+func readHappeningForEdit(ctx context.Context, userID, spaceID, happeningID string,
+	read func(context.Context, dal.ReadTransaction, *dbo4calendarius.HappeningDbo, bool) error,
+) error {
 	if strings.TrimSpace(userID) == "" {
-		return view, facade.ErrUnauthorized
+		return facade.ErrUnauthorized
 	}
 	db, err := facade.GetSneatDB(ctx)
 	if err != nil {
-		return view, err
+		return err
 	}
 	space := coretypes.SpaceID(spaceID)
-	err = db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	return db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		worker := dal4spaceus.NewSpaceWorkerParams(facade.NewUserContext(userID), space)
-		if e := worker.RequireSpaceMember(ctx, tx); e != nil {
-			return e
+		if err := worker.RequireSpaceMember(ctx, tx); err != nil {
+			return err
 		}
 		if worker.Space.Data.Status != dbmodels.StatusActive {
 			return facade.ErrUnauthorized
 		}
 		entry := dbo4calendarius.NewHappeningEntry(space, happeningID)
-		if e := tx.Get(ctx, entry.Record); e != nil {
-			return e
-		}
-		view, err = happeningEditView(spaceID, happeningID, entry.Data, worker.Space.Data.InviteGate != "")
-		if err != nil || patch == nil {
+		if err := tx.Get(ctx, entry.Record); err != nil {
 			return err
 		}
-		plan, e := planHappeningEdit(view, entry.Data, *patch)
-		view = plan.preview
-		return e
+		return read(ctx, tx, entry.Data, worker.Space.Data.InviteGate != "")
 	})
-	if err != nil {
-		return HappeningEditView{}, err
-	}
-	return view, nil
 }
 
 // SaveHappeningEdit rechecks the reviewed snapshot and uses the existing Calendar
@@ -132,17 +142,8 @@ func SaveHappeningEdit(ctx context.Context, userID string, request HappeningEdit
 	if err := request.Validate(); err != nil {
 		return view, err
 	}
-	if strings.TrimSpace(userID) == "" {
-		return view, facade.ErrUnauthorized
-	}
-	err := dal4calendarius.RunHappeningSpaceWorker(facade.NewContextWithUserID(ctx, userID), request.target(),
+	err := saveHappeningEditTx(ctx, userID, request.target(),
 		func(_ facade.ContextWithUser, _ dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-			if params.Space.Data.Status != dbmodels.StatusActive || !slices.Contains(params.Space.Data.UserIDs, userID) {
-				return facade.ErrUnauthorized
-			}
-			if !params.Happening.Record.Exists() {
-				return record.ErrRecordNotFound
-			}
 			before, err := happeningEditView(request.SpaceID, request.HappeningID, params.Happening.Data, params.Space.Data.InviteGate != "")
 			if err != nil {
 				return err
@@ -167,6 +168,22 @@ func SaveHappeningEdit(ctx context.Context, userID string, request HappeningEdit
 		return HappeningEditView{}, err
 	}
 	return view, nil
+}
+
+func saveHappeningEditTx(ctx context.Context, userID string, request dto4calendarius.HappeningRequest, save dal4calendarius.HappeningWorker) error {
+	if strings.TrimSpace(userID) == "" {
+		return facade.ErrUnauthorized
+	}
+	return dal4calendarius.RunHappeningSpaceWorker(facade.NewContextWithUserID(ctx, userID), request,
+		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
+			if params.Space.Data.Status != dbmodels.StatusActive || !slices.Contains(params.Space.Data.UserIDs, userID) {
+				return facade.ErrUnauthorized
+			}
+			if !params.Happening.Record.Exists() {
+				return record.ErrRecordNotFound
+			}
+			return save(ctx, tx, params)
+		})
 }
 
 func validateHappeningEditTarget(spaceID, happeningID string) error {
@@ -194,12 +211,11 @@ func happeningEditView(spaceID, happeningID string, h *dbo4calendarius.Happening
 	}
 	// Legacy workers do not all advance Version. Fingerprint the keyed snapshot
 	// as read by both review and save so a concurrent legacy edit is detected.
-	payload, err := json.Marshal(h)
+	revision, err := happeningEditRevision(h)
 	if err != nil {
-		return HappeningEditView{}, fmt.Errorf("encode happening revision: %w", err)
+		return HappeningEditView{}, err
 	}
-	hash := sha256.Sum256(payload)
-	view.Revision = hex.EncodeToString(hash[:])
+	view.Revision = revision
 	switch {
 	case gated:
 		view.Reason = "Open the app that manages this Space to make changes."
@@ -220,6 +236,15 @@ func happeningEditView(spaceID, happeningID string, h *dbo4calendarius.Happening
 		view.CanReschedule = view.CanEdit && view.RescheduleReason == ""
 	}
 	return view, nil
+}
+
+func happeningEditRevision(value any) (string, error) {
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return "", fmt.Errorf("encode happening revision: %w", err)
+	}
+	hash := sha256.Sum256(payload)
+	return hex.EncodeToString(hash[:]), nil
 }
 
 func happeningEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot) (*HappeningEditSchedule, string) {

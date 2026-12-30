@@ -27,6 +27,9 @@ describe('SingleSlotFormComponent', () => {
         { provide: ClassName, useValue: 'HappeningSlotModalComponent' },
       ],
     })
+      .overrideComponent(HappeningSlotModalComponent, {
+        set: { providers: [{ provide: HappeningService, useValue: {} }] },
+      })
       .overrideComponent(HappeningSlotFormComponent, {
         set: { providers: [{ provide: HappeningService, useValue: {} }] },
       })

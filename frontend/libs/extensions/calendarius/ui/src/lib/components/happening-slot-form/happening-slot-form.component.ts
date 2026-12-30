@@ -1,5 +1,6 @@
 import {
   ChangeDetectionStrategy,
+  DestroyRef,
   Component,
   computed,
   EventEmitter,
@@ -37,7 +38,9 @@ import {
 import { ClassName, ISelectItem, SelectFromListComponent } from '@sneat/ui';
 import { emptyTiming, IHappeningSlot, ITiming, MonthlyMode, SlotLocation, WeekdayCode2, IHappeningContext, Month, RepeatPeriod, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
 import { newRandomId } from '@sneat/random';
-import { Observable } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { civilDate, nextCivilDay } from '../calendar-core';
 import { StartEndDatetimeFormComponent } from '../start-end-datetime-form/start-end-datetime-form.component';
 import { WeekdaysFormBase } from '../weekdays/weekdays-form-base';
 import { HappeningService } from '../../services/happening.service';
@@ -96,6 +99,7 @@ export class HappeningSlotFormComponent
 {
   protected readonly modalCtrl = inject(ModalController);
   private readonly happeningService = inject(HappeningService);
+  private readonly destroyRef = inject(DestroyRef);
 
   public readonly $happening = input.required<IHappeningContext>();
   public readonly $happeningID = computed(() => this.$happening().id);
@@ -123,6 +127,9 @@ export class HappeningSlotFormComponent
   //  This input overrides a field from a superclass, while the superclass field
   //  is not migrated.
   readonly isToDo = input(false);
+  readonly revision = input('');
+  @Output() readonly reloadRequested = new EventEmitter<void>();
+  protected readonly stale = signal(false);
 
   @Output() readonly slotAdded = new EventEmitter<IHappeningSlot>();
   @Output() readonly happeningChange = new EventEmitter<IHappeningContext>();
@@ -484,37 +491,50 @@ export class HappeningSlotFormComponent
     if (!spaceID || !happeningID || !slot || (this.date() && !original?.id)) {
       return;
     }
-    let id = this.slot()?.id;
-    const isNewSlot = !id;
-    const putSlot: (
-      spaceID: string,
-      happeningID: string,
-      slot: IHappeningSlotWithID,
-    ) => Observable<void> = isNewSlot
-      ? this.happeningService.addSlot
-      : this.date()
-        ? (spaceID: string, happeningID: string, slot: IHappeningSlotWithID) =>
-            this.happeningService.adjustSlot(
-              spaceID,
-              happeningID,
-              slot,
-              this.date() || '',
-            )
-        : this.happeningService.updateSlot;
-
-    if (!id) {
-      id = this.generateSlotID();
+    if (original?.id && (!this.revision() || this.stale())) {
+      return;
     }
+    const date = this.date();
+    const startDate = slot.start?.date || '';
+    const startTime = slot.start?.time || '';
+    const endTime = slot.end?.time || '';
+    const endDate = slot.end?.date || (date
+      ? (endTime < startTime ? nextCivilDay(startDate) : startDate) || ''
+      : '');
+    if (original?.id && (date || slot.repeats === 'once') &&
+      (!civilDate(startDate) || !civilDate(endDate) ||
+        `${endDate}T${endTime}` <= `${startDate}T${startTime}`)) {
+      this.error.set('Enter a complete date and time range with the end after the start.');
+      return;
+    }
+    if (original?.id && slot.repeats === 'once' && endDate > (nextCivilDay(startDate) || '')) {
+      this.error.set('This editor supports a single day or two consecutive dates.');
+      return;
+    }
+    const save = original?.id
+      ? this.happeningService.saveSlotTiming({
+        spaceID, happeningID, slotID: original.id, revision: this.revision(),
+        schedule: { startDate, startTime, endDate, endTime },
+        ...(date ? { date } : slot.repeats === 'weekly' ? { weekdays: slot.weekdays } : {}),
+      })
+      : this.happeningService.addSlot(spaceID, happeningID, { ...slot, id: this.generateSlotID() });
+    this.error.set('');
     this.isUpdating.set(true);
-    putSlot(spaceID, happeningID, { ...slot, id }).subscribe({
+    save.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.modalCtrl
           .dismiss()
           .catch(this.errorLogger.logErrorHandler('failed to dismiss modal'));
       },
-      error: (err) => {
-        this.errorLogger.logError(err, 'failed to update happening slot');
+      error: (err: unknown) => {
         this.isUpdating.set(false);
+        if (err instanceof HttpErrorResponse && err.status === 409) {
+          this.stale.set(true);
+          this.error.set('This schedule changed while you were editing. Reload the latest schedule.');
+        } else {
+          this.error.set('Could not save this schedule. Check the times or reload the latest schedule.');
+          this.errorLogger.logError(err, 'failed to update happening slot');
+        }
       },
     });
   }
@@ -527,8 +547,10 @@ export class HappeningSlotFormComponent
     }
   }
 
-  protected addSlot(_timing?: ITiming): void {
-    void _timing;
+  protected addSlot(timing?: ITiming): void {
+    if (timing) {
+      this.timing = timing;
+    }
     if (this.$happeningID()) {
       this.saveChanges();
     } else {

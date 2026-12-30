@@ -37,7 +37,7 @@ import {
   IContactSelectorOptions,
 } from '@sneat/extension-contactus-ui';
 import { ISpaceContext, zipMapBriefsWithIDs } from '@sneat/space-models';
-import { NEVER, Observable } from 'rxjs';
+import { NEVER, Observable, switchMap, throwError } from 'rxjs';
 import {
   effectiveOccurrenceTiming,
   EditRecurringSlotParams,
@@ -245,14 +245,17 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     }
 
     this.$happeningState.set('cancelling-adjustment');
-    this.happeningService
-      .cancelAdjustment(this.$spaceID(), happeningID, slot.id, dateID)
-      .subscribe({
+    const target = { spaceID: this.$spaceID(), happeningID, slotID: slot.id, date: dateID };
+    this.happeningService.getSlotTiming(target).pipe(
+      switchMap(view => view.canRestore && !view.reason
+        ? this.happeningService.saveSlotTiming({ ...target, revision: view.revision, restore: true })
+        : throwError(() => new Error(view.reason || 'The original time is already in use.'))),
+    ).subscribe({
         next: () => this.dismissPopover(),
         error: (err) => {
           this.errorLogger.logError(
             err,
-            'Failed to cancel happening slot adjustment',
+            'Could not restore the original time',
           );
           this.$happeningState.set(undefined);
         },
@@ -263,7 +266,8 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     event.preventDefault();
     event.stopPropagation();
     const slotContext = this.matchingSelection();
-    if (!slotContext || !this.canEditSchedule() || this.isCancelled || this.$disabled() ||
+    if (!slotContext || !this.canEditSchedule() || this.$disabled() ||
+      (editMode === 'series' ? this.isHappeningCanceled() : this.isCancelled) ||
       (editMode === 'one-off') === this.isSeries() ||
       (editMode === 'single' && !this.hasOccurrenceDate())) {
       return;

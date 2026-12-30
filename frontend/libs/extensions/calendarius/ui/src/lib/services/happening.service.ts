@@ -80,6 +80,25 @@ export interface IHappeningEditRequest extends IHappeningRequest {
   readonly schedule?: IHappeningEditSchedule;
 }
 
+export interface ISlotTimingTarget extends ISlotRefRequest {
+  readonly date?: string;
+}
+
+export interface ISlotTimingView extends ISlotTimingTarget {
+  readonly revision: string;
+  readonly schedule: IHappeningEditSchedule;
+  readonly weekdays?: readonly WeekdayCode2[];
+  readonly canRestore: boolean;
+  readonly reason?: string;
+}
+
+export interface ISlotTimingChange extends ISlotTimingTarget {
+  readonly revision: string;
+  readonly schedule?: IHappeningEditSchedule;
+  readonly weekdays?: readonly WeekdayCode2[];
+  readonly restore?: boolean;
+}
+
 export interface IUpdateHappeningTextsRequest extends IHappeningRequest {
   /**
    * OMIT to leave the stored title exactly as it is; a value renames. Every
@@ -303,6 +322,21 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
     return this.sneatApiService.post("happenings/save_edit", request);
   }
 
+  public getSlotTiming(target: ISlotTimingTarget): Observable<ISlotTimingView> {
+    let params = new HttpParams()
+      .set("spaceID", target.spaceID)
+      .set("happeningID", target.happeningID)
+      .set("slotID", target.slotID);
+    if (target.date) {
+      params = params.set("date", target.date);
+    }
+    return this.sneatApiService.get("happenings/slot_timing", params);
+  }
+
+  public saveSlotTiming(change: ISlotTimingChange): Observable<void> {
+    return this.sneatApiService.post("happenings/slot_timing", change);
+  }
+
   public updateHappeningTexts(
     request: IUpdateHappeningTextsRequest,
   ): Observable<void> {
@@ -475,7 +509,7 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
     slot = {
       id: slot.id,
       repeats: "once",
-      start: { time: slot.start?.time || "", date: slot.start?.date || date },
+      start: { time: slot.start?.time || "", date },
       end: slot.end,
       durationMinutes: slot.durationMinutes,
     };

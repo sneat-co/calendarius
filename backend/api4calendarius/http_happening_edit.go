@@ -41,7 +41,7 @@ func httpSaveHappeningEdit(w http.ResponseWriter, r *http.Request) {
 	returnHappeningEdit(ctx, w, r, view, err)
 }
 
-func returnHappeningEdit(ctx facade.ContextWithUser, w http.ResponseWriter, r *http.Request, view facade4calendarius.HappeningEditView, err error) {
+func returnHappeningEdit(ctx facade.ContextWithUser, w http.ResponseWriter, r *http.Request, view any, err error) {
 	switch {
 	case errors.Is(err, facade4calendarius.ErrHappeningEditStale):
 		http.Error(w, facade4calendarius.ErrHappeningEditStale.Error(), http.StatusConflict)
@@ -52,4 +52,27 @@ func returnHappeningEdit(ctx facade.ContextWithUser, w http.ResponseWriter, r *h
 	default:
 		apicore.ReturnJSON(ctx, w, r, http.StatusOK, err, view)
 	}
+}
+
+func httpGetSlotTiming(w http.ResponseWriter, r *http.Request) {
+	ctx, err := apicore.VerifyRequestAndCreateUserContext(w, r, verify.NoContentAuthRequired)
+	if err != nil {
+		return
+	}
+	q := r.URL.Query()
+	target := facade4calendarius.SlotTimingTarget{
+		SpaceID: q.Get("spaceID"), HappeningID: q.Get("happeningID"), SlotID: q.Get("slotID"), Date: q.Get("date"),
+	}
+	view, err := facade4calendarius.GetSlotTiming(ctx, ctx.User().GetUserID(), target)
+	returnHappeningEdit(ctx, w, r, view, err)
+}
+
+func httpSaveSlotTiming(w http.ResponseWriter, r *http.Request) {
+	var request facade4calendarius.SlotTimingChange
+	ctx, err := apicore.VerifyAuthenticatedRequestAndDecodeBody(w, r, verify.DefaultJsonWithAuthRequired, &request)
+	if err != nil {
+		return
+	}
+	err = facade4calendarius.SaveSlotTiming(ctx, ctx.User().GetUserID(), request)
+	returnHappeningEdit(ctx, w, r, struct{}{}, err)
 }

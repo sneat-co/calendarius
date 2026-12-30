@@ -16,16 +16,22 @@ import (
 )
 
 func TestHttpGetHappeningEditVerification(t *testing.T) {
+	for name, handler := range map[string]http.HandlerFunc{"happening": httpGetHappeningEdit, "slot": httpGetSlotTiming} {
+		t.Run(name, func(t *testing.T) { verifyHappeningEditRead(t, handler) })
+	}
+}
+
+func verifyHappeningEditRead(t *testing.T, handler http.HandlerFunc) {
 	original := apicore.VerifyRequestAndCreateUserContext
 	t.Cleanup(func() { apicore.VerifyRequestAndCreateUserContext = original })
 	ctx, _ := sneatcoretesting.ContextWithMemoryDB(context.Background())
-	r := httptest.NewRequest(http.MethodGet, "/v0/happenings/edit_details?spaceID=space1&happeningID=fixture", nil)
+	r := httptest.NewRequest(http.MethodGet, "/v0/happenings/edit_details?spaceID=space1&happeningID=fixture&slotID=s1", nil)
 	apicore.VerifyRequestAndCreateUserContext = func(w http.ResponseWriter, _ *http.Request, _ verify.RequestOptions) (facade.ContextWithUser, error) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return nil, errors.New("synthetic authentication failure")
 	}
 	w := httptest.NewRecorder()
-	httpGetHappeningEdit(w, r)
+	handler(w, r)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated status = %d", w.Code)
 	}
@@ -33,7 +39,7 @@ func TestHttpGetHappeningEditVerification(t *testing.T) {
 		return facade.NewContextWithUserID(ctx, "outsider"), nil
 	}
 	w = httptest.NewRecorder()
-	httpGetHappeningEdit(w, r)
+	handler(w, r)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("outsider status = %d", w.Code)
 	}
