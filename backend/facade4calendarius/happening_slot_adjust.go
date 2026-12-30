@@ -166,14 +166,19 @@ func adjustSlotInCalendarDay(
 	pruned := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
 	oldDestination := moveDestination(slotAdjustment, request.Date)
-	if base != nil && request.Slot.Start.Date != "" && request.Slot.Start.Date != request.Date &&
-		!dbo4calendarius.HasMovedDestination(slotAdjustment, request.Date) {
+	if base != nil && request.Slot.Start.Date != "" && request.Slot.Start.Date != request.Date {
 		location, err := dbo4calendarius.SlotLocation(base, zone)
 		if err != nil {
 			return err
 		}
 		if _, scheduled := dbo4calendarius.WeeklyOccurrenceStart(base, request.Date, location); !scheduled {
-			return validation.NewErrBadRequestFieldValue("date", "choose an original date of this recurring slot")
+			_, index, err := readMoveDestination(ctx, tx, request.SpaceID, request.HappeningID, request.Slot.ID, request.Date, oldDestination)
+			if err != nil {
+				return err
+			}
+			if index < 0 || base.Repeats != dbo4calendarius.RepeatPeriodWeekly {
+				return validation.NewErrBadRequestFieldValue("date", "choose an original date of this recurring slot")
+			}
 		}
 	}
 	if slotAdjustment == nil {

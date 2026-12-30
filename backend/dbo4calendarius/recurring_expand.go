@@ -2,6 +2,7 @@ package dbo4calendarius
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -59,7 +60,7 @@ func SlotDuration(slot *HappeningSlot) time.Duration {
 // original occurrence of the weekly slot and returns its start instant.
 func WeeklyOccurrenceStart(slot *HappeningSlot, date string, loc *time.Location) (time.Time, bool) {
 	day, err := time.Parse(time.DateOnly, date)
-	if err != nil || slot.Repeats != RepeatPeriodWeekly || (slot.Start.Date != "" && date < slot.Start.Date) ||
+	if err != nil || day.Year() < 1 || slot.Repeats != RepeatPeriodWeekly || (slot.Start.Date != "" && date < slot.Start.Date) ||
 		(slot.End.Date != "" && date > slot.End.Date) {
 		return time.Time{}, false
 	}
@@ -92,11 +93,47 @@ func WeeklyOccurrenceStart(slot *HappeningSlot, date string, loc *time.Location)
 	return calendariusmodels.ResolveLocalTime(day.Year(), day.Month(), day.Day(), minutes/60, minutes%60, loc), true
 }
 
-// ordinaryViewDates includes the original day of a legacy clock that carries
-// past midnight, in addition to the local days intersecting the window.
+// ordinaryViewDates includes scheduled source dates whose expected civil
+// date falls in the window, including clocks carried through a zone gap.
 func ordinaryViewDates(slot *HappeningSlot, from, to time.Time, loc *time.Location) []string {
 	minutes, _ := ClockMinutes(slot.Start.Time)
-	return MovedViewDates(from.In(loc).AddDate(0, 0, -minutes/(24*60)), to, loc)
+	carry := minutes / (24 * 60)
+	var dates []string
+	for _, date := range MovedViewDates(from, to, loc) {
+		day, _ := time.Parse(time.DateOnly, date)
+		original := day.AddDate(0, 0, -carry)
+		candidate := original.Format(time.DateOnly)
+		if _, scheduled := WeeklyOccurrenceStart(slot, candidate, loc); scheduled {
+			dates = append(dates, candidate)
+		}
+		// A forward transition can carry a clock into the next date, even
+		// skipping its entire nominal day, as in Apia on 2011-12-30.
+		previous := original.AddDate(0, 0, -1)
+		candidate = previous.Format(time.DateOnly)
+		if start, scheduled := WeeklyOccurrenceStart(slot, candidate, loc); scheduled && start.In(loc).Format(time.DateOnly) == date {
+			dates = append(dates, candidate)
+		}
+	}
+	sort.Strings(dates)
+	return slices.Compact(dates)
+}
+
+// AddAdjustedOccurrenceDates includes scheduled source adjustments already
+// loaded by key. Their clocks can occupy a different zone or span multiple days.
+func AddAdjustedOccurrenceDates(dates []string, days map[string]*CalendarDayDbo, happeningID, slotID string, slot *HappeningSlot, loc *time.Location) []string {
+	for date, day := range days {
+		if day == nil || slices.Contains(dates, date) {
+			continue
+		}
+		_, adjustment := day.GetAdjustment(happeningID, slotID)
+		if adjustment == nil || adjustment.Adjustment == nil || HasMovedDestination(days, adjustment, happeningID, slotID, date) {
+			continue
+		}
+		if _, scheduled := WeeklyOccurrenceStart(slot, date, loc); scheduled {
+			dates = append(dates, date)
+		}
+	}
+	return dates
 }
 
 // RecurringCandidateDates returns the sorted unique local dates whose day
@@ -124,9 +161,7 @@ func recurringDateKeys(slots map[string]*HappeningSlot, from, to time.Time, fall
 		}
 		haveWeekly = true
 		for _, date := range ordinaryViewDates(slot, from, to, loc) {
-			if _, scheduled := WeeklyOccurrenceStart(slot, date, loc); scheduled {
-				set[date] = true
-			}
+			set[date] = true
 		}
 	}
 	if includeDestination && haveWeekly {
@@ -142,9 +177,13 @@ func recurringDateKeys(slots map[string]*HappeningSlot, from, to time.Time, fall
 	return result, nil
 }
 
-// LegacySourceMoveMaxShift is the old display bound for source-only day
-// adjustments. Projected moves use their destination regardless of distance.
-const LegacySourceMoveMaxShift = 31 * 24 * time.Hour
+// LegacyAdjustmentKeepsSourceDate applies the historical display fallback only
+// to incomplete timing. Every projection writer freezes the zone and end date
+// on the source. Complete timing alone never proves that a projection exists.
+func LegacyAdjustmentKeepsSourceDate(adjustment *HappeningSlot, date string, original, effective time.Time) bool {
+	return adjustment.Start.Date != "" && adjustment.Start.Date != date &&
+		(adjustment.TimeZone == "" || adjustment.End.Date == "") && effective.Sub(original).Abs() > 31*24*time.Hour
+}
 
 // adjustedStart returns the effective start of an occurrence given its day
 // adjustment (nil = unchanged).
@@ -169,8 +208,7 @@ func adjustedStart(slot *HappeningSlot, date string, original time.Time, loc *ti
 	if !ok {
 		return time.Time{}, fmt.Errorf("invalid adjustment time %q on %s", newTime, newDate)
 	}
-	if newDate != date && start.Sub(original).Abs() > LegacySourceMoveMaxShift {
-		// Older forms could copy the series date to the occurrence adjustment.
+	if LegacyAdjustmentKeepsSourceDate(adjustment, date, original, start) {
 		start, _ = occurrenceLocalTime(DateTime{Date: date, Time: newTime}, loc)
 	}
 	return start, nil
@@ -234,18 +272,8 @@ func ExpandRecurring(
 		legacyCancelled := LegacyCancelledDate(legacy, slotID)
 		// A same-day adjustment can move an original clock into a partial
 		// day window. Filter the effective time only after reading that day.
-		dates := make(map[string]struct{})
-		for _, date := range ordinaryViewDates(slot, from, to, loc) {
-			dates[date] = struct{}{}
-		}
-		for date, day := range days {
-			if day != nil {
-				if _, adjustment := day.GetAdjustment(happeningID, slotID); MovedFrom(adjustment, date) && !HasMovedDestination(adjustment, date) {
-					dates[date] = struct{}{}
-				}
-			}
-		}
-		for date := range dates {
+		dates := AddAdjustedOccurrenceDates(ordinaryViewDates(slot, from, to, loc), days, happeningID, slotID, slot, loc)
+		for _, date := range dates {
 			original, scheduled := WeeklyOccurrenceStart(slot, date, loc)
 			if !scheduled || date == legacyCancelled {
 				continue
@@ -253,7 +281,7 @@ func ExpandRecurring(
 			occurrence := ExpandedOccurrence{SlotID: slotID, LocalDate: date, OriginalStart: original, Start: original}
 			if day := days[date]; day != nil {
 				if _, adjustment := day.GetAdjustment(happeningID, slotID); adjustment != nil {
-					if HasMovedDestination(adjustment, date) {
+					if HasMovedDestination(days, adjustment, happeningID, slotID, date) {
 						continue
 					}
 					if occurrence.Start, err = adjustedStart(slot, date, original, loc, adjustment.Adjustment); err != nil {

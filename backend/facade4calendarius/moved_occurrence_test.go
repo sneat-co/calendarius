@@ -99,14 +99,23 @@ func TestMovedOccurrenceOrdinaryWritesAndRollback(t *testing.T) {
 	require.Equal(t, adjust.Slot.Locations, sourceChange.Adjustment.Locations)
 	_, exists = rsDayOn(t, db, first)
 	require.False(t, exists)
-	require.NoError(t, CancelSlotAdjustment(user, restore))
-	_, exists = rsDayOn(t, db, second)
-	require.False(t, exists)
-	// The receipt is kept even after restoring the schedule and removing its weekday.
+	// With the original weekday gone, the explicit destination link still
+	// permits edits to the moved occurrence. A destination read error propagates.
 	entry := dbo4calendarius.NewHappeningEntry(rsSpace, id)
 	require.NoError(t, db.Get(ctx, entry.Record))
 	entry.Data.Slots["0"].Weekdays = []dbo4calendarius.WeekdayCode{dbo4calendarius.Friday2}
 	saveMoveTestRecord(t, db, entry.Record)
+	brokenDB = financialOccurrenceMockTxDB{DB: db, txWrapper: func(tx dal.ReadwriteTransaction) dal.ReadwriteTransaction {
+		return failingMoveRead{ReadwriteTransaction: tx, date: second, err: failure}
+	}}
+	brokenUser = facade.NewContextWithUserID(facade.WithSneatDB(ctx, brokenDB), rsUser)
+	require.ErrorIs(t, AdjustSlot(brokenUser, moveSlotRequest(id, first)), failure)
+	require.ErrorIs(t, rsFacade(brokenDB).CancelOccurrence(ctx, rsUser, rsSpace, id, "0", originalMoveDate, "", "failed"), failure)
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", originalMoveDate, "", "live-moved"))
+	require.NoError(t, CancelSlotAdjustment(user, restore))
+	_, exists = rsDayOn(t, db, second)
+	require.False(t, exists)
+	// The receipt survives restoring the schedule.
 	require.NoError(t, f.RescheduleOccurrence(ctx, rsUser, rsSpace, id, "0", originalMoveDate, start, "second"))
 	_, exists = rsDayOn(t, db, second)
 	require.False(t, exists)
@@ -172,21 +181,43 @@ func TestMoveCapacityProtectsBothDays(t *testing.T) {
 	day, _ := rsDayOn(t, db, destination)
 	require.False(t, day.Data.MovedHere[0].Canceled)
 
-	// A source-only legacy adjustment may grow when a revoke normalizes its timing.
+	// Revoking an existing projection removes an indexed field even on a full destination.
+	padMoveDay(t, day.Data, reservationDayBytesMax+100)
+	rsSaveDay(t, db, day)
+	require.ErrorContains(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", originalMoveDate, "", "full-destination"), "calendar day is full")
+	// Simulate older ordinary writes filling a day after it was cancelled.
+	day, _ = rsDayOn(t, db, destination)
+	day.Data.MovedHere[0].Canceled = true
+	// The existing padding keeps the record over the limit after shrinking.
+	rsSaveDay(t, db, day)
+	_, change := source.Data.GetAdjustment(id, "0")
+	canceled := CreateCancellation("u", "")
+	change.Cancellation = &canceled
+	rsSaveDay(t, db, source)
+	require.NoError(t, RevokeHappeningCancellation(user, cancel))
+	day, _ = rsDayOn(t, db, destination)
+	require.False(t, day.Data.MovedHere[0].Canceled)
+	require.Greater(t, measureMoveDay(day.Data).bytes, reservationDayBytesMax)
+
+	// A copied series date remains source-only through either cancellation entry point.
+	const copiedDate = "2026-08-06"
 	legacy := dbo4calendarius.NewCalendarDayEntry(rsSpace, originalMoveDate)
 	legacy.Data.HappeningIDs = []string{id}
-	change := slotAdjustmentForWrite(legacy.Data, id, "0")
-	cancelled := CreateCancellation("u", "")
-	change.Cancellation = &cancelled
+	change = slotAdjustmentForWrite(legacy.Data, id, "0")
 	change.Adjustment = &dbo4calendarius.HappeningSlot{}
-	change.Adjustment.Start.Date = destination
-	padMoveDay(t, legacy.Data, reservationDayBytesMax-1)
+	change.Adjustment.Start.Date = copiedDate
 	rsSaveDay(t, db, legacy)
-	require.ErrorContains(t, RevokeHappeningCancellation(user, cancel), "calendar day is full")
+	require.NoError(t, CancelHappening(user, cancel))
+	require.NoError(t, RevokeHappeningCancellation(user, cancel))
+	require.NoError(t, f.CancelOccurrence(ctx, rsUser, rsSpace, id, "0", originalMoveDate, "", "cancel-source-only"))
+	require.NoError(t, RevokeHappeningCancellation(user, cancel))
 	legacy, _ = rsDay(t, db)
 	_, change = legacy.Data.GetAdjustment(id, "0")
-	require.NotNil(t, change.Cancellation)
+	require.Nil(t, change.Cancellation)
+	require.Equal(t, copiedDate, change.Adjustment.Start.Date)
 	require.Empty(t, change.Adjustment.End.Time)
+	_, exists = rsDayOn(t, db, copiedDate)
+	require.False(t, exists)
 }
 
 func padMoveDay(t *testing.T, day *dbo4calendarius.CalendarDayDbo, wantBytes int) {
@@ -209,13 +240,17 @@ func padMoveDay(t *testing.T, day *dbo4calendarius.CalendarDayDbo, wantBytes int
 }
 
 type moveReadLog struct {
-	t        *testing.T
-	dayKeys  []string
-	failDate string
+	t              *testing.T
+	dayKeys        []string
+	failDate       string
+	failCollection string
 }
 
 func (log *moveReadLog) add(records ...record.Record) error {
 	for _, r := range records {
+		if r.Key().Collection() == log.failCollection {
+			return errors.New("synthetic collection outage")
+		}
 		if r.Key().Collection() == dbo4calendarius.DaysCollection {
 			date := r.Key().ID.(string)
 			log.dayKeys = append(log.dayKeys, date)
@@ -402,4 +437,73 @@ func TestMovedOccurrenceValidatesLegacyTiming(t *testing.T) {
 	entry.Data.Slots["0"].TimeZone = "Mars/Olympus"
 	saveMoveTestRecord(t, db, entry.Record)
 	require.ErrorContains(t, AdjustSlot(user, moveSlotRequest(id, "2027-02-04")), "not an IANA")
+}
+
+func TestLoadedSameDayAdjustmentUsesItsOwnZone(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, slotZone, adjustedZone, adjustedClock, endClock, viewDate, wantStart string
+	}{
+		{"east", "America/Los_Angeles", "Europe/Dublin", "07:00", "08:00", "2026-10-21", "2026-10-21T23:00:00-07:00"},
+		{"west", "Europe/Dublin", "America/Los_Angeles", "23:00", "00:00", "2026-10-23", "2026-10-23T07:00:00+01:00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, db := newRecurringScheduleTestFacade(t)
+			request := facade4calendariustest.ConformanceRecurringRequest("zone-change")
+			request.TimeZone = tc.slotZone
+			id := rsCreate(t, f, request)
+			user := facade.NewContextWithUserID(facade.WithSneatDB(ctx, db), rsUser)
+			adjustment := moveSlotRequest(id, originalMoveDate)
+			adjustment.Slot.TimeZone = tc.adjustedZone
+			adjustment.Slot.Start.Time = tc.adjustedClock
+			adjustment.Slot.End.Time = tc.endClock
+			adjustment.Slot.DurationInMinutes = 60
+			require.NoError(t, AdjustSlot(user, adjustment))
+			zone, err := time.LoadLocation(tc.slotZone)
+			require.NoError(t, err)
+			from, err := time.ParseInLocation(time.DateOnly, tc.viewDate, zone)
+			require.NoError(t, err)
+			occurrences, err := f.ExpandOccurrences(ctx, rsSpace, id, tc.slotZone, from, from.AddDate(0, 0, 1))
+			require.NoError(t, err)
+			require.Len(t, occurrences, 1)
+			require.Equal(t, originalMoveDate, occurrences[0].LocalDate)
+			require.Equal(t, tc.wantStart, occurrences[0].Start.In(zone).Format(agendaTimeLayout))
+			a, err := newAgenda(dto4calendarius.AgendaRequest{From: tc.viewDate, To: tc.viewDate, TimeZone: tc.slotZone}, tc.slotZone)
+			require.NoError(t, err)
+			require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+				return a.readRecurring(ctx, tx, rsSpace)
+			}))
+			require.Len(t, a.items, 1)
+			require.Equal(t, tc.wantStart, a.items[0].Start)
+		})
+	}
+}
+
+func TestAgendaUsesLoadedLongSameDayAdjustment(t *testing.T) {
+	ctx := context.Background()
+	f, db := newRecurringScheduleTestFacade(t)
+	request := facade4calendariustest.ConformanceRecurringRequest("long-adjustment")
+	request.TimeZone = "UTC"
+	id := rsCreate(t, f, request)
+	user := facade.NewContextWithUserID(facade.WithSneatDB(ctx, db), rsUser)
+	adjustment := moveSlotRequest(id, originalMoveDate)
+	adjustment.Slot.End = dbo4calendarius.DateTime{Date: "2026-10-26", Time: "12:00"}
+	adjustment.Slot.DurationInMinutes = 4 * 24 * 60
+	require.NoError(t, AdjustSlot(user, adjustment))
+	const viewDate = "2026-10-25"
+	a, err := newAgenda(dto4calendarius.AgendaRequest{From: viewDate, To: viewDate, TimeZone: "UTC"}, "UTC")
+	require.NoError(t, err)
+	log := &moveReadLog{t: t, failCollection: "happenings"}
+	read := func() error {
+		return db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+			return a.readRecurring(ctx, moveReadTx{ReadTransaction: tx, log: log}, rsSpace)
+		})
+	}
+	require.ErrorContains(t, read(), "load happenings for adjusted occurrences")
+	log.failCollection, log.dayKeys = "", nil
+	require.NoError(t, read())
+	require.Len(t, a.items, 1)
+	require.Equal(t, originalMoveDate, a.items[0].LocalDate)
+	require.Equal(t, "2026-10-26T12:00:00+00:00", a.items[0].End)
+	require.Len(t, log.dayKeys, 10)
 }

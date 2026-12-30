@@ -809,6 +809,18 @@ func TestAgendaOmitsStaleAndMalformedIncomingRows(t *testing.T) {
 	require.Empty(t, response.Events)
 }
 
+func TestAgendaCarriesOccurrenceThroughSkippedCivilDay(t *testing.T) {
+	env := newAPIEnv(t)
+	const friday, saturday, zone = "2011-12-30", "2011-12-31", "Pacific/Apia"
+	series := weekly("A", "12:00", "13:00", dbo4calendarius.Friday2)
+	series.Slots["s1"].TimeZone = zone
+	env.setHappenings(happenings{"a": series})
+	response := env.agenda(agendaQuery(saturday, saturday, zone))
+	require.Len(t, response.Events, 1)
+	require.Equal(t, friday, response.Events[0].LocalDate)
+	require.Equal(t, "2011-12-31T12:00:00+14:00", response.Events[0].Start)
+}
+
 func TestAgendaReportsMalformedLegacyAdjustmentClock(t *testing.T) {
 	env := newAPIEnv(t)
 	const date = "2027-02-07"

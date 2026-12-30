@@ -189,15 +189,13 @@ func addCancellationToCalendarDayAdjustments(
 	}
 
 	if destination != "" {
-		if err = syncMovedOccurrence(ctx, tx, request.SpaceID, params.Happening.ID, request.SlotID,
-			request.Date, destination, params.Happening.Data.GetSlot(request.SlotID), slotAdjustment,
-			moveFallback(agendaSpaceZone(params.Space.Data))); err != nil {
+		if err = setMovedOccurrenceCancellation(ctx, tx, request.SpaceID, params.Happening.ID, request.SlotID,
+			request.Date, destination, true); err != nil {
 			return err
 		}
 		if err = checkGrowingMoveDay(before, calendarDay.Data); err != nil {
 			return err
 		}
-		modified = true // a legacy adjustment may have been normalized
 	}
 	if !calendarDay.Record.Exists() {
 		if err = tx.Insert(ctx, calendarDay.Record); err != nil {

@@ -192,6 +192,21 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 	}); err != nil {
 		return fmt.Errorf("load moved occurrence sources: %w", err)
 	}
+	var extraHappenings []record.Record
+	for i := range weekly {
+		s := &weekly[i]
+		s.dates = dbo4calendarius.AddAdjustedOccurrenceDates(s.dates, days, s.eventID, s.slotID, s.HappeningSlot, s.zone)
+		if len(s.dates) != 0 && happenings[s.eventID] == nil {
+			happening := dbo4calendarius.NewHappeningEntry(spaceID, s.eventID)
+			happenings[s.eventID] = happening.Data
+			extraHappenings = append(extraHappenings, happening.Record)
+		}
+	}
+	if len(extraHappenings) != 0 {
+		if err := tx.GetMulti(ctx, extraHappenings); err != nil {
+			return fmt.Errorf("load happenings for adjusted occurrences: %w", err)
+		}
+	}
 	for _, s := range weekly {
 		if len(s.dates) != 0 {
 			a.addWeekly(s, &happenings[s.eventID].Adjustments, days)

@@ -266,3 +266,19 @@ func TestOccurrenceCancelled(t *testing.T) {
 	}
 	assert.Equal(t, "", LegacyCancelledDate(nil, "0"))
 }
+
+func TestExpandRecurringCarriesSourceThroughSkippedCivilDay(t *testing.T) {
+	zone := mustLoadLoc(t, "Pacific/Apia")
+	const friday = "2011-12-30"
+	slots := map[string]*HappeningSlot{"s": zonedWeeklySlot(zone.String(), "12:00", 60, Friday2)}
+	from := time.Date(2011, 12, 31, 0, 0, 0, 0, zone)
+	to := from.AddDate(0, 0, 1)
+	dates, err := RecurringCandidateDates(slots, from, to, nil)
+	if err != nil || len(dates) != 1 || dates[0] != friday {
+		t.Fatalf("got source dates %v, %v, want %s", dates, err, friday)
+	}
+	got := expandOrFail(t, slots, nil, nil, from, to, nil)
+	if len(got) != 1 || got[0].LocalDate != friday || got[0].Start.In(zone).Format(time.DateOnly) != "2011-12-31" {
+		t.Fatalf("unexpected occurrence %+v", got)
+	}
+}

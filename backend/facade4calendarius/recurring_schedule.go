@@ -370,7 +370,14 @@ func loadOccurrenceDay(txCtx context.Context, tx dal.ReadwriteTransaction, param
 			o.adjustment = stored
 			return o, nil
 		}
-		if o.slot == nil || o.slot.Repeats != dbo4calendarius.RepeatPeriodWeekly || !dbo4calendarius.HasMovedDestination(stored, localDate) {
+		if o.slot == nil || o.slot.Repeats != dbo4calendarius.RepeatPeriodWeekly {
+			return o, occurrenceErr
+		}
+		_, index, err := readMoveDestination(txCtx, tx, params.Space.ID, params.Happening.ID, slotID, localDate, moveDestination(stored, localDate))
+		if err != nil {
+			return o, err
+		}
+		if index < 0 {
 			return o, occurrenceErr
 		}
 	}
@@ -690,7 +697,12 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			}
 			o.adjustment.RequestIDs = calendariusmodels.AppendRequestID(o.adjustment.RequestIDs, requestID)
 			if oldDestination != "" || moveDestination(o.adjustment, localDate) != "" {
-				if err = syncMovedOccurrence(txCtx, tx, params.Space.ID, happeningID, slotID, localDate, oldDestination, o.slot, o.adjustment, o.loc); err != nil {
+				if action == RecurringWriteCancelOccurrence {
+					err = setMovedOccurrenceCancellation(txCtx, tx, params.Space.ID, happeningID, slotID, localDate, oldDestination, true)
+				} else {
+					err = syncMovedOccurrence(txCtx, tx, params.Space.ID, happeningID, slotID, localDate, oldDestination, o.slot, o.adjustment, o.loc)
+				}
+				if err != nil {
 					return err
 				}
 				if !slices.Contains(o.day.Data.HappeningIDs, happeningID) {

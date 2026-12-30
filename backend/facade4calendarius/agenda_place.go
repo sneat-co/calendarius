@@ -178,8 +178,7 @@ func (a *agenda) weeklyDates(s agendaSlot) []string {
 	return dates
 }
 
-// previousLocalDay includes starts that continue past midnight. No day before
-// it is read for an incoming move, whose start day is its only destination key.
+// previousLocalDay includes ordinary starts that continue past midnight.
 func previousLocalDay(start time.Time, zone *time.Location) time.Time {
 	date := start.In(zone).AddDate(0, 0, -1).Format(time.DateOnly)
 	at, _ := agendaInstant(date, "00:00", "", zone)
@@ -196,7 +195,7 @@ func (a *agenda) addWeekly(s agendaSlot, legacy *dbo4calendarius.HappeningAdjust
 		when := storedWhen(s.Timing, s.Weekdays)
 		var change *dbo4calendarius.HappeningSlot
 		if _, adjustment := days[date].GetAdjustment(s.eventID, s.slotID); adjustment != nil {
-			if dbo4calendarius.HasMovedDestination(adjustment, date) {
+			if dbo4calendarius.HasMovedDestination(days, adjustment, s.eventID, s.slotID, date) {
 				continue
 			}
 			shown.cancelled = s.cancelled || adjustment.Cancellation != nil
@@ -219,8 +218,8 @@ func (a *agenda) addWeekly(s agendaSlot, legacy *dbo4calendarius.HappeningAdjust
 
 // occurrence returns the times of the occurrence of a weekly slot that was due
 // on date. It applies the change of that date like
-// dbo4calendarius.ExpandRecurring, which knows neither ends nor times past
-// 23:59.
+// dbo4calendarius.ExpandRecurring, while preserving the agenda's wall-clock
+// end and overlap rules.
 func (s agendaSlot) occurrence(date string, change *dbo4calendarius.HappeningSlot) (start, end time.Time, reason agendaReason) {
 	timing, zone := s.Timing, s.zone
 	// The stored dates are those of the series, not of this occurrence.
@@ -240,11 +239,12 @@ func (s agendaSlot) occurrence(date string, change *dbo4calendarius.HappeningSlo
 			if !ok {
 				return start, end, agendaBadChange
 			}
-			if moved.Sub(start).Abs() <= dbo4calendarius.LegacySourceMoveMaxShift {
-				timing.Start.Date = cmp.Or(change.Start.Date, date)
-				start = moved
-			} else {
+			if dbo4calendarius.LegacyAdjustmentKeepsSourceDate(change, date, start, moved) {
 				start, _ = agendaInstant(date, timing.Start.Time, "", zone)
+			} else {
+				timing.Start.Date = cmp.Or(change.Start.Date, date)
+				timing.End.Date = change.End.Date
+				start = moved
 			}
 		}
 	}

@@ -92,11 +92,25 @@ func MovedFrom(adjustment *SlotAdjustment, date string) bool {
 		adjustment.Adjustment.Start.Date != "" && adjustment.Adjustment.Start.Date != date
 }
 
-// HasMovedDestination distinguishes a normalized move from an older source-only
-// adjustment, which may contain a copied series date. It keeps older
-// incomplete timing visible on the original day.
-func HasMovedDestination(adjustment *SlotAdjustment, date string) bool {
-	return MovedFrom(adjustment, date) && adjustment.Adjustment.TimeZone != "" && adjustment.Adjustment.End.Date != ""
+// MovedOccurrenceIndex finds the projection by the original occurrence key.
+func (v *CalendarDayDbo) MovedOccurrenceIndex(happeningID, slotID, originalDate string) int {
+	return slices.IndexFunc(v.MovedHere, func(moved MovedOccurrence) bool {
+		return moved.Matches(happeningID, slotID, originalDate)
+	})
+}
+
+// HasMovedDestination checks the explicit destination link among loaded days.
+func HasMovedDestination(days map[string]*CalendarDayDbo, adjustment *SlotAdjustment, happeningID, slotID, date string) bool {
+	if !MovedFrom(adjustment, date) {
+		return false
+	}
+	destination := adjustment.Adjustment.Start.Date
+	day := days[destination]
+	if day == nil {
+		return false
+	}
+	index := day.MovedOccurrenceIndex(happeningID, slotID, date)
+	return index >= 0 && day.MovedHere[index].Start.Date == destination
 }
 
 // MovedViewDates lists the destination dates whose local day overlaps the

@@ -901,7 +901,7 @@ func TestRemoveCancellationFromCalendarDay_SavesWhatRemains(t *testing.T) {
 			if err := tx.Get(ctx, day.Record); err != nil {
 				return err
 			}
-			return removeCancellationFromCalendarDay(ctx, wrap(tx), id, "0", day, nil)
+			return removeCancellationFromCalendarDay(ctx, wrap(tx), id, "0", day)
 		})
 	}
 	same := func(tx dal.ReadwriteTransaction) dal.ReadwriteTransaction { return tx }
@@ -988,7 +988,7 @@ func TestLegacyWritersKeepAppliedRequestIDs(t *testing.T) {
 	assert.Nil(t, adjustment.Adjustment)
 	assert.NotNil(t, adjustment.Cancellation)
 	inDay(func(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry) error {
-		return removeCancellationFromCalendarDay(ctx, tx, id, "0", day, nil)
+		return removeCancellationFromCalendarDay(ctx, tx, id, "0", day)
 	})
 	day, _ = rsDay(t, db)
 	adjustment = day.Data.HappeningAdjustments[id].Slots["0"]

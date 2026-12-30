@@ -183,3 +183,27 @@ func TestMovedDateBoundsCoverCivilMidnightRollback(t *testing.T) {
 	historical := time.Date(1900, 7, 1, 0, 0, 0, 0, time.UTC)
 	require.Equal(t, []string{"1900-06-30", "1900-07-01", "1900-07-02"}, PossibleMovedDates(historical, historical.Add(time.Minute)))
 }
+
+func TestExpandRecurringDeduplicatesUsingExplicitDestinationLink(t *testing.T) {
+	const source, destination = "2027-01-03", "2027-01-05"
+	from := time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC)
+	base := zonedWeeklySlot("UTC", "13:00", 60, Sunday2)
+	move := *base
+	move.Start = DateTime{Date: destination, Time: "13:00"}
+	move.End = DateTime{Date: destination, Time: "14:00"}
+	slots := map[string]*HappeningSlot{"s": base}
+	days := map[string]*CalendarDayDbo{
+		source:      {HappeningIDs: []string{"h1"}, HappeningAdjustments: map[string]*HappeningAdjustment{"h1": {Slots: map[string]*SlotAdjustment{"s": {Adjustment: &move}}}}},
+		destination: {},
+	}
+	// The complete timing on the source does not prove a destination copy exists.
+	got := expandOrFail(t, slots, nil, days, from, from.AddDate(0, 0, 3), nil)
+	require.Len(t, got, 1)
+	require.Equal(t, source, got[0].LocalDate)
+	require.Equal(t, destination+"T13:00:00Z", got[0].Start.Format(time.RFC3339))
+	days[destination].MovedHere = []MovedOccurrence{{HappeningID: "h1", SlotID: "s", OriginalDate: source,
+		Start: move.Start, End: move.End, TimeZone: "UTC", Canceled: true}}
+	got = expandOrFail(t, slots, nil, days, from, from.AddDate(0, 0, 3), nil)
+	require.Len(t, got, 1)
+	require.True(t, got[0].Cancelled)
+}

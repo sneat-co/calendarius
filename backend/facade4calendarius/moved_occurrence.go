@@ -22,6 +22,36 @@ func moveDestination(adjustment *dbo4calendarius.SlotAdjustment, originalDate st
 	return ""
 }
 
+// readMoveDestination looks up the existing projection. Callers that only
+// edit cancellation state must leave an older source-only adjustment alone.
+func readMoveDestination(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID,
+	happeningID, slotID, originalDate, destination string,
+) (day dbo4calendarius.CalendarDayEntry, index int, err error) {
+	if destination == "" {
+		return day, -1, nil
+	}
+	day, err = loadCalendarDay(ctx, tx, spaceID, destination)
+	if err != nil {
+		return day, -1, err
+	}
+	return day, day.Data.MovedOccurrenceIndex(happeningID, slotID, originalDate), nil
+}
+
+func setMovedOccurrenceCancellation(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID,
+	happeningID, slotID, originalDate, destination string, canceled bool,
+) error {
+	day, index, err := readMoveDestination(ctx, tx, spaceID, happeningID, slotID, originalDate, destination)
+	if err != nil || index < 0 || day.Data.MovedHere[index].Canceled == canceled {
+		return err
+	}
+	before := measureMoveDay(day.Data)
+	day.Data.MovedHere[index].Canceled = canceled
+	if err := checkGrowingMoveDay(before, day.Data); err != nil {
+		return err
+	}
+	return storeCalendarDay(ctx, tx, day)
+}
+
 // syncMovedOccurrence reads all affected destination keys before enqueuing any
 // writes. The caller saves the source in the same transaction. The destination
 // includes only the cancellation flag, never its details.
@@ -109,6 +139,7 @@ func snapshotMovedOccurrence(happeningID, slotID, originalDate string, base, adj
 		return m, err
 	}
 	timing := changedTiming(base.Timing, adjustment.Timing)
+	timing.UTCOffset, timing.EndUTCOffset = adjustment.UTCOffset, adjustment.EndUTCOffset
 	start, ok := agendaInstant(adjustment.Start.Date, timing.Start.Time, timing.UTCOffset, zone)
 	if !ok {
 		return m, validation.NewErrBadRequestFieldValue("schedule", "enter a valid moved start")
