@@ -19,7 +19,7 @@ overrides:
   '@sneat/app-auth': 0.27.66
   '@sneat/app-ionic': 0.27.66
   '@sneat/app-public': 0.27.66
-  '@sneat/app': 0.27.66
+  '@sneat/app': 0.27.67
   '@sneat/auth-core': 0.27.66
   '@sneat/auth-models': 0.27.66
   '@sneat/auth-ui': 0.27.66
@@ -39,14 +39,14 @@ overrides:
   # override-removal lane: shrink it by one rather than grow it by habit.
   '@sneat/extension-calendarius-internal': 0.27.2
   '@sneat/extension-calendarius-shared': 0.27.2
-  '@sneat/grid': 0.27.66
+  '@sneat/grid': 0.27.67
   '@sneat/logging': 0.27.66
-  '@sneat/space-components': 0.27.66
+  '@sneat/space-components': 0.27.67
   '@sneat/space-models': 0.27.66
-  '@sneat/space-nav-ionic': 0.27.66
-  '@sneat/space-nav-router': 0.27.66
+  '@sneat/space-nav-ionic': 0.27.67
+  '@sneat/space-nav-router': 0.27.67
   '@sneat/space-services': 0.27.66
-  '@sneat/ui': 0.27.66
+  '@sneat/ui': 0.27.67
   '@sneat/wizard': 0.27.66
   # Transitive-dependency CVE pins, salvaged from the parked
   # calendarius-dependency-update worktree. They lived under package.json's
