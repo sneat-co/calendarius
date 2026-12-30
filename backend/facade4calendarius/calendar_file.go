@@ -65,7 +65,8 @@ func CalendarFileForHappening(ctx facade.ContextWithUser, r exportRequest) (resu
 				return err
 			}
 			if len(records) > 100 {
-				return setExportProblem(&result, unsupportedSeries)
+				result = exportResult{Problem: unsupportedSeries}
+				return nil
 			}
 			for _, rec := range records {
 				days[rec.Key().ID.(string)] = rec.Data().(*dbo4calendarius.CalendarDayDbo)
@@ -78,11 +79,6 @@ func CalendarFileForHappening(ctx facade.ContextWithUser, r exportRequest) (resu
 		return exportResult{}, err
 	}
 	return result, nil
-}
-
-func setExportProblem(result *exportResult, message string) error {
-	*result = exportResult{Problem: message}
-	return nil
 }
 
 func exportAdjustments(ctx context.Context, tx dal.ReadTransaction, r exportRequest) ([]record.Record, error) {
@@ -128,7 +124,7 @@ func makeCalendarFile(r exportRequest, h *dbo4calendarius.HappeningDbo, days exp
 			continue
 		}
 		if h.Type != dbo4calendarius.HappeningTypeRecurring || slot.Repeats != dbo4calendarius.RepeatPeriodWeekly || weeklySlotProblem(slot) != agendaPlaced {
-			return exportResult{Problem: unsupportedSeries}
+			return exportResult{Problem: "This schedule type or its saved times are not supported for calendar downloads."}
 		}
 		zone, ok := exportZone(slot, fallback)
 		if !ok || slot.End.Time == "" && slot.DurationInMinutes <= 0 {

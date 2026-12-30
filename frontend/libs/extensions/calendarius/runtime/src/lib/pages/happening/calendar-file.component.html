@@ -13,24 +13,15 @@
           <select
             #scopeInput
             [disabled]="busy()"
-            [value]="scope()"
-            (change)="
-              scope.set(
-                recurring()
-                  ? scopeInput.value === 'all'
-                    ? 'all'
-                    : 'date'
-                  : scopeInput.value === 'all'
-                    ? 'all'
-                    : 'slot'
-              );
-              changed()
-            "
+            (change)="chooseScope(scopeInput.value)"
           >
-            <option value="all">
+            <option value="all" [selected]="scope() === 'all'">
               {{ recurring() ? "Whole series" : "All scheduled times" }}
             </option>
-            <option [value]="recurring() ? 'date' : 'slot'">
+            <option
+              [selected]="scope() !== 'all'"
+              [value]="recurring() ? 'date' : 'slot'"
+            >
               {{ recurring() ? "One occurrence" : "One scheduled time" }}
             </option>
           </select>
@@ -48,11 +39,12 @@
           <select
             #slotInput
             [disabled]="busy()"
-            [value]="selected()"
             (change)="selected.set(slotInput.value); changed()"
           >
             @for (slot of slots(); track slot.id) {
-              <option [value]="slot.id">{{ slot.label }}</option>
+              <option [value]="slot.id" [selected]="slot.id === selected()">
+                {{ slot.label }}
+              </option>
             }
           </select>
         </label>
@@ -68,6 +60,9 @@
             (input)="date.set(day.value); changed()"
           />
         </label>
+        @if (effectiveDate(); as effective) {
+          <p>Scheduled for {{ effective }}.</p>
+        }
         <p>
           If it moved, choose the original date. The file will use the new time.
         </p>

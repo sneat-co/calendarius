@@ -114,6 +114,7 @@ export class DaySlotItemComponent extends WithSpaceInput {
     this.calendarNavService.navigateToHappeningPage(
       { slot, event },
       this.$space(),
+      this.dateID(),
     );
   }
 

@@ -90,7 +90,8 @@ func (w *writer) event(e Event, stamp string) {
 		w.line("DTEND;VALUE=DATE:" + e.End.Format(date))
 	case len(e.Weekdays) > 0:
 		w.clock("DTSTART", e.Start)
-		w.clock("DTEND", e.End.In(e.Start.Location()))
+		// A local DTEND in the autumn fold can name the earlier instant.
+		w.line(fmt.Sprintf("DURATION:PT%dS", int64(e.End.Sub(e.Start)/time.Second)))
 		rule := "RRULE:FREQ=WEEKLY;BYDAY=" + strings.ToUpper(strings.Join(e.Weekdays, ","))
 		if !e.Until.IsZero() {
 			rule += ";UNTIL=" + e.Until.UTC().Format(dateTime) + "Z"

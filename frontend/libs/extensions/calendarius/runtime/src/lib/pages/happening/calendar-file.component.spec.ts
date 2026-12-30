@@ -48,9 +48,40 @@ describe("Calendar file", () => {
   }
 
   afterEach(() => {
+    history.replaceState(null, "");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("retains a dated selection through a refresh of the same happening", () => {
+    history.replaceState(
+      {
+        calendarOccurrence: {
+          spaceID: "family",
+          happeningID: "lesson",
+          slotID: "s2",
+          originalDate: "2027-01-08",
+          currentDate: "2027-01-09",
+        },
+      },
+      "",
+    );
+    const { page, set, change, calendarFile, click } = render();
+    expect(page.querySelectorAll("select")[0].value).toBe("date");
+    expect(page.querySelectorAll("select")[1].value).toBe("s2");
+    expect(page.querySelector("input")?.value).toBe("2027-01-08");
+    expect(page.textContent).toContain("2027-01-09");
+    change("input", "2027-01-15");
+    const pending = new Subject<{ problem: string }>();
+    calendarFile.mockReturnValue(pending);
+    click();
+    set("lesson");
+    expect(pending.observed).toBe(true);
+    pending.next({ problem: "Date cancelled" });
+    set("lesson");
+    expect(page.textContent).toContain("Date cancelled");
+    expect(page.querySelector("input")?.value).toBe("2027-01-15");
   });
 
   it("explains overlap, validates original date, and sends only identifiers", () => {
@@ -59,6 +90,9 @@ describe("Calendar file", () => {
     expect(page.textContent).toContain("won’t update");
     change("select", "date");
     change("label:nth-of-type(2) select", "s2");
+    change("select", "all");
+    change("select", "date");
+    expect(page.querySelectorAll("select")[1].value).toBe("s2");
     click();
     expect(calendarFile).not.toHaveBeenCalled();
     expect(page.querySelector("[role=alert]")?.textContent).toContain(

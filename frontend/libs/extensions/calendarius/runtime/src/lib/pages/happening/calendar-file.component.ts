@@ -7,6 +7,7 @@ import {
   input,
   OnDestroy,
   signal,
+  untracked,
 } from "@angular/core";
 import { IonButton } from "@ionic/angular";
 import type { IHappeningContext } from "@sneat/extension-calendarius-contract";
@@ -50,20 +51,76 @@ export class CalendarFileComponent implements OnDestroy {
   );
   private request?: Subscription;
 
+  private previous?: IHappeningContext;
+  private readonly origin = window.history.state?.calendarOccurrence as
+    | {
+        happeningID: string;
+        spaceID: string;
+        slotID: string;
+        originalDate: string;
+        currentDate: string;
+      }
+    | undefined;
+
+  protected readonly effectiveDate = computed(() => {
+    const origin = this.origin;
+    const h = this.happening();
+    return origin &&
+      h.id === origin.happeningID &&
+      h.space.id === origin.spaceID &&
+      this.date() === origin.originalDate &&
+      this.selected() === origin.slotID
+      ? origin.currentDate
+      : undefined;
+  });
+
   constructor() {
     effect(() => {
-      const h = this.happening();
-      this.reset(h.dbo?.slots ? Object.keys(h.dbo.slots)[0] : "");
+      const current = this.happening();
+      const last = this.previous;
+      this.previous = current;
+      untracked(() => {
+        if (
+          !last ||
+          current.space.id !== last.space.id ||
+          current.id !== last.id ||
+          !last.dbo ||
+          !current.dbo ||
+          current.dbo.status !== "active"
+        ) {
+          this.reset();
+        } else if (!current.dbo.slots?.[this.selected()]) {
+          this.reset();
+          this.problem.set(
+            "The schedule changed. Please check the selected time.",
+          );
+        }
+      });
     });
   }
-  protected reset(slotID = this.slots()[0]?.id ?? ""): void {
+  protected reset(): void {
     this.request?.unsubscribe();
     this.busy.set(false);
     this.ready.set(false);
     this.problem.set("");
-    this.scope.set("all");
-    this.date.set("");
-    this.selected.set(slotID);
+    const h = this.happening();
+    const origin = this.origin;
+    const selected =
+      origin &&
+      origin.happeningID === h.id &&
+      origin.spaceID === h.space.id &&
+      h.dbo?.slots?.[origin.slotID]
+        ? origin
+        : undefined;
+    this.scope.set(selected ? (this.recurring() ? "date" : "slot") : "all");
+    this.date.set(selected?.originalDate ?? "");
+    this.selected.set(selected?.slotID ?? this.slots()[0]?.id ?? "");
+  }
+  protected chooseScope(value: string): void {
+    this.scope.set(
+      value === "all" ? "all" : this.recurring() ? "date" : "slot",
+    );
+    this.changed();
   }
   protected changed(): void {
     this.ready.set(false);
@@ -93,7 +150,11 @@ export class CalendarFileComponent implements OnDestroy {
       .subscribe({
         next: (result) => {
           this.busy.set(false);
-          if (this.happening() !== h) return;
+          if (
+            this.happening().id !== h.id ||
+            this.happening().space.id !== h.space.id
+          )
+            return;
           if (!result.content) {
             this.problem.set(
               result.problem ||

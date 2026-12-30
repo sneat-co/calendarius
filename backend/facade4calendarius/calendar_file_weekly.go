@@ -36,6 +36,9 @@ func (s agendaSlot) exportWeekly(e icalendar.Event, date string, legacy *dbo4cal
 			if !s.applyOccurrence(&e, d, nil) {
 				return nil, invalidTiming
 			}
+			if e.Start.Format(time.DateOnly) != d || e.Start.Format("15:04") != s.Start.Time {
+				return nil, unsupportedSeries
+			}
 			break
 		}
 	}
@@ -55,7 +58,18 @@ func (s agendaSlot) exportWeekly(e icalendar.Event, date string, legacy *dbo4cal
 	var changes []icalendar.Event
 	for _, d := range slices.Compact(dates) {
 		original, ok := s.scheduled(d)
-		if !ok || original.Before(e.Start) {
+		if !ok {
+			continue
+		}
+		if original.Before(e.Start) {
+			// A series without a start date begins today. Its first effective
+			// occurrence can nevertheless be a move from a previous week.
+			if !dbo4calendarius.OccurrenceCancelled(s.eventID, s.slotID, d, legacy, days[d]) {
+				var earlier icalendar.Event
+				if !s.applyOccurrence(&earlier, d, days[d]) || earlier.Start.In(s.zone).Format(time.DateOnly) >= startDate {
+					return nil, "An earlier occurrence may have moved into this schedule. Download it separately using its original date, or set a start date for the series."
+				}
+			}
 			continue
 		}
 		if dbo4calendarius.OccurrenceCancelled(s.eventID, s.slotID, d, legacy, days[d]) {
