@@ -140,7 +140,8 @@ func slotTimingView(target SlotTimingTarget, h *dbo4calendarius.HappeningDbo, da
 	if slot == nil {
 		return view, record.ErrRecordNotFound
 	}
-	entry, err := happeningEditView(target.SpaceID, target.HappeningID, h, gated)
+	zone, _ := calendariusmodels.LoadRecurringTimeZone(spaceZone)
+	entry, err := happeningEditView(target.SpaceID, target.HappeningID, h, gated, zone)
 	if err != nil {
 		return view, err
 	}
@@ -150,7 +151,6 @@ func slotTimingView(target SlotTimingTarget, h *dbo4calendarius.HappeningDbo, da
 	}
 	// Include the target and day revision. A stale patch for another slot,
 	// an intervening cancellation, or a concurrent metadata change fails closed.
-	zone, _ := calendariusmodels.LoadRecurringTimeZone(spaceZone)
 	view = slotTimingSchedule(view, h, slot, day, adjustment, entry.Reason, zone)
 	view.Revision, err = happeningEditRevision([]any{target, entry.Revision, adjustment, spaceZone})
 	return view, err
@@ -168,7 +168,7 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 		return view
 	}
 	if h.Type == dbo4calendarius.HappeningTypeSingle && slot.Repeats == dbo4calendarius.RepeatPeriodOnce && target.Date == "" {
-		schedule, reason := oneOffEditSchedule(h, slot, true)
+		schedule, reason := oneOffEditSchedule(h, slot, true, zone)
 		view.Schedule, view.Reason = *schedule, reason
 		return view
 	}
@@ -194,11 +194,11 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 	} else {
 		view.Weekdays = slot.Weekdays
 	}
-	snapshot := hasOccurrenceTimingSnapshot(effective, target.Date)
+	_, snapshot := storedOccurrenceRange(slot, target.Date, adjustment)
 	switch {
 	case len(h.Prices) != 0 || slot.Pricing != nil || effective.Pricing != nil:
 		view.Reason = pricedTimingReason
-	case hasSlotTimeZone(slot) || (hasSlotTimeZone(effective) && !snapshot):
+	case unsupportedEditorZone(slot, zone) || (unsupportedEditorZone(effective, zone) && !snapshot):
 		view.Reason = zonedTimingReason
 	case slot.DurationInMinutes >= 24*60 || effective.DurationInMinutes >= 24*60:
 		view.Reason = "This editor supports recurring slots shorter than 24 hours."
@@ -231,20 +231,76 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 	return view
 }
 
-func hasSlotTimeZone(slot *dbo4calendarius.HappeningSlot) bool {
-	return slot.TimeZone != "" || slot.UTCOffset != "" || slot.EndUTCOffset != ""
+// Imports store the verified Space zone. Keep it when editing local
+// clocks. A different zone or an explicit offset needs its own editor.
+func unsupportedEditorZone(slot *dbo4calendarius.HappeningSlot, zone *time.Location) bool {
+	return slot.UTCOffset != "" || slot.EndUTCOffset != "" ||
+		(slot.TimeZone != "" && (zone == nil || slot.TimeZone != zone.String() || slot.DurationInMinutes != 0))
 }
 
 func hasOccurrenceTimingSnapshot(slot *dbo4calendarius.HappeningSlot, date string) bool {
+	// On the first occurrence of an older weekly series the copied
+	// start date also equals date. Its "last on" is not an endpoint.
 	return date != "" && slot.Start.Date != "" && slot.End.Date != "" &&
-		slot.TimeZone != "" && slot.UTCOffset == "" && slot.EndUTCOffset == "" &&
-		(slot.Start.Date == date || dbo4calendarius.HasMovedDestination(&dbo4calendarius.SlotAdjustment{Adjustment: slot}, date))
+		slot.End.Date == verifiedOccurrenceEnd(slot)
+}
+
+// A legacy typed move stored a verified start date, both clocks and an
+// elapsed duration, but no end date. Preserve the actual end clock across
+// a transition. Do not infer the destination from a copied series date.
+func storedOccurrenceRange(base *dbo4calendarius.HappeningSlot, date string, prior *dbo4calendarius.SlotAdjustment) (HappeningEditSchedule, bool) {
+	if date == "" || prior == nil || prior.Adjustment == nil {
+		return HappeningEditSchedule{}, false
+	}
+	stored := prior.Adjustment
+	if stored.UTCOffset != "" || stored.EndUTCOffset != "" {
+		return HappeningEditSchedule{}, false
+	}
+	end := stored.End.Date
+	if !hasOccurrenceTimingSnapshot(stored, date) {
+		legacyMove := dbo4calendarius.EffectiveOverrideDate(base, date, prior) != date
+		// An old copy on the first class can contain the final date of
+		// the series. Only the verified elapsed time can recover its end.
+		sameDay := stored.Start.Date == date && (end == "" || end == base.End.Date)
+		if !legacyMove && !sameDay {
+			return HappeningEditSchedule{}, false
+		}
+		// In the repeated hour an earlier (or identical) end clock can
+		// still be later on the same day. Verify the elapsed duration in
+		// the source zone before considering a civil overnight range.
+		end = verifiedOccurrenceEnd(stored)
+		if end == "" {
+			if !legacyMove {
+				return HappeningEditSchedule{}, false
+			}
+			end = stored.Start.Date
+			if stored.End.Time < stored.Start.Time {
+				end = addDays(end, 1)
+			}
+		}
+	}
+	return HappeningEditSchedule{StartDate: stored.Start.Date, StartTime: stored.Start.Time, EndDate: end, EndTime: stored.End.Time}, true
+}
+
+func verifiedOccurrenceEnd(slot *dbo4calendarius.HappeningSlot) string {
+	zone := moveFallback(slot.TimeZone)
+	if zone == nil || slot.DurationInMinutes <= 0 || slot.DurationInMinutes > 7*24*60 {
+		return ""
+	}
+	start, _ := agendaInstant(slot.Start.Date, slot.Start.Time, "", zone)
+	timing := slot.Timing
+	timing.End.Date = start.Add(time.Duration(slot.DurationInMinutes) * time.Minute).In(zone).Format(time.DateOnly)
+	if _, ok := timing.SnapshotEnd(start); !ok {
+		return ""
+	}
+	return timing.End.Date
 }
 
 func occurrenceSchedule(slot *dbo4calendarius.HappeningSlot, date string, adjustment *dbo4calendarius.SlotAdjustment) HappeningEditSchedule {
-	if adjustment != nil && adjustment.Adjustment != nil && hasOccurrenceTimingSnapshot(adjustment.Adjustment, date) {
-		moved := adjustment.Adjustment
-		return HappeningEditSchedule{StartDate: moved.Start.Date, StartTime: moved.Start.Time, EndDate: moved.End.Date, EndTime: moved.End.Time}
+	if adjustment != nil && adjustment.Adjustment != nil {
+		if before, ok := storedOccurrenceRange(slot, date, adjustment); ok {
+			return before
+		}
 	}
 	timing := slot.Timing
 	timing.Start.Date, timing.End.Date = dbo4calendarius.EffectiveOverrideDate(slot, date, adjustment), ""
@@ -298,6 +354,30 @@ func patchBaseSlotTiming(slot dbo4calendarius.HappeningSlot, change SlotTimingCh
 	if slot.DurationInMinutes != 0 {
 		slot.DurationInMinutes = minutes
 	}
+	if slot.TimeZone != "" {
+		// The import supports at most 100 weekly occurrences. Bound the
+		// check in memory and reject edits which would silently skip one.
+		start, _ := time.Parse(time.DateOnly, slot.Start.Date)
+		end, _ := time.Parse(time.DateOnly, slot.End.Date)
+		zone := moveFallback(slot.TimeZone)
+		if zone == nil || start.IsZero() || end.IsZero() || !end.Before(start.AddDate(0, 0, 700)) {
+			return slot, validation.NewErrBadRequestFieldValue("schedule", "choose a date range of up to 100 weeks")
+		}
+		for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
+			date := d.Format(time.DateOnly)
+			if _, scheduled := dbo4calendarius.WeeklyOccurrenceStart(&slot, date, zone); !scheduled {
+				continue
+			}
+			one := schedule
+			one.StartDate, one.EndDate = date, date
+			if one.EndTime < one.StartTime {
+				one.EndDate = addDays(date, 1)
+			}
+			if _, err := one.apply(slot); err != nil {
+				return slot, err
+			}
+		}
+	}
 	return slot, nil
 }
 
@@ -350,34 +430,36 @@ func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day 
 		return storeCalendarDay(ctx, tx, day)
 	}
 	schedule := *change.Schedule
-	minutes, err := slotClockDuration(schedule)
-	if err != nil {
-		return err
-	}
-	endDate := schedule.StartDate
-	if schedule.EndTime < schedule.StartTime {
-		endDate = addDays(endDate, 1)
-	}
-	if !isAgendaDate(schedule.StartDate) || schedule.EndDate != endDate {
-		return validation.NewErrBadRequestFieldValue("schedule", "choose a valid date and end time for the selected occurrence")
-	}
 	slot := dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{Repeats: dbo4calendarius.RepeatPeriodOnce}}
 	if adjustment != nil && adjustment.Adjustment != nil {
 		slot = *adjustment.Adjustment
 	}
+	before, snapshot := storedOccurrenceRange(base, change.Date, adjustment)
+	unchanged := snapshot && before == schedule && slot.DurationInMinutes > 0
+	minutes := slot.DurationInMinutes
+	if !unchanged {
+		var err error
+		minutes, err = slotClockDuration(schedule)
+		if err != nil {
+			return err
+		}
+		endDate := schedule.StartDate
+		if schedule.EndTime < schedule.StartTime {
+			endDate = addDays(endDate, 1)
+		}
+		if !isAgendaDate(schedule.StartDate) || schedule.EndDate != endDate {
+			return validation.NewErrBadRequestFieldValue("schedule", "choose a valid date and end time for the selected occurrence")
+		}
+	}
 	var movedEndDate, movedZone string
-	if zone != nil || schedule.StartDate != change.Date || hasOccurrenceTimingSnapshot(&slot, change.Date) {
+	if zone != nil || schedule.StartDate != change.Date || snapshot {
 		if zone == nil && slot.TimeZone == "" {
 			return ErrSlotMoveTimeZoneRequired
 		}
 		movedEndDate, movedZone = schedule.EndDate, slot.TimeZone
-		// A clock edit means the earlier civil end when it occurs twice.
-		// An end left unchanged keeps the previously chosen instant.
-		if slot.Start.Date != schedule.StartDate || slot.Start.Time != schedule.StartTime ||
-			slot.End.Date != schedule.EndDate || slot.End.Time != schedule.EndTime {
+		// An edit chooses the first civil end. A replay retains elapsed time.
+		if !unchanged {
 			minutes = 0
-		} else {
-			minutes = slot.DurationInMinutes
 		}
 	}
 	slot.Timing = dbo4calendarius.Timing{
