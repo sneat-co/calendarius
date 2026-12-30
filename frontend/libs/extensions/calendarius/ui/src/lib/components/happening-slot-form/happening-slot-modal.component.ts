@@ -8,8 +8,7 @@ import {
   SimpleChanges,
   OnInit,
   inject,
-  input,
-  model,
+  Input,
 } from '@angular/core';
 import {
   IonButton,
@@ -54,21 +53,11 @@ export class HappeningSlotModalComponent
 
   private readonly destroyed = new Subject<void>();
 
-  // TODO: Skipped for migration because:
-  //  Your application code writes to the input. This prevents migration.
-  readonly space = input.required<ISpaceContext | undefined>();
-  // TODO: Skipped for migration because:
-  //  Your application code writes to the input. This prevents migration.
-  readonly happening = model.required<IHappeningContext>();
-  // TODO: Skipped for migration because:
-  //  Your application code writes to the input. This prevents migration.
-  readonly slot = model<IHappeningSlotWithID>(emptyHappeningSlot);
-  readonly adjustment = input<IHappeningAdjustment | undefined>(undefined);
-
-  // TODO: Skipped for migration because:
-  //  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
-  //  and migrating would break narrowing currently.
-  readonly dateID = input<string | undefined>(undefined); // For re-scheduling recurring event for a specific day
+  @Input() space?: ISpaceContext;
+  @Input({ required: true }) happening!: IHappeningContext;
+  @Input() slot = emptyHappeningSlot;
+  @Input() adjustment?: IHappeningAdjustment;
+  @Input() dateID?: string;
 
   @Output() readonly happeningSlotChange =
     new EventEmitter<IHappeningSlotWithID>();
@@ -85,17 +74,17 @@ export class HappeningSlotModalComponent
     // 	this.errorLogger.logError('timing has no durationMinutes');
     // 	return;
     // }
-    this.slot.set({ ...this.slot(), ...timing });
+    this.slot = { ...this.slot, ...timing };
     this.emitHappeningSlotChange();
   }
 
   protected onHappeningChanged(happening: IHappeningContext): void {
-    this.happening.set(happening);
+    this.happening = happening;
     this.emitHappeningSlotChange();
   }
 
   private emitHappeningSlotChange(): void {
-    this.happeningSlotChange.emit(this.slot());
+    this.happeningSlotChange.emit(this.slot);
   }
 
   async close(event: Event): Promise<void> {

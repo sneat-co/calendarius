@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -23,14 +24,12 @@ import {
   IonButton,
   IonButtons,
   IonCol,
-  IonDatetime,
   IonGrid,
   IonIcon,
   IonInput,
   IonItem,
   IonLabel,
   IonModal,
-  IonPopover,
   IonRow,
   IonSelect,
   IonSelectOption,
@@ -56,9 +55,25 @@ const minutesInDay = 24 * 60;
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'sneat-start-end-datetime-form',
   templateUrl: 'start-end-datetime-form.component.html',
+  styles: `
+    .range { margin: .25rem 1rem; }
+    .range-row {
+      display: grid;
+      grid-template-columns: minmax(2.5rem, auto) minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+      gap: .5rem;
+      border-bottom: 1px solid var(--ion-color-light-shade);
+    }
+    .range-row ion-input { min-width: 0; min-height: 44px; }
+    .end-day { color: var(--ion-color-medium); }
+    .timing-options, .range-error, .range-submit { margin: .25rem 1rem; }
+    .timing-options summary { min-height: 44px; align-content: center; cursor: pointer; }
+    .range-error { color: var(--ion-color-danger); }
+  `,
   imports: [
     ReactiveFormsModule,
     FormsModule,
+    DatePipe,
     TimeSelectorComponent,
     StartEndDatesRangeFormComponent,
     SneatSelectAllOnFocusDirective,
@@ -74,10 +89,8 @@ const minutesInDay = 24 * 60;
     IonButton,
     IonIcon,
     IonModal,
-    IonDatetime,
     IonSelectOption,
     IonSelect,
-    IonPopover,
   ],
 })
 export class StartEndDatetimeFormComponent implements OnChanges {
@@ -195,6 +208,10 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['mode'] && this.mode() === 'single') {
+      this.endTime.enable({ emitEvent: false });
+    }
+
     if (changes['date']) {
       this.onDateChanged();
     }
@@ -203,6 +220,22 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     if (happeningSlotChange?.currentValue) {
       this.onTimingChange();
     }
+  }
+
+  protected displayEndDate(): string | undefined {
+    const explicit = this.timing().end?.date;
+    const startDate = this.startDate.value;
+    if (explicit || !startDate) {
+      return explicit;
+    }
+    const start = this.startTime.value;
+    const end = this.endTime.value;
+    if (start && end && end < start && isValidDateString(startDate)) {
+      const next = new Date(`${startDate}T00:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
+      return next.toISOString().slice(0, 10);
+    }
+    return startDate;
   }
 
   private onDateChanged(): void {

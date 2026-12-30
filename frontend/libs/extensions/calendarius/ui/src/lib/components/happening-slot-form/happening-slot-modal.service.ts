@@ -31,10 +31,8 @@ export class HappeningSlotModalService {
       componentProps: {
         space,
         happening,
-        slot,
-        adjustment: recurring?.adjustment,
-        dateID: recurring?.dateID,
-        isModal: true,
+        ...(slot ? { slot } : {}),
+        ...(recurring?.editMode === 'single' ? { dateID: recurring.dateID, adjustment: recurring.adjustment } : {}),
       },
     });
     await modal.present();

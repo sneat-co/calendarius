@@ -1,5 +1,7 @@
+import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
+  Input,
   Component,
   computed,
   inject,
@@ -8,13 +10,11 @@ import {
   model,
 } from '@angular/core';
 import {
-  IonIcon,
   IonItem,
   IonItemDivider,
   IonItemGroup,
   IonLabel,
   IonSpinner,
-  IonText,
   PopoverController,
 } from '@ionic/angular';
 import {
@@ -50,7 +50,6 @@ import {
   ISlotRefRequest,
   ISlotRequest,
 } from '../../../../services/happening.service';
-import { DaySlotItemComponent } from './day-slot-item.component';
 
 const notImplemented = 'Sorry, not implemented yet';
 
@@ -60,19 +59,22 @@ const notImplemented = 'Sorry, not implemented yet';
     ContactsSelectorModule,
     HappeningSlotModalServiceModule,
     CalendarNavServicesModule,
-    DaySlotItemComponent,
+    DatePipe,
     IonItemGroup,
     IonItemDivider,
     IonLabel,
     IonItem,
     IonSpinner,
-    IonText,
-    IonIcon,
   ],
   providers: [{ provide: ClassName, useValue: 'SlotContextMenuComponent' }],
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'sneat-slot-context-menu',
   templateUrl: 'slot-context-menu.component.html',
+  styles: `
+    .occurrence-header { padding: .875rem 1rem .75rem; }
+    .occurrence-header h2 { margin: 0; font-size: 1.125rem; font-weight: 600; }
+    .occurrence-header p { margin: .25rem 0 0; color: var(--ion-color-medium); }
+  `,
 })
 export class SlotContextMenuComponent extends WithSpaceInput {
   readonly contactusSpace = input.required<IContactusSpaceDboAndID | undefined>();
@@ -90,15 +92,55 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     undefined,
   );
 
+  protected readonly isSeries = computed(() => {
+    const happening = this.slotContext()?.happening;
+    return (happening?.dbo?.type ?? happening?.brief?.type) === 'recurring';
+  });
+
+  protected readonly isHappeningCanceled = computed(() => {
+    const happening = this.slotContext()?.happening;
+    return (happening?.dbo?.status ?? happening?.brief?.status) === 'canceled';
+  });
+
+  protected readonly hasOccurrenceDate = computed(() => /^\d{4}-\d{2}-\d{2}$/.test(this.dateID() ?? ''));
+
+  protected timeForDisplay(time?: string): string | undefined {
+    return time && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) ? `2000-01-01T${time}:00Z` : undefined;
+  }
+
   public get isCancelled(): boolean {
-    const slotContext = this.slotContext();
-    return (
-      slotContext?.happening.brief?.status === 'canceled' ||
-      !!slotContext?.adjustment?.canceled
-    );
+    return this.isHappeningCanceled() || !!this.slotContext()?.adjustment?.canceled;
   }
 
   protected readonly $disabled = computed(() => !!this.$happeningState());
+
+  protected readonly $splitExpenseSource = computed(() => {
+    const space = this.$space();
+    const selected = this.slotContext();
+    const occurrenceDate = this.dateID();
+    const happeningID = selected?.happening.id;
+    if (!space?.id || !space.type || !happeningID || selected?.happening.space?.id !== space.id ||
+      !this.hasOccurrenceDate() || this.isCancelled) {
+      return undefined;
+    }
+    const slotID = selected.slot.id;
+    return { source: 'calendarius', happeningID, occurrenceDate, ...(slotID ? { slotID } : {}) };
+  });
+
+  protected async splitExpense(event: Event): Promise<void> {
+    event.preventDefault();
+    event.stopPropagation();
+    const source = this.$splitExpenseSource();
+    if (!source || this.$disabled()) {
+      return;
+    }
+    try {
+      await this.popoverController.dismiss();
+      await this.spaceNavService.navigateForwardToSpacePage(this.$space(), 'new-bill', { queryParams: source });
+    } catch (error) {
+      this.errorLogger.logError(error, 'Could not open Splitus');
+    }
+  }
 
   private readonly popoverController = inject(PopoverController);
   private readonly happeningService = inject(HappeningService);
@@ -181,10 +223,12 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       });
   }
 
-  protected edit(event: Event, editMode: 'series' | 'single'): void {
+  protected async edit(event: Event, editMode: 'series' | 'single'): Promise<void> {
+    event.preventDefault();
+    event.stopPropagation();
     const slotContext = this.slotContext();
     const happening = slotContext?.happening;
-    if (!happening) {
+    if (!happening || (editMode === 'single' && !this.hasOccurrenceDate())) {
       return;
     }
     if (!this.$space()) {
@@ -198,19 +242,17 @@ export class SlotContextMenuComponent extends WithSpaceInput {
           editMode,
         }
       : undefined;
-    this.happeningSlotModalService
-      .editSingleHappeningSlot(
+    try {
+      await this.popoverController.dismiss();
+      await this.happeningSlotModalService.editSingleHappeningSlot(
         event,
         { ...happening, space: this.$space() },
         recurring,
         slotContext?.slot,
-      )
-      .catch(
-        this.errorLogger.logErrorHandler(
-          'Failed in editing single happening slot',
-        ),
       );
-    this.dismissPopover();
+    } catch (error) {
+      this.errorLogger.logError(error, 'Could not open the calendar slot editor');
+    }
   }
 
   delete(event: Event): void {
@@ -295,7 +337,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       slotID: mode === 'slot' ? slotContext.slot.id : undefined,
       weekday: mode === 'slot' ? slotContext.wd : undefined,
       date:
-        mode === 'slot' && happening.brief?.type === 'recurring'
+        mode === 'slot' && this.isSeries()
           ? this.dateID()
           : undefined,
     });
@@ -338,15 +380,11 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   }
 
   revokeCancellation(event: Event): void {
-    this.$happeningState.set('revoking-cancellation');
-    const slotContext = this.slotContext();
-    if (!slotContext) {
+    const mode = this.isHappeningCanceled() ? 'whole' : 'slot';
+    if (!this.slotContext() || (mode === 'slot' && this.isSeries() && !this.hasOccurrenceDate())) {
       return;
     }
-    const mode: 'whole' | 'slot' =
-      slotContext.happening.brief?.status === 'canceled'
-        ? 'whole'
-        : 'slot';
+    this.$happeningState.set('revoking-cancellation');
     const request = this.createCancellationRequest(event, mode);
     this.happeningService.revokeHappeningCancellation(request).subscribe({
       next: () => {
@@ -367,6 +405,9 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   }
 
   markCanceled(event: Event, mode: 'whole' | 'slot'): void {
+    if (mode === 'slot' && this.isSeries() && !this.hasOccurrenceDate()) {
+      return;
+    }
     this.$happeningState.set(
       mode == 'slot' ? 'cancelling-single' : 'cancelling-series',
     );
@@ -449,4 +490,26 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     };
     return this.happeningService.removeParticipant(request);
   };
+}
+
+// Ionic controllers assign componentProps directly by default. Keep those
+// properties on the overlay host and bind the menu's signal inputs normally.
+@Component({
+  imports: [SlotContextMenuComponent],
+  selector: 'sneat-slot-context-popover',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <sneat-slot-context-menu
+      [$space]="space"
+      [contactusSpace]="contactusSpace"
+      [slotContext]="slotContext"
+      [dateID]="dateID"
+    />
+  `,
+})
+export class SlotContextPopoverComponent {
+  @Input({ required: true }) space!: ISpaceContext;
+  @Input() contactusSpace?: IContactusSpaceDboAndID;
+  @Input() slotContext?: ISlotUIContext;
+  @Input() dateID?: string;
 }
