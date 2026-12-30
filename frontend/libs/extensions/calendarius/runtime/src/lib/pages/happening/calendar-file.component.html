@@ -1,0 +1,95 @@
+@if (happening().dbo?.status === "active" && slots().length) {
+  <details #panel (toggle)="!panel.open && reset()">
+    <summary #trigger>Download calendar file</summary>
+    <div class="options">
+      <p>
+        This file won’t update. Importing it twice, or alongside a subscription
+        or the same series, can show duplicate events.
+      </p>
+      <p>Only the saved title and schedule are included.</p>
+      @if (recurring() || slots().length > 1) {
+        <label
+          >Include
+          <select
+            #scopeInput
+            [disabled]="busy()"
+            [value]="scope()"
+            (change)="
+              scope.set(
+                recurring()
+                  ? scopeInput.value === 'all'
+                    ? 'all'
+                    : 'date'
+                  : scopeInput.value === 'all'
+                    ? 'all'
+                    : 'slot'
+              );
+              changed()
+            "
+          >
+            <option value="all">
+              {{ recurring() ? "Whole series" : "All scheduled times" }}
+            </option>
+            <option [value]="recurring() ? 'date' : 'slot'">
+              {{ recurring() ? "One occurrence" : "One scheduled time" }}
+            </option>
+          </select>
+        </label>
+      }
+      @if (recurring() && continuous() && scope() === "all") {
+        <p>
+          Weekly schedules without a start date begin today in their own time
+          zone.
+        </p>
+      }
+      @if (scope() !== "all" && slots().length > 1) {
+        <label
+          >Scheduled time
+          <select
+            #slotInput
+            [disabled]="busy()"
+            [value]="selected()"
+            (change)="selected.set(slotInput.value); changed()"
+          >
+            @for (slot of slots(); track slot.id) {
+              <option [value]="slot.id">{{ slot.label }}</option>
+            }
+          </select>
+        </label>
+      }
+      @if (scope() === "date") {
+        <label
+          >Original date
+          <input
+            #day
+            type="date"
+            [value]="date()"
+            [disabled]="busy()"
+            (input)="date.set(day.value); changed()"
+          />
+        </label>
+        <p>
+          If it moved, choose the original date. The file will use the new time.
+        </p>
+      }
+      @if (problem()) {
+        <p role="alert">{{ problem() }}</p>
+      }
+      <div class="buttons">
+        <ion-button [disabled]="busy()" (click)="download()">{{
+          busy() ? "Preparing…" : "Download .ics"
+        }}</ion-button>
+        <ion-button
+          fill="clear"
+          (click)="panel.open = false; trigger.focus()"
+          >{{ ready() ? "Done" : "Cancel" }}</ion-button
+        >
+      </div>
+      <div role="status">
+        @if (ready()) {
+          File prepared. Check your downloads before trying again.
+        }
+      </div>
+    </div>
+  </details>
+}
