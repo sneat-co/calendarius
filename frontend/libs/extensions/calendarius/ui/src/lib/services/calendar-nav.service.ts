@@ -18,6 +18,7 @@ export class CalendarNavService {
   public navigateToHappeningPage(
     args: ISlotUIEvent,
     shownSpace?: ISpaceRef,
+    originalDate?: string,
   ): void {
     const happening: IHappeningContext = args.slot.happening;
     const page = `happening/${happening.id}`;
@@ -32,6 +33,15 @@ export class CalendarNavService {
         // The page reads the happening from history state before its space
         // loads, so the state carries the same space as the URL.
         state: {
+          ...(originalDate && args.slot.slot?.id ? {
+            calendarOccurrence: {
+              happeningID: happening.id,
+              spaceID: space.id,
+              slotID: args.slot.slot.id,
+              originalDate,
+              currentDate: args.slot.adjustment?.adjustment?.start?.date || originalDate,
+            },
+          } : {}),
           happening:
             space === happening.space ? happening : { ...happening, space },
         },

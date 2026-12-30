@@ -218,6 +218,15 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
     return this.sneatApiService.post("happenings/create_happening", request);
   }
 
+  public calendarFile(request: {
+    spaceID: string;
+    happeningID: string;
+    slotID?: string;
+    originalDate?: string;
+  }): Observable<{ content?: string; problem?: string }> {
+    return this.sneatApiService.post("happenings/calendar_file", request);
+  }
+
   public cancelHappening(request: ICancelHappeningRequest): Observable<void> {
     return this.sneatApiService.post("happenings/cancel_happening", request);
   }

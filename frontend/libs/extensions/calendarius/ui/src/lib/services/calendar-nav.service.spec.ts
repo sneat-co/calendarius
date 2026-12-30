@@ -56,6 +56,20 @@ describe('CalendarNavService', () => {
     );
   });
 
+  it('carries the original and moved date to details', () => {
+    service.navigateToHappeningPage(
+      { slot: { happening: {id:'school',space:{id:'s'}}, slot:{id:'s2'},
+        adjustment:{adjustment:{start:{date:'2027-01-09'}}}
+      } } as unknown as ISlotUIEvent, undefined, '2027-01-08',
+    );
+    expect(spaceNavServiceMock.navigateForwardToSpacePage).toHaveBeenCalledWith(
+      {id:'s'}, 'happening/school', {state:expect.objectContaining({
+        calendarOccurrence:{spaceID:'s',happeningID:'school',slotID:'s2',
+          originalDate:'2027-01-08',currentDate:'2027-01-09'},
+      })},
+    );
+  });
+
   it('takes the space type from the shown space (slots carry only the ID)', () => {
     const happening = { id: 'h1', space: { id: 's1' } };
     service.navigateToHappeningPage(
