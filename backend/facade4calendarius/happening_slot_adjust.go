@@ -159,10 +159,31 @@ func adjustSlotInCalendarDay(
 			request.Slot.Start.Date = ""
 		}
 		zone = moveFallback(agendaSpaceZone(params.Space.Data))
-		// The app posts an occurrence with its original date and two
-		// clocks. Resolve the civil end before saving, just as in the
-		// timing editor. A copied series end is not an occurrence end.
 		change := &request.Slot.HappeningSlot
+		// The occurrence form identifies the original day even when
+		// editing a moved class. Keep its actual day and zone. Restoring
+		// the original schedule has a separate, explicit action.
+		_, prior := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
+		if base != nil && change.Repeats == dbo4calendarius.RepeatPeriodOnce &&
+			change.Start.Date == request.Date && change.End.Date == "" &&
+			change.Start.Time != "" && change.End.Time != "" &&
+			change.UTCOffset == "" && change.EndUTCOffset == "" && change.TimeZone == "" {
+			date := moveDestination(prior, request.Date)
+			if date == "" {
+				date = dbo4calendarius.EffectiveOverrideDate(base, request.Date, prior)
+			}
+			if date != request.Date {
+				change.Start.Date = date
+				stored := prior.Adjustment
+				change.TimeZone = stored.TimeZone
+				// Resending the same clocks must not switch to the
+				// earlier end during the repeated hour in autumn.
+				if change.Start.Time == stored.Start.Time && change.End.Time == stored.End.Time {
+					change.End.Date = stored.End.Date
+					change.DurationInMinutes = stored.DurationInMinutes
+				}
+			}
+		}
 		if base != nil && change.Repeats == dbo4calendarius.RepeatPeriodOnce &&
 			(change.Start.Date == request.Date || change.Start.Date == "") &&
 			change.Start.Time != "" && change.End.Time != "" && change.Start.Time != change.End.Time &&

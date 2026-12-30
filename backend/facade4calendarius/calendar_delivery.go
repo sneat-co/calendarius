@@ -196,7 +196,8 @@ func (c CalendarConnections) runBatch(ctx context.Context, tx dal.ReadTransactio
 func (g *googleSettings) checkpoint(i int, now time.Time, more bool, err error) {
 	target := &g.Selections[i]
 	d := &g.Delivery
-	delay := 15 * time.Minute / time.Duration(len(g.Selections))
+	count := len(g.Selections)
+	delay := 15 * time.Minute / time.Duration(count)
 	switch {
 	case err != nil:
 		if target.Failed.IsZero() {
@@ -246,7 +247,8 @@ func (g *googleSettings) checkpoint(i int, now time.Time, more bool, err error) 
 		d.Success = now
 	}
 	d.Next = i + 1
-	if more {
+	// Deletion shifts the following Space into the current position.
+	if more || len(g.Selections) < count {
 		d.Next = i
 	}
 	if len(g.Selections) == 0 && d.Stopping == "" {

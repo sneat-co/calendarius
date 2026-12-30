@@ -140,7 +140,8 @@ func slotTimingView(target SlotTimingTarget, h *dbo4calendarius.HappeningDbo, da
 	if slot == nil {
 		return view, record.ErrRecordNotFound
 	}
-	entry, err := happeningEditView(target.SpaceID, target.HappeningID, h, gated)
+	zone, _ := calendariusmodels.LoadRecurringTimeZone(spaceZone)
+	entry, err := happeningEditView(target.SpaceID, target.HappeningID, h, gated, zone)
 	if err != nil {
 		return view, err
 	}
@@ -150,7 +151,6 @@ func slotTimingView(target SlotTimingTarget, h *dbo4calendarius.HappeningDbo, da
 	}
 	// Include the target and day revision. A stale patch for another slot,
 	// an intervening cancellation, or a concurrent metadata change fails closed.
-	zone, _ := calendariusmodels.LoadRecurringTimeZone(spaceZone)
 	view = slotTimingSchedule(view, h, slot, day, adjustment, entry.Reason, zone)
 	view.Revision, err = happeningEditRevision([]any{target, entry.Revision, adjustment, spaceZone})
 	return view, err
@@ -168,7 +168,7 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 		return view
 	}
 	if h.Type == dbo4calendarius.HappeningTypeSingle && slot.Repeats == dbo4calendarius.RepeatPeriodOnce && target.Date == "" {
-		schedule, reason := oneOffEditSchedule(h, slot, true)
+		schedule, reason := oneOffEditSchedule(h, slot, true, zone)
 		view.Schedule, view.Reason = *schedule, reason
 		return view
 	}
@@ -198,7 +198,7 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 	switch {
 	case len(h.Prices) != 0 || slot.Pricing != nil || effective.Pricing != nil:
 		view.Reason = pricedTimingReason
-	case hasSlotTimeZone(slot) || (hasSlotTimeZone(effective) && !snapshot):
+	case unsupportedEditorZone(slot, zone) || (unsupportedEditorZone(effective, zone) && !snapshot):
 		view.Reason = zonedTimingReason
 	case slot.DurationInMinutes >= 24*60 || effective.DurationInMinutes >= 24*60:
 		view.Reason = "This editor supports recurring slots shorter than 24 hours."
@@ -231,8 +231,11 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 	return view
 }
 
-func hasSlotTimeZone(slot *dbo4calendarius.HappeningSlot) bool {
-	return slot.TimeZone != "" || slot.UTCOffset != "" || slot.EndUTCOffset != ""
+// Imports store the verified Space zone. Keep it when editing local
+// clocks. A different zone or an explicit offset needs its own editor.
+func unsupportedEditorZone(slot *dbo4calendarius.HappeningSlot, zone *time.Location) bool {
+	return slot.UTCOffset != "" || slot.EndUTCOffset != "" ||
+		(slot.TimeZone != "" && (zone == nil || slot.TimeZone != zone.String() || slot.DurationInMinutes != 0))
 }
 
 func hasOccurrenceTimingSnapshot(slot *dbo4calendarius.HappeningSlot, date string) bool {
