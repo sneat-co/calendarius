@@ -38,7 +38,6 @@ func savedEventScheduleOf(event *dbo4calendarius.HappeningDbo) (savedEventSchedu
 }
 
 func validSavedEventScheduleTiming(timing dbo4calendarius.HappeningSlotTiming) bool {
-	const localMinute = "2006-01-02 15:04"
 	if timing.Repeats != dbo4calendarius.RepeatPeriodOnce || len(timing.Weeks) != 0 ||
 		timing.Validate() != nil || timing.TimeZone == "" || timing.TimeZone == "Local" {
 		return false
@@ -47,21 +46,38 @@ func validSavedEventScheduleTiming(timing dbo4calendarius.HappeningSlotTiming) b
 	if err != nil {
 		return false
 	}
-	startText := timing.Start.Date + " " + timing.Start.Time
-	start, err := time.ParseInLocation(localMinute, startText, zone)
-	if err != nil || start.Year() < 1900 || start.Format(localMinute) != startText {
+	start, ok := savedEventInstant(timing.Start.Date, timing.Start.Time, timing.UTCOffset, zone)
+	if !ok || start.Year() < 1900 {
 		return false
 	}
 	endDate := timing.End.Date
 	if endDate == "" {
 		endDate = timing.Start.Date
-		if timing.End.Time < timing.Start.Time {
-			endDate = start.AddDate(0, 0, 1).Format(time.DateOnly)
+		// Like the agenda, infer an overnight end only for a legacy end
+		// without an explicit date or offset.
+		if timing.EndUTCOffset == "" && timing.End.Time < timing.Start.Time {
+			endDate = addDays(endDate, 1)
 		}
 	}
-	endText := endDate + " " + timing.End.Time
-	end, err := time.ParseInLocation(localMinute, endText, zone)
-	return err == nil && end.After(start) && end.Format(localMinute) == endText
+	end, ok := savedEventInstant(endDate, timing.End.Time, timing.EndUTCOffset, zone)
+	return ok && end.After(start)
+}
+
+func savedEventInstant(date, clock, offset string, zone *time.Location) (time.Time, bool) {
+	instant, ok := agendaInstant(date, clock, offset, zone)
+	if !ok {
+		return time.Time{}, false
+	}
+	local := instant.In(zone)
+	// The agenda can display legacy clocks in a gap by moving them forward.
+	// For a saved schedule, both endpoints must match what was stored.
+	if local.Format("2006-01-02 15:04") != date+" "+clock {
+		return time.Time{}, false
+	}
+	if offset == "-00:00" {
+		offset = "+00:00"
+	}
+	return local, offset == "" || local.Format("-07:00") == offset
 }
 
 func canAddSavedEventCost(event *dbo4calendarius.HappeningDbo, schedule savedEventSchedule) bool {

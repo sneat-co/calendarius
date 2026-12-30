@@ -186,6 +186,59 @@ func TestSavedEventSetupRollsBackWhenFinalReceiptFails(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestSavedEventSetupAcrossDSTFold(t *testing.T) {
+	timing := dbo4calendarius.HappeningSlotTiming{
+		Repeats: dbo4calendarius.RepeatPeriodOnce,
+		Timing: dbo4calendarius.Timing{
+			Start:    dbo4calendarius.DateTime{Date: "2026-10-25", Time: "01:30"},
+			End:      dbo4calendarius.DateTime{Time: "01:30"},
+			TimeZone: "Europe/Dublin", UTCOffset: "+01:00", EndUTCOffset: "+00:00",
+		},
+	}
+	f := newSavedEventFixture(t, timing, dbo4calendarius.HappeningTypeSingle)
+	setup, err := f.open(true)
+	require.NoError(t, err)
+	require.Equal(t, "2026-10-25", setup.LocalStartDate)
+	require.True(t, setup.CanAddExpectedCost)
+	require.Len(t, setup.Participants, 1)
+	result, err := SaveSavedEventSetup(f.ctx, f.request(t), f.access)
+	require.NoError(t, err)
+	require.Equal(t, f.key.EventID, result.EventID)
+}
+
+func TestValidSavedEventScheduleTiming(t *testing.T) {
+	for _, test := range []struct {
+		name, date, start, startOffset, endDate, end, endOffset string
+		valid                                                   bool
+	}{
+		{name: "legacy overnight", date: "2026-10-24", start: "23:00", end: "02:00", valid: true},
+		{name: "explicit overnight", date: "2026-10-24", start: "23:00", startOffset: "+01:00", endDate: "2026-10-25", end: "02:00", endOffset: "+00:00", valid: true},
+		{name: "explicit end stays on the start date", date: "2026-10-24", start: "23:00", startOffset: "+01:00", end: "02:00", endOffset: "+01:00"},
+		{name: "wall clock runs backward during the fold", date: "2026-10-25", start: "01:45", startOffset: "+01:00", end: "01:15", endOffset: "+00:00", valid: true},
+		{name: "the later fold instant cannot start before the earlier instant", date: "2026-10-25", start: "01:30", startOffset: "+00:00", end: "01:30", endOffset: "+01:00"},
+		{name: "legacy fold chooses the earlier instant", date: "2026-10-25", start: "01:30", end: "01:30", endOffset: "+00:00", valid: true},
+		{name: "legacy start in spring gap", date: "2026-03-29", start: "01:15", end: "03:00"},
+		{name: "explicit end in spring gap", date: "2026-03-29", start: "00:30", startOffset: "+00:00", end: "01:15", endOffset: "+01:00"},
+		{name: "well-formed offset disagrees with zone", date: "2026-10-24", start: "11:00", startOffset: "+00:00", end: "12:00", endOffset: "+01:00"},
+		{name: "malformed offset", date: "2026-10-24", start: "11:00", startOffset: "+00:60", end: "12:00", endOffset: "+01:00"},
+		{name: "unparseable offset", date: "2026-10-24", start: "11:00", startOffset: "summer", end: "12:00", endOffset: "+01:00"},
+		{name: "invalid date", date: "2026-02-29", start: "11:00", end: "12:00"},
+		{name: "negative zero offset", date: "2026-10-25", start: "02:00", startOffset: "-00:00", end: "03:00", endOffset: "+00:00", valid: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			timing := dbo4calendarius.HappeningSlotTiming{
+				Repeats: dbo4calendarius.RepeatPeriodOnce,
+				Timing: dbo4calendarius.Timing{
+					Start:    dbo4calendarius.DateTime{Date: test.date, Time: test.start},
+					End:      dbo4calendarius.DateTime{Date: test.endDate, Time: test.end},
+					TimeZone: "Europe/Dublin", UTCOffset: test.startOffset, EndUTCOffset: test.endOffset,
+				},
+			}
+			require.Equal(t, test.valid, validSavedEventScheduleTiming(timing))
+		})
+	}
+}
+
 func TestSavedEventSetupRetriesExpiredReceiptWithCurrentRights(t *testing.T) {
 	f := newSavedEventFixture(t, savedEventTestTiming(), dbo4calendarius.HappeningTypeSingle)
 	request := f.request(t)
