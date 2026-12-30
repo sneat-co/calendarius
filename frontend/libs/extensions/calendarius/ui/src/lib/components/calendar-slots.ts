@@ -22,6 +22,22 @@ export function hasContact(
   );
 }
 
+function documentContactIDs(spaceID: string, related?: IRelatedModules): readonly string[] {
+  const ids = new Set<string>();
+  for (const [key, relationship] of Object.entries(related?.['contactus']?.['contacts'] ?? {})) {
+    if (!relationship || (!("associated" in relationship && relationship.associated === true) &&
+      !Object.keys(relationship.rolesOfItem ?? {}).length && !Object.keys(relationship.rolesToItem ?? {}).length)) {
+      continue;
+    }
+    const separator = key.indexOf('@');
+    const id = separator === -1 ? key : key.slice(0, separator);
+    if (id && (separator === -1 || key.slice(separator + 1) === spaceID)) {
+      ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
 // noinspection JSMethodCanBeStatic
 
 // export function hasWeekday(slots: IHappeningSlot[] | undefined, weekdays?: WeekdayCode2[]): boolean {
@@ -36,8 +52,10 @@ export function isSlotVisible(
   if (single && !filter.showSingles) {
     return false;
   }
-  if (slot.singleSummary) {
-    const ids = slot.singleSummary.contactIDs;
+  if (single) {
+    const ids = slot.singleSummary
+      ? slot.singleSummary.contactIDs
+      : documentContactIDs(slot.happening.space.id, (slot.happening.dbo ?? slot.happening.brief)?.related);
     const matchesContacts = !filter.contactIDs.length || !!ids && (
       (!ids.length && filter.contactIDs.includes('')) ||
       ids.some((id) => filter.contactIDs.includes(id) || filter.contactIDs.includes(id + '@' + slot.happening.space.id))

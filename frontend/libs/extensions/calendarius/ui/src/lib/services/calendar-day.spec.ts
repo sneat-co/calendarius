@@ -494,6 +494,51 @@ describe("CalendarDay", () => {
       calendar.destroy();
     });
 
+    it.each(["outside the watched dates", "undated"])("releases a long read when its ref becomes %s", (change) => {
+      const refs = { tour: { dateMin: "2027-01-03", dateMax: "2027-01-22" } };
+      const summary = new BehaviorSubject(seriesSnapshot(undefined, "active", refs));
+      const oldRead = new Subject<IHappeningContext>();
+      const reopenedRead = new Subject<IHappeningContext>();
+      const watch = vi.fn<HappeningService["watchHappeningByID"]>(() => NEVER)
+        .mockReturnValueOnce(oldRead).mockReturnValueOnce(reopenedRead);
+      const calendar = createCalendar({}, group(), () => summary, watch);
+      const first = calendar.open("2027-01-03");
+      const second = calendar.open("2027-01-10");
+      const tour: IHappeningContext = {
+        id: "tour", space, dbo: {
+          type: "single", kind: "event", status: "canceled", title: "Gallery tour",
+          slots: { long: { repeats: "once", start: { date: "2027-01-03" }, end: { date: "2027-01-22" } } },
+        },
+      };
+      oldRead.next(tour);
+      expect(first.slots?.map(({ happening }) => happening.dbo?.status)).toEqual(["canceled"]);
+      expect(watch).toHaveBeenCalledTimes(1);
+      summary.next(seriesSnapshot(undefined, "active", { tour: { ...refs.tour, dateMin: "2027-01-09" } }));
+      expect(first.slots).toEqual([]);
+      expect(second.slots).toHaveLength(1);
+      expect(oldRead.observed).toBe(true);
+      expect(watch).toHaveBeenCalledTimes(1);
+
+      const newRef = change === "undated" ? {} : { dateMin: "2027-02-03", dateMax: "2027-02-22" };
+      summary.next(seriesSnapshot(undefined, "active", { tour: newRef }));
+      expect(oldRead.observed).toBe(false);
+      oldRead.error({ code: "permission-denied" });
+      TestBed.tick();
+      expect(second.slots).toEqual([]);
+      expect(second.$scheduleState()).toBeUndefined();
+
+      summary.next(seriesSnapshot(undefined, "active", refs));
+      expect(watch.mock.calls).toEqual([[space, "tour"], [space, "tour"]]);
+      expect(second.$isLoading()).toBe(true);
+      expect(second.slots).toEqual([]);
+      reopenedRead.next(tour);
+      expect(second.slots).toHaveLength(1);
+      calendar.leaveSpace("another-space");
+      expect(reopenedRead.observed).toBe(false);
+      expect(second.slots).toBeUndefined();
+      calendar.destroy();
+    });
+
     it.each(["2027-02-03", "2027-03-03"])(
       "projects the January 3 lesson once on %s and stays at noon after changing the series",
       (date) => {

@@ -1,7 +1,7 @@
 import { emptyCalendarFilter } from "../components/calendar-filter.service";
 import { isSlotVisible } from "../components/calendar-slots";
 import {
-  CalendarSingleSlot, compactSingleSlots, singleRefIncludesDate, singleSlotOccursOn,
+  CalendarSingleSlot, compactSingleSlots, longSingleSlots, singleRefIncludesDate, singleSlotOccursOn,
 } from "./calendar-single-slots";
 
 describe("one-off calendar projection", () => {
@@ -25,6 +25,46 @@ describe("one-off calendar projection", () => {
     expect(slots).toEqual(expect.arrayContaining([
       expect.objectContaining({ singleSummary: expect.objectContaining({ status: "canceled" }) }),
     ]));
+  });
+
+  it("uses the same eligible document contacts for full long and compact short slots", () => {
+    const space = { id: "family" };
+    const date = "2027-01-03";
+    const dbo = {
+      type: "single", kind: "event", title: "Repair café", status: "active",
+      slots: { first: { repeats: "once", start: { date } } },
+    } as const;
+    const role = { participant: { created: { at: "2027-01-01T00:00:00Z", by: "user" } } };
+    const known = {
+      alex: { rolesOfItem: role },
+      "alex@family": { rolesToItem: role },
+      "blair@family": { rolesToItem: role },
+      casey: { associated: true, rolesOfItem: {} },
+    };
+    const ignored = {
+      "outsider@other": { rolesOfItem: role },
+      shell: { rolesToItem: {}, rolesOfItem: {} },
+      onlySubPath: { subPaths: { "slots/first": { rolesOfItem: role } } },
+      "@family": { rolesToItem: role },
+    };
+    const long = longSingleSlots([
+      { id: "known", space, dbo: { ...dbo, related: { contactus: { contacts: { ...known, ...ignored } } } } },
+      { id: "unassigned", space, dbo: { ...dbo, related: { contactus: { contacts: ignored } } } },
+    ], date);
+    const short = compactSingleSlots(space, {
+      known: { ...dbo, contactIDs: ["alex", "blair", "casey"] },
+      unassigned: { ...dbo, contactIDs: [] },
+    });
+    for (const contact of ["alex", "alex@family", "blair", "casey", "casey@family", ""]) {
+      const filter = { ...emptyCalendarFilter, contactIDs: [contact] };
+      const matches = (rows: typeof short) => rows.filter((row) => isSlotVisible(row, filter)).map(({ happening }) => happening.id);
+      expect(matches(long)).toEqual([contact ? "known" : "unassigned"]);
+      expect(matches(short)).toEqual(matches(long));
+    }
+    for (const contact of ["outsider", "outsider@other", "alex@other", "shell", "onlySubPath"]) {
+      const filter = { ...emptyCalendarFilter, contactIDs: [contact] };
+      expect([...long, ...short].some((row) => isSlotVisible(row, filter))).toBe(false);
+    }
   });
 
   it("keeps all stored short slots and the wire elapsed duration and zone", () => {

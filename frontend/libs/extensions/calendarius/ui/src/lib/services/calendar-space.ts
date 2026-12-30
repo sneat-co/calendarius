@@ -15,8 +15,8 @@ import {
   defer,
   distinctUntilChanged,
   filter,
+  finalize,
   map,
-  merge,
   Observable,
   of,
   shareReplay,
@@ -44,7 +44,6 @@ type DatedSingleRead = Omit<DatedSinglesSnapshot, 'happenings'> & { readonly hap
 interface DatedSingleReader {
   readonly value$: Observable<DatedSingleRead>;
   retry(): void;
-  stop(): void;
 }
 
 export class CalendarSpace {
@@ -53,8 +52,6 @@ export class CalendarSpace {
   private readonly datedSingleReaders = new Map<string, DatedSingleReader>();
 
   public destroy(): void {
-    this.datedSingleReaders.forEach((reader) => reader.stop());
-    this.datedSingleReaders.clear();
     this.destroyed.next();
     this.destroyed.complete();
   }
@@ -170,13 +167,6 @@ export class CalendarSpace {
     calendariusSpace: ISpaceItemWithOptionalDbo<ICalendariusSpaceDbo>,
   ): void {
     this.$calendariusSpace.set(calendariusSpace);
-    const refs = this.singleRefs(calendariusSpace.dbo);
-    this.datedSingleReaders.forEach((reader, id) => {
-      if (!Object.hasOwn(refs, id)) {
-        reader.stop();
-        this.datedSingleReaders.delete(id);
-      }
-    });
     this.calendariusSpace$.next(calendariusSpace);
     this.processRecurringBriefs();
   }
@@ -226,7 +216,6 @@ export class CalendarSpace {
     }
 
     const retry$ = new Subject<void>();
-    const stop$ = new Subject<void>();
     let failed = false;
     let lastGood: IHappeningContext | undefined;
     const value$ = retry$.pipe(
@@ -252,17 +241,16 @@ export class CalendarSpace {
           }),
         );
       }),
-      takeUntil(merge(this.destroyed, stop$)),
-      shareReplay(1),
+      finalize(() => {
+        lastGood = undefined;
+        failed = false;
+        this.datedSingleReaders.delete(id);
+      }),
+      shareReplay({ bufferSize: 1, refCount: true }),
     );
     const reader = {
       value$,
       retry: () => { if (failed) retry$.next(); },
-      stop: () => {
-        lastGood = undefined;
-        stop$.next();
-        stop$.complete();
-      },
     };
     this.datedSingleReaders.set(id, reader);
     return reader;
