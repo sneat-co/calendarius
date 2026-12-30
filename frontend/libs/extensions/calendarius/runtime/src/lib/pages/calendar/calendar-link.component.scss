@@ -1,0 +1,85 @@
+@use "./calendar-connections.component";
+
+:host {
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+h4 {
+  margin: 0.5rem 0;
+  font-size: 1.125rem;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0.25rem 0.25rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+}
+
+legend {
+  padding: 0;
+}
+
+p {
+  margin: 0;
+}
+
+label {
+  display: grid;
+  padding: 0;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.5rem;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  color: inherit;
+  background: var(--ion-background-color, Canvas);
+  border: 1px solid var(--ion-color-medium, GrayText);
+  border-radius: 0.5rem;
+  text-overflow: ellipsis;
+}
+
+button {
+  justify-content: center;
+  border: 1px solid transparent;
+}
+
+button:not(.primary):not(.danger) {
+  color: var(--ion-color-primary, #1558ae);
+}
+
+fieldset button:not(.primary):not(.danger) {
+  border-color: var(--ion-color-light-shade, #c8d0d9);
+}
+
+.primary {
+  background: var(--ion-color-primary, #1558ae);
+  color: var(--ion-color-primary-contrast, white);
+}
+
+.comparison {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 3px solid var(--ion-color-primary, #1558ae);
+  font-variant-numeric: tabular-nums;
+}
+
+.native {
+  border-color: var(--ion-color-medium, GrayText);
+}
+
+.checked,
+small {
+  font-size: 0.875rem;
+}

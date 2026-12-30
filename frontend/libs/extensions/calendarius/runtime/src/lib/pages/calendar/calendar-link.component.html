@@ -14,11 +14,11 @@
 } @else {
   <h4 #heading tabindex="-1">Review for {{ spaceTitle() || spaceID() }}</h4>
   <fieldset [disabled]="busy()">
-    <legend>Everyone in this Space can see saved details.</legend>
+    <legend>Everyone in this Space can see what you save.</legend>
     <p>
-      Changes can reach shared calendars and Apple subscriptions. Google
-      publishing to this account skips the linked copy by default. Check for
-      copies with different identifiers first.
+      Saved details may reach shared calendars and Apple subscriptions. We hide
+      the extra Google copy in this account by default. Check for other copies
+      first.
     </p>
     @if (fixedTarget() && initialScope() !== "one") {
       <p>
@@ -88,38 +88,43 @@
       <p role="status">Checking this happening…</p>
     }
     @if (review(); as v) {
-      <p role="status">
+      <p role="status" class="checked">
         @if (v.management) {
           Managing this happening without checking Google. No event details will
           change.
         } @else {
-          Checked Google just now. {{ v.zone }} · Google stays read-only. No
-          invitations will be sent.
+          Checked Google · {{ v.zone }}. No Google edits or invitations.
         }
       </p>
       @if (v.source; as source) {
-        <strong>Google</strong>
-        @if (source.cancelled) {
-          <p role="alert">
-            Google reports a cancellation. Choose what to do in the Space.
-          </p>
-        } @else {
-          <p>
-            {{ source.title }} · {{ source.start }} – {{ source.end }}
-            @if (source.through) {
-              · Weekly through {{ source.through }}
-            }
-          </p>
-        }
+        <div class="comparison">
+          <small>Google</small>
+          @if (source.cancelled) {
+            <p role="alert">
+              Google reports a cancellation. Choose what to do in the Space.
+            </p>
+          } @else {
+            <p>
+              <strong>{{ source.title }}</strong><br />{{ source.start }} –
+              {{ source.end }}
+              @if (source.through) {
+                · Weekly through {{ source.through }}
+              }
+            </p>
+          }
+        </div>
       }
       @if (v.native; as native) {
-        <strong>In {{ spaceTitle() || spaceID() }}</strong>
-        <p>
-          {{ native.title }} · {{ native.start }} – {{ native.end }}
-          @if (native.through) {
-            · Weekly through {{ native.through }}
-          }
-        </p>
+        <div class="comparison native">
+          <small>In {{ spaceTitle() || spaceID() }}</small>
+          <p>
+            <strong>{{ native.title }}</strong><br />{{ native.start }} –
+            {{ native.end }}
+            @if (native.through) {
+              · Weekly through {{ native.through }}
+            }
+          </p>
+        </div>
       }
       @if (v.sourceChanges?.length) {
         <p>Google changed {{ v.sourceChanges?.join(", ") }}.</p>
@@ -143,8 +148,12 @@
         <button type="button" (click)="run('link')">Create and link</button>
       } @else if (v.state === "candidate" || v.state === "matched") {
         <p>
-          A possible match needs your confirmation. This choice affects only
-          your private view and your own Google publishing.
+          {{
+            v.state === "matched"
+              ? "You previously confirmed this match."
+              : "Check that these are the same event."
+          }}
+          This choice affects only your private view and Google publishing.
         </p>
         @if (v.state === "candidate") {
           <button type="button" (click)="run('match')">
