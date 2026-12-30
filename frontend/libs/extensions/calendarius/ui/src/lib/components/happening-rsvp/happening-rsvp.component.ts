@@ -3,10 +3,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   inject,
   input,
   signal,
+  viewChild,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { IonButton } from "@ionic/angular";
@@ -27,15 +31,11 @@ interface RsvpLookup {
   template: `
     @if (canCheck()) {
       @if (currentLookup()?.url; as url) {
-        <ion-button
-          fill="outline"
-          [href]="url"
-          target="_blank"
-          rel="noopener noreferrer"
-          >Manage RSVPs</ion-button
-        >
+        <a #result class="manage-link" [href]="url" target="_blank" rel="noopener noreferrer">
+          Manage RSVPs
+        </a>
       } @else if (currentLookup()?.status === "unlinked") {
-        <p role="status">RSVP setup is unavailable for this calendar event.</p>
+        <p #result role="status" tabindex="-1">RSVP setup is unavailable for this calendar event.</p>
       } @else {
         <ion-button
           fill="clear"
@@ -50,7 +50,7 @@ interface RsvpLookup {
         </ion-button>
       }
       @if (currentLookup()?.status === "failed") {
-        <p role="alert">Could not check RSVP options. Try again.</p>
+        <p #result role="alert" tabindex="-1">Could not check RSVP options. Try again.</p>
       }
     }
   `,
@@ -59,12 +59,22 @@ interface RsvpLookup {
       display: block;
       padding: 0 1rem;
     }
+    .manage-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 .75rem;
+      border: 1px solid currentColor;
+      border-radius: .5rem;
+    }
   `,
 })
 export class HappeningRsvpComponent {
   readonly happening = input.required<IHappeningContext>();
   private readonly happeningService = inject(HappeningService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly result = viewChild<ElementRef<HTMLElement>>("result");
   private readonly lookup = signal<RsvpLookup | undefined>(undefined);
 
   protected readonly currentLookup = computed(() => {
@@ -105,25 +115,25 @@ export class HappeningRsvpComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (event) => {
-          if (this.lookup() !== checking) {
+          if (this.currentLookup() !== checking) {
             return;
           }
           if (event.id !== happeningID || event.spaceID !== space.id) {
-            this.lookup.set({ ...checking, status: "unlinked" });
+            this.showResult({ ...checking, status: "unlinked" });
             return;
           }
           const type = encodeURIComponent(space.type ?? "");
           const id = encodeURIComponent(space.id);
           const eventID = encodeURIComponent(happeningID);
-          this.lookup.set({
+          this.showResult({
             ...checking,
             status: "linked",
             url: `https://rsvp.express/space/${type}/${id}/events/${eventID}`,
           });
         },
         error: (error: unknown) => {
-          if (this.lookup() === checking) {
-            this.lookup.set({
+          if (this.currentLookup() === checking) {
+            this.showResult({
               ...checking,
               status:
                 error instanceof HttpErrorResponse && error.status === 404
@@ -134,4 +144,13 @@ export class HappeningRsvpComponent {
         },
       });
   }
+  private showResult(result: RsvpLookup): void {
+    this.lookup.set(result);
+    afterNextRender(() => {
+      if (this.currentLookup() === result) {
+        this.result()?.nativeElement.focus();
+      }
+    }, { injector: this.injector });
+  }
+
 }

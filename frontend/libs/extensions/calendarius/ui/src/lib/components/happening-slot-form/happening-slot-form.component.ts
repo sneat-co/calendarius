@@ -100,7 +100,7 @@ export class HappeningSlotFormComponent
   public readonly $happening = input.required<IHappeningContext>();
   public readonly $happeningID = computed(() => this.$happening().id);
   protected readonly $happeningType = computed(
-    () => this.$happening().brief?.type,
+    () => this.$happening().dbo?.type ?? this.$happening().brief?.type,
   );
 
   // TODO: Skipped for migration because:
@@ -175,6 +175,11 @@ export class HappeningSlotFormComponent
 
   protected readonly repeats = signal<Repeats | undefined>(undefined);
 
+  protected readonly unsupportedSlotEdit = computed(() => {
+    const repeats = this.slot()?.repeats;
+    return !!this.slot()?.id && repeats !== 'once' && repeats !== 'weekly';
+  });
+
   protected readonly showWeekdays = computed(
     () =>
       // this.happens() === 'daily' ||
@@ -189,6 +194,7 @@ export class HappeningSlotFormComponent
     const monthlyDate = this.monthlyDate();
     const hasWeekdaySelected = this.hasWeekdaySelected();
     return (
+      !!this.date() ||
       this.$happeningType() === 'single' ||
       // happens === 'daily' ||
       (happens === 'weekly' && hasWeekdaySelected) ||
@@ -234,7 +240,9 @@ export class HappeningSlotFormComponent
   // }
 
   protected onRepeatsChanged(value: string): void {
-    this.repeats.set(value as Repeats);
+    if (!this.slot()?.id) {
+      this.repeats.set(value as Repeats);
+    }
   }
 
   private addOnceSlot(timing?: ITiming): IHappeningSlot | undefined {
@@ -338,6 +346,7 @@ export class HappeningSlotFormComponent
       throw new Error('!repeats');
     }
     return {
+      ...this.slot(),
       ...(timing || this.timing),
       repeats,
     };
@@ -462,11 +471,17 @@ export class HappeningSlotFormComponent
   }
 
   protected saveChanges(): void {
-    const slot = this.getSlot();
+    if (this.unsupportedSlotEdit() || this.isUpdating()) {
+      return;
+    }
+    const original = this.slot();
+    const slot = this.date() && original?.id
+      ? this.startEndDatetimeForm?.isValid ? { ...original, ...this.timing } : undefined
+      : this.getSlot();
     const happening = this.$happening();
-    const spaceID = happening.space.id;
+    const spaceID = happening.space?.id;
     const happeningID = happening.id;
-    if (!spaceID || !happeningID || !slot) {
+    if (!spaceID || !happeningID || !slot || (this.date() && !original?.id)) {
       return;
     }
     let id = this.slot()?.id;
@@ -537,7 +552,7 @@ export class HappeningSlotFormComponent
     }
     switch (this.$happeningType()) {
       case 'single':
-        return this.addOnceSlot(timing);
+        return this.startEndDatetimeForm?.isValid ? this.addOnceSlot(timing) : undefined;
       case 'recurring': {
         const repeats = this.repeats();
         switch (repeats) {

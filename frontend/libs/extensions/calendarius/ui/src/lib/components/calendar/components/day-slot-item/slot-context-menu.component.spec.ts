@@ -108,4 +108,34 @@ describe('SlotContextMenuComponent', () => {
     await (component as unknown as { splitExpense(event: Event): Promise<void> }).splitExpense(new Event('click'));
     expect(TestBed.inject(SpaceNavService).navigateForwardToSpacePage).not.toHaveBeenCalled();
   });
+  it('refuses all occurrence mutations when the selected happening is in a different Space', async () => {
+    fixture.componentRef.setInput('$space', { id: 'space1', type: 'family' });
+    fixture.componentRef.setInput('dateID', '2027-07-04');
+    fixture.componentRef.setInput('slotContext', {
+      slot: { id: 'slot1', repeats: 'weekly' },
+      happening: {
+        id: 'happening2', space: { id: 'space2', type: 'family' },
+        brief: { type: 'recurring', kind: 'activity', status: 'active' },
+      },
+    });
+    const event = new Event('click');
+    await component['edit'](event, 'single');
+    await component.delete(event);
+    await component.markCanceled(event, 'slot');
+    component.revokeCancellation(event);
+    component['cancelAdjustment'](event);
+    component['assign'](event);
+    const contact = { id: 'contact1', brief: { title: 'Pat' }, space: { id: 'space1' } };
+    component['onContactAdded'](contact);
+    component['onContactRemoved'](contact);
+    const mutation = TestBed.inject(HappeningService);
+    for (const method of [
+      mutation.deleteSlot, mutation.cancelHappening, mutation.revokeHappeningCancellation,
+      mutation.cancelAdjustment, mutation.addParticipant, mutation.removeParticipant,
+    ]) {
+      expect(method).not.toHaveBeenCalled();
+    }
+    expect(TestBed.inject(HappeningSlotModalService).editSingleHappeningSlot).not.toHaveBeenCalled();
+    expect(TestBed.inject(ContactsSelectorService).selectMultipleContacts).not.toHaveBeenCalled();
+  });
 });

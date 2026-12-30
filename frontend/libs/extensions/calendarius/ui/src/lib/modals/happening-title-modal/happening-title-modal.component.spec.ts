@@ -95,7 +95,14 @@ describe("HappeningTitleModalComponent", () => {
       (candidate) => candidate.textContent?.trim() === label,
     );
     expect(button).toBeDefined();
-    button?.click();
+    if (label === "Review changes") {
+      const form: HTMLFormElement = fixture.nativeElement.querySelector("form");
+      expect(button?.getAttribute("type")).toBe("submit");
+      expect(button?.getAttribute("form")).toBe(form.id);
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    } else {
+      button?.click();
+    }
     fixture.detectChanges();
   }
 
@@ -143,6 +150,14 @@ describe("HappeningTitleModalComponent", () => {
       "saved",
       undefined,
     );
+  });
+
+  it("explains an unsupported span before asking the server to review", async () => {
+    await open();
+    edit("endDate", "2027-01-06");
+    click("Review changes");
+    expect(preview).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain("two consecutive dates");
   });
 
   it("can cancel a reviewed edit without saving", async () => {

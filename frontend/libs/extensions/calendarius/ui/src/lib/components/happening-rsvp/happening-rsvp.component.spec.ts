@@ -47,13 +47,14 @@ describe("HappeningRsvpComponent", () => {
       event.space.id,
       event.id,
     );
-    const link: HTMLElement & { href?: string } = fixture.nativeElement.querySelector("ion-button");
+    const link: HTMLElement & { href?: string } = fixture.nativeElement.querySelector("a");
     expect(link.textContent).toContain("Manage RSVPs");
     expect(link.href).toBe(
       "https://rsvp.express/space/family/family1/events/existing-event",
     );
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(link.href).not.toContain(event.brief?.title);
+    expect(document.activeElement).toBe(link);
     fixture.componentRef.setInput("happening", {
       ...event,
       id: "another-event",

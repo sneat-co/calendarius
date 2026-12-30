@@ -1,24 +1,27 @@
-@if (slotContext(); as selected) {
+@if (matchingSelection(); as selected) {
   <div class="occurrence-header">
     <h2>{{ selected.title }}</h2>
     @if (hasOccurrenceDate()) {
       <p>
-        {{ dateID() | date: "EEE, d MMM y" : "UTC" }}
-        @if (timeForDisplay(selected.timing.start?.time); as starts) {
+        {{ shownOccurrenceDate() | date: "EEE, d MMM y" : "UTC" }}
+        @if (timeForDisplay(occurrenceTiming()?.start?.time); as starts) {
           · {{ starts | date: "shortTime" : "UTC" }}
-          @if (timeForDisplay(selected.timing.end?.time); as ends) {
+          @if (timeForDisplay(occurrenceTiming()?.end?.time); as ends) {
             –{{ ends | date: "shortTime" : "UTC" }}
           }
         }
       </p>
+      @if (shownOccurrenceDate()?.getTime() !== occurrenceDate()?.getTime()) {
+        <p>Original date {{ occurrenceDate() | date: "EEE, d MMM y" : "UTC" }}</p>
+      }
     }
   </div>
   <ion-item-group>
     <ion-item-divider color="light"
-      ><ion-label>This occurrence</ion-label></ion-item-divider
+      ><ion-label>{{ isSeries() ? "This occurrence" : "Time slot" }}</ion-label></ion-item-divider
     >
     @if (isCancelled) {
-      @if (!isSeries() || (!isHappeningCanceled() && hasOccurrenceDate())) {
+      @if (isSeries() && !isHappeningCanceled() && hasOccurrenceDate() && selected.slot.id) {
         <ion-item
           button
           [detail]="false"
@@ -38,14 +41,12 @@
           ><ion-label>Split expense</ion-label></ion-item
         >
       }
-      @if (isSeries() && hasOccurrenceDate()) {
-        <ion-item
-          button
-          [detail]="false"
-          (click)="edit($event, 'single')"
-          [disabled]="$disabled()"
-          ><ion-label>Change time for this occurrence</ion-label></ion-item
-        >
+      @if (isSeries() && hasOccurrenceDate() && selected.slot.id) {
+        @if (canEditSchedule()) {
+          <ion-item button [detail]="false" (click)="edit($event, 'single')" [disabled]="$disabled()">
+            <ion-label>Change time for this occurrence</ion-label>
+          </ion-item>
+        }
         @if (selected.adjustment?.adjustment) {
           <ion-item
             button
@@ -56,7 +57,12 @@
           >
         }
       }
-      @if (!isSeries() || hasOccurrenceDate()) {
+      @if (!isSeries() && canEditSchedule()) {
+        <ion-item button [detail]="false" (click)="edit($event, 'one-off')" [disabled]="$disabled()">
+          <ion-label>Change date or time</ion-label>
+        </ion-item>
+      }
+      @if (isSeries() && hasOccurrenceDate() && selected.slot.id) {
         <ion-item
           button
           [detail]="false"
@@ -73,7 +79,7 @@
         [detail]="false"
         (click)="delete($event)"
         [disabled]="$disabled()"
-        ><ion-label color="danger">Delete this occurrence</ion-label></ion-item
+        ><ion-label color="danger">Delete this slot</ion-label></ion-item
       >
     }
   </ion-item-group>
@@ -91,13 +97,13 @@
           ><ion-label>Restore the entire series</ion-label></ion-item
         >
       } @else {
-        <ion-item
-          button
-          [detail]="false"
-          (click)="edit($event, 'series')"
-          [disabled]="$disabled()"
-          ><ion-label>Change the recurring schedule</ion-label></ion-item
-        >
+        @if (canEditSchedule()) {
+          <ion-item button [detail]="false" (click)="edit($event, 'series')" [disabled]="$disabled()">
+            <ion-label>Change the recurring schedule</ion-label>
+          </ion-item>
+        } @else {
+          <p class="occurrence-header" role="status">Schedule editing is unavailable here.</p>
+        }
         <ion-item
           button
           [detail]="false"
@@ -115,7 +121,7 @@
           ></ion-item
         >
       }
-      @if (selected.slot.id && (selected.repeats !== "weekly" || selected.wd)) {
+      @if (selected.slot.id) {
         <ion-item
           button
           [detail]="false"
@@ -128,9 +134,28 @@
       }
     </ion-item-group>
   }
+  @if (!isSeries()) {
+    <ion-item-group>
+      <ion-item-divider color="light"><ion-label>Happening</ion-label></ion-item-divider>
+      @if (isHappeningCanceled()) {
+        <ion-item button [detail]="false" (click)="revokeCancellation($event)" [disabled]="$disabled()">
+          <ion-label>Restore this happening</ion-label>
+        </ion-item>
+      } @else {
+        <ion-item button [detail]="false" (click)="assign($event, 'member')" [disabled]="$disabled()">
+          <ion-label>Assign a member</ion-label>
+        </ion-item>
+        <ion-item button [detail]="false" (click)="markCanceled($event, 'whole')" [disabled]="$disabled()">
+          <ion-label color="danger">Cancel this happening</ion-label>
+        </ion-item>
+      }
+    </ion-item-group>
+  }
   @if ($disabled()) {
     <div class="occurrence-header" role="status">
       <ion-spinner /> Updating calendar…
     </div>
   }
+} @else {
+  <p class="occurrence-header" role="status">Actions are unavailable for this selection.</p>
 }

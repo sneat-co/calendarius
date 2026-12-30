@@ -475,7 +475,7 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
     slot = {
       id: slot.id,
       repeats: "once",
-      start: { time: slot.start?.time || "", date },
+      start: { time: slot.start?.time || "", date: slot.start?.date || date },
       end: slot.end,
       durationMinutes: slot.durationMinutes,
     };

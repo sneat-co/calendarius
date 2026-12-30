@@ -89,3 +89,23 @@ export function animationState(
   }
   return result;
 }
+
+// Anchor civil dates at UTC explicitly so formatting never shifts the day.
+export function civilDate(date?: string): Date | undefined {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return undefined;
+  }
+  const value = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(value.getTime()) && value.toISOString().slice(0, 10) === date
+    ? value
+    : undefined;
+}
+
+export function nextCivilDay(date?: string): string | undefined {
+  const value = civilDate(date);
+  if (!value) {
+    return undefined;
+  }
+  value.setUTCDate(value.getUTCDate() + 1);
+  return value.toISOString().slice(0, 10);
+}

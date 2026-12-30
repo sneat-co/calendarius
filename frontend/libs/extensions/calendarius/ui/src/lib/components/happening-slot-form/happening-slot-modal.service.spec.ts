@@ -24,8 +24,18 @@ describe('HappeningSlotModalService', () => {
       create.mockResolvedValue({ present } as unknown as HTMLIonModalElement);
       const space = { id: 'family', type: 'family' as const };
       const happening = { id: 'event', space };
-      const slot = { id: 'weekly' };
-      const adjustment = { canceled: true };
+      const slot = {
+        id: 'weekly', repeats: 'weekly' as const,
+        start: { date: '2026-12-01', time: '12:00' },
+        end: { date: '2027-08-01', time: '13:00' },
+      };
+      const adjustment = {
+        adjustment: {
+          repeats: 'weekly' as const,
+          start: { time: '17:00' },
+          end: { time: '18:30' },
+        },
+      };
       await service.editSingleHappeningSlot(
         new Event('click'),
         happening,
@@ -35,8 +45,14 @@ describe('HappeningSlotModalService', () => {
       expect(create.mock.calls[0][0].componentProps).toEqual({
         space,
         happening,
-        slot,
-        ...(editMode === 'single' ? { dateID: '2027-01-03', adjustment } : {}),
+        ...(editMode === 'single' ? {
+          dateID: '2027-01-03',
+          slot: {
+            ...slot,
+            start: { date: '2027-01-03', time: '17:00' },
+            end: { time: '18:30' },
+          },
+        } : { slot }),
       });
       expect(present).toHaveBeenCalledOnce();
     },

@@ -225,6 +225,9 @@ func happeningEditView(spaceID, happeningID string, h *dbo4calendarius.Happening
 func happeningEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot) (*HappeningEditSchedule, string) {
 	const incomplete = "A complete start and end are required to edit the schedule here."
 	if slot == nil {
+		if len(h.Slots) > 1 {
+			return nil, "This happening has multiple time slots. Open a specific slot to edit its schedule."
+		}
 		return nil, incomplete
 	}
 	schedule := &HappeningEditSchedule{StartDate: slot.Start.Date, StartTime: slot.Start.Time, EndDate: slot.End.Date, EndTime: slot.End.Time}

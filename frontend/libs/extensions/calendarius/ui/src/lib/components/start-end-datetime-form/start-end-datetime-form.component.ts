@@ -45,7 +45,7 @@ import {
 import { HappeningType, ITiming } from '@sneat/extension-calendarius-contract';
 import { dateToTimeOnlyStr } from '@sneat/extension-calendarius-contract';
 import { ErrorLogger, IErrorLogger } from '@sneat/core';
-import { isTomorrow } from '../calendar-core';
+import { civilDate, isTomorrow, nextCivilDay } from '../calendar-core';
 import { StartEndDatesRangeFormComponent } from '../start-end-dates-range-form/start-end-dates-range-form.component';
 import { TimeSelectorComponent } from './time-selector.component';
 
@@ -222,20 +222,24 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     }
   }
 
+  protected readonly civilDate = civilDate;
+
   protected displayEndDate(): string | undefined {
-    const explicit = this.timing().end?.date;
-    const startDate = this.startDate.value;
-    if (explicit || !startDate) {
-      return explicit;
-    }
+    return this.timing().end?.date || this.inferredEndDate();
+  }
+
+  private inferredEndDate(): string | undefined {
+    const date = this.startDate.value || undefined;
     const start = this.startTime.value;
     const end = this.endTime.value;
-    if (start && end && end < start && isValidDateString(startDate)) {
-      const next = new Date(`${startDate}T00:00:00Z`);
-      next.setUTCDate(next.getUTCDate() + 1);
-      return next.toISOString().slice(0, 10);
+    return start && end && end < start ? nextCivilDay(date) : date;
+  }
+
+  private alignExplicitEndDate(timing: ITiming): ITiming {
+    if (this.mode() !== 'single' || !timing.end?.date) {
+      return timing;
     }
-    return startDate;
+    return { ...timing, end: { ...timing.end, date: this.inferredEndDate() } };
   }
 
   private onDateChanged(): void {
@@ -255,7 +259,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     // 	this.setRepeatsBasedOnHappeningType();
     // }
     if (!this.startDate.dirty) {
-      const startDate = this.timing().start?.date;
+      const startDate = this.timing().start?.date || this.date();
       if (startDate) {
         this.startDate.setValue(startDate);
       }
@@ -374,11 +378,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     if (d) {
       const date = dateToIso(d);
       this.startDate.setValue(date);
-      this.timing.set({
-        ...this.timing(),
-        start: { ...this.timing().start, date: date },
-      });
-      this.emitTimingChanged('setStartDate');
+      this.onStartDateChanged();
     }
   }
 
@@ -415,9 +415,16 @@ export class StartEndDatetimeFormComponent implements OnChanges {
       this.startDate.setValue(startDate);
     }
     const slot = this.timing();
+    const oldStart = civilDate(slot.start?.date);
+    const oldEnd = civilDate(slot.end?.date);
+    const newStart = civilDate(startDate);
+    const shiftedEnd = oldStart && oldEnd && newStart
+      ? new Date(newStart.getTime() + oldEnd.getTime() - oldStart.getTime()).toISOString().slice(0, 10)
+      : slot.end?.date;
     this.timing.set({
       ...slot,
-      start: { ...slot.start, date: this.startDate.value || '' },
+      start: { ...slot.start, date: startDate },
+      ...(shiftedEnd && { end: { ...slot.end, date: shiftedEnd } }),
     });
     if (
       (!this.startTime.value ||
@@ -448,10 +455,13 @@ export class StartEndDatetimeFormComponent implements OnChanges {
         start: { ...timing.start, date: this.startDate.value },
       });
     }
-    if (
-      isValidaTimeString(this.startTime.value as string) &&
-      this.duration.value
-    ) {
+    if (this.mode() === 'single') {
+      if (!this.date()) {
+        this.timing.set(this.alignExplicitEndDate(this.timing()));
+      }
+      this.setDuration();
+      this.emitTimingChanged('onStartTimeChanged');
+    } else if (isValidaTimeString(this.startTime.value as string) && this.duration.value) {
       this.setEndTime();
     }
   }
@@ -526,23 +536,21 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     const endHour = toStr(~~(end / 60));
     const endMin = toStr(end % 60);
     const endTime = `${endHour}:${endMin}`;
-    // The end date of a series is its last date ("Last on"), whatever the time.
-    const lastDate =
-      this.mode() === 'recurring' ? this.timing().end?.date : undefined;
-    this.timing.set({
-      ...this.timing(),
-      end: { time: endTime, ...(lastDate && { date: lastDate }) },
-    });
     this.endTime.setValue(endTime);
+    const slot = this.timing();
+    this.timing.set(this.alignExplicitEndDate({
+      ...slot,
+      end: { ...slot.end, time: endTime },
+    }));
     this.emitTimingChanged('setEndTime');
   }
 
   protected onEndTimeChanged(): void {
     const slot = this.timing();
-    this.timing.set({
+    this.timing.set(this.alignExplicitEndDate({
       ...slot,
       end: { ...slot.end, time: this.endTime.value || '' },
-    });
+    }));
     if (isValidaTimeString(this.startTime.value as string)) {
       this.setDuration();
     }

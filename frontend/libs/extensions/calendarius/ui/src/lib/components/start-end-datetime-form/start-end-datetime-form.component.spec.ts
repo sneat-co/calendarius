@@ -260,10 +260,11 @@ describe('StartEndDatetimeFormComponent', () => {
     });
 
     // A single event has the date on which it ends, which the duration sets.
-    it('is not kept for a single event', () => {
+    it('recomputes the end day of a single event', () => {
       setUp('single');
+      component['startDate'].setValue('2027-05-01');
       component['onDurationChanged']();
-      expect(component.timing().end).toEqual({ time: '19:00' });
+      expect(component.timing().end).toEqual({ time: '19:00', date: '2027-05-01' });
     });
   });
 
@@ -304,6 +305,23 @@ describe('StartEndDatetimeFormComponent', () => {
     component['endTime'].setValue('23:30');
     component['onEndTimeChanged']();
     expect(component['displayEndDate']()).toBe('2027-01-04');
+  });
+
+  it('moves an explicit overnight end with the date and recomputes it after an end-time edit', () => {
+    fixture.componentRef.setInput('mode', 'single');
+    fixture.componentRef.setInput('date', undefined);
+    fixture.componentRef.setInput('timing', {
+      start: { date: '2027-06-05', time: '23:00' },
+      end: { date: '2027-06-06', time: '01:00' },
+    });
+    fixture.detectChanges();
+    component['startDate'].setValue('2027-06-09');
+    component['onStartDateChanged']();
+    expect(component.timing().end).toEqual({ date: '2027-06-10', time: '01:00' });
+    component['endTime'].setValue('23:30');
+    component['onEndTimeChanged']();
+    expect(component.timing().end).toEqual({ date: '2027-06-09', time: '23:30' });
+    expect(component['displayEndDate']()).toBe('2027-06-09');
   });
 
   it.each(['recurring', 'single'] as const)(

@@ -54,7 +54,7 @@
     }
   } @else if (original(); as happening) {
     @if (happening.canEdit) {
-      <form [formGroup]="form" (ngSubmit)="review()">
+      <form id="review-happening-edit" [formGroup]="form" (ngSubmit)="review()">
         <ion-item
           ><ion-input
             #titleInput
@@ -184,7 +184,7 @@
             <span>Save<span class="save-suffix"> changes</span></span>
           </ion-button>
         } @else if (original()?.canEdit) {
-          <ion-button [disabled]="busy()" (click)="review()"
+          <ion-button type="submit" form="review-happening-edit" [disabled]="busy()"
             >Review changes</ion-button
           >
         }

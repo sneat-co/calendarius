@@ -114,12 +114,16 @@
     <div class="range">
       <div class="range-row">
         <span>From</span>
-        <ion-input
-          type="date"
-          aria-label="Start date"
-          [formControl]="startDate"
-          (ionChange)="onStartDateChanged()"
-        />
+        @if (date()) {
+          <span>{{ civilDate(startDate.value || undefined) | date: "EEE, d MMM" : "UTC" }}</span>
+        } @else {
+          <ion-input
+            type="date"
+            aria-label="Start date"
+            [formControl]="startDate"
+            (ionChange)="onStartDateChanged()"
+          />
+        }
         <ion-input
           type="time"
           aria-label="Start time"
@@ -131,7 +135,7 @@
       <div class="range-row">
         <span>To</span>
         <span class="end-day">{{
-          (displayEndDate() | date: "EEE, d MMM" : "UTC") ||
+          (civilDate(displayEndDate()) | date: "EEE, d MMM" : "UTC") ||
             "Choose a start date"
         }}</span>
         <ion-input
@@ -164,18 +168,20 @@
           <ion-select-option value="hours">hours</ion-select-option>
         </ion-select>
       </ion-item>
-      <ion-button
-        fill="clear"
-        color="medium"
-        (click)="setStartDate($event, 'today')"
-        >Today</ion-button
-      >
-      <ion-button
-        fill="clear"
-        color="medium"
-        (click)="setStartDate($event, 'tomorrow')"
-        >Tomorrow</ion-button
-      >
+      @if (!date()) {
+        <ion-button
+          fill="clear"
+          color="medium"
+          (click)="setStartDate($event, 'today')"
+          >Today</ion-button
+        >
+        <ion-button
+          fill="clear"
+          color="medium"
+          (click)="setStartDate($event, 'tomorrow')"
+          >Tomorrow</ion-button
+        >
+      }
     </details>
     @if (!isDurationValid) {
       <p class="range-error" role="alert">

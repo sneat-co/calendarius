@@ -366,6 +366,7 @@ func TestHappeningEdit_ExplainsReadOnlySchedules(t *testing.T) {
 		want   string
 	}{
 		{"missing slot", func() { h.Slots = nil }, "complete start and end"},
+		{"multiple slots", func() { h.Slots = map[string]*dbo4calendarius.HappeningSlot{"s1": slot, "s2": slot} }, "multiple time slots"},
 		{"incomplete", func() { h.Slots = map[string]*dbo4calendarius.HappeningSlot{"s1": slot} }, "complete date and time"},
 		{"overnight with offset", func() { slot.TimeZone = "Europe/Dublin"; slot.End.Time = "10:00" }, "time zone"},
 		{"priced", func() { h.Prices = []*dbo4calendarius.HappeningPrice{{}} }, "priced happening"},

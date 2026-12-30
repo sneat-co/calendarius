@@ -1,3 +1,4 @@
+import { civilDate, nextCivilDay } from "../../components/calendar-core";
 import { HttpErrorResponse } from "@angular/common/http";
 import {
   ChangeDetectionStrategy,
@@ -53,6 +54,18 @@ const emptySchedule: IHappeningEditSchedule = {
 
 function dateAndTime(date?: string, time?: string): string {
   return [date, time].filter(Boolean).join(" ");
+}
+
+function scheduleIssue(schedule: IHappeningEditSchedule): string {
+  const { startDate, startTime, endDate, endTime } = schedule;
+  const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  if (!civilDate(startDate) || !civilDate(endDate) ||
+    !clock.test(startTime) || !clock.test(endTime) ||
+    `${endDate}T${endTime}` <= `${startDate}T${startTime}`) {
+    return "Enter a complete date and time range with the end after the start.";
+  }
+  const last = nextCivilDay(startDate);
+  return last && endDate > last ? "This editor supports a single day or two consecutive dates." : "";
 }
 
 @Component({
@@ -314,6 +327,14 @@ export class HappeningTitleModalComponent
         const field = key as keyof IHappeningEditSchedule;
         return schedule[field] !== before.schedule?.[field];
       });
+    if (changeSchedule) {
+      const issue = scheduleIssue(schedule);
+      if (issue) {
+        this.error.set(issue);
+        this.focusCurrentStep();
+        return;
+      }
+    }
     const request: IHappeningEditRequest = {
       spaceID: before.spaceID,
       happeningID: before.happeningID,

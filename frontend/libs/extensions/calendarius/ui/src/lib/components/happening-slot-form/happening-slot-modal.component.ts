@@ -20,7 +20,7 @@ import {
   IonToolbar,
   ModalController,
 } from '@ionic/angular';
-import { emptyHappeningSlot, IHappeningAdjustment, ITiming, IHappeningContext, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
+import { emptyHappeningSlot, ITiming, IHappeningContext, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
 import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import { ISpaceContext } from '@sneat/space-models';
 // import { HappeningService } from '../../services/happening.service';
@@ -56,7 +56,6 @@ export class HappeningSlotModalComponent
   @Input() space?: ISpaceContext;
   @Input({ required: true }) happening!: IHappeningContext;
   @Input() slot = emptyHappeningSlot;
-  @Input() adjustment?: IHappeningAdjustment;
   @Input() dateID?: string;
 
   @Output() readonly happeningSlotChange =
