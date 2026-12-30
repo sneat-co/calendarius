@@ -193,7 +193,7 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 		}
 		sel.Authority = membership
 		selection := sel
-		if r.Action == "status" {
+		if r.Action == "status" && r.Discover {
 			selection.HappeningIDs = nil
 		}
 		schedule, readErr := publicationAgenda(ctx, tx, params, selection, time.Now())

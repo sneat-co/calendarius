@@ -57,6 +57,7 @@ type agenda struct {
 	fallback *time.Location
 
 	ambiguous  map[string]string
+	limited    bool
 	publishing bool
 	items      []agendaItem
 	unreadable []dto4calendarius.AgendaUnreadable

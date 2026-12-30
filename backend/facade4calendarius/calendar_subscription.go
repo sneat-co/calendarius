@@ -132,9 +132,14 @@ func publicationAgenda(ctx context.Context, tx dal.ReadTransaction, params *dal4
 // Only the signed-in member gets the selector and invalid-item warnings.
 // The capability URL returns only the approved projection.
 func (a *agenda) preview(out *dto4calendarius.CalendarConnections) {
+	out.Limited = a.limited
 	out.Zone, out.From, out.To = a.zone.String(), a.from, a.to
 	shown := map[string]bool{}
 	for _, item := range a.items {
+		if len(out.Choices) >= 100 {
+			out.Limited = true
+			break
+		}
 		if item.Status != dto4calendarius.AgendaStatusActive || shown[item.EventID] {
 			continue
 		}
@@ -143,7 +148,10 @@ func (a *agenda) preview(out *dto4calendarius.CalendarConnections) {
 	}
 	for _, u := range a.unreadable {
 		if u.Reason != string(agendaNoDate) {
-			out.Warnings = append(out.Warnings, cmp.Or(u.Title, u.EventID)+" — "+u.Reason)
+			warning := cmp.Or(u.Title, u.EventID) + " — " + u.Reason
+			if !slices.Contains(out.Warnings, warning) {
+				out.Warnings = append(out.Warnings, warning)
+			}
 		}
 	}
 }

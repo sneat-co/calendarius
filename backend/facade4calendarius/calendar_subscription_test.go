@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/calendarius/backend/facade4calendarius"
@@ -457,4 +458,51 @@ func TestPublicationRejectsPartialReads(t *testing.T) {
 		require.Error(t, err, collection)
 		require.Empty(t, snapshot)
 	}
+}
+func TestBriefOnlyCalendar(t *testing.T) {
+	env := newCalendarEnv(t)
+	env.setSpace(envSpace, calendarZone)
+	brief := dbo4calendarius.NewCalendarHappeningBriefFromDbo(weekly("Piano", "10:00", "10:45", "fr"))
+	invalid := dbo4calendarius.NewCalendarHappeningBriefFromDbo(weekly("Warning", "10:00", "10:00", "tu"))
+	space := &dbo4calendarius.CalendariusSpaceDbo{RecurringHappenings: map[string]*dbo4calendarius.CalendarHappeningBrief{"legacy": brief, "bad": invalid}}
+	key := dbo4spaceus.NewSpaceModuleKey(envSpace, const4calendarius.ExtensionID)
+	env.set(key, space)
+	ctx := facade.WithSneatDB(t.Context(), env.db)
+	user := facade.NewContextWithUserID(ctx, envMember)
+	c, _ := fakeCalendarService()
+	cmd := dto4calendarius.CalendarCommand{Action: "status"}
+	cmd.SpaceID = envSpace
+	state, err := c.Command(user, cmd)
+	require.NoError(t, err)
+	require.Len(t, state.Warnings, 1)
+	require.Len(t, state.Choices, 1)
+	require.Equal(t, "Piano", state.Choices[0].Title)
+	cmd.Action = "apple_create"
+	cmd.HappeningIDs = []string{"legacy"}
+	created, err := c.Command(user, cmd)
+	require.NoError(t, err)
+	k := feedToken(t, created.IssuedURL)
+	env.db.failRead = func(col string) error {
+		if col == "query" {
+			return errors.New("unavailable")
+		}
+		return nil
+	}
+	cmd.Action = "status"
+	state, err = c.Command(user, cmd)
+	require.NoError(t, err)
+	require.Empty(t, state.Problem)
+	require.Len(t, state.Choices, 1)
+	snap, err := c.Subscription(ctx, k, time.Now())
+	require.NoError(t, err)
+	require.Contains(t, snap.Body, "BEGIN:VEVENT")
+	cmd.Discover = true
+	state, err = c.Command(user, cmd)
+	require.NoError(t, err)
+	require.NotEmpty(t, state.Problem)
+	env.db.failRead = nil
+	space.RecurringHappenings["legacy"] = nil
+	env.set(key, space)
+	_, err = c.Subscription(ctx, k, time.Now())
+	require.Error(t, err)
 }

@@ -108,8 +108,23 @@
             </button>
           }
           @case ("choose") {
-            <fieldset>
+            <fieldset [disabled]="busy()">
               <legend>What should appear?</legend>
+              @if (state.limited) {
+                <p>
+                  Only part of this large schedule is shown. Choose individual
+                  happenings to keep the selection small.
+                </p>
+              }
+              @if (state.apple?.happeningIDs?.length) {
+                <button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="send('status', true)"
+                >
+                  Show other happenings
+                </button>
+              }
               <label
                 ><input
                   type="checkbox"
@@ -167,12 +182,14 @@
             <button
               type="button"
               class="primary"
-              [disabled]="!all() && !selected().length"
+              [disabled]="busy() || (!all() && !selected().length)"
               (click)="step('confirm')"
             >
               Preview
             </button>
-            <button type="button" (click)="step('status')">Cancel</button>
+            <button type="button" [disabled]="busy()" (click)="step('status')">
+              Cancel
+            </button>
           }
           @case ("confirm") {
             <strong

@@ -10,6 +10,7 @@ type CalendarCommand struct {
 	dto4spaceus.SpaceRequest
 	Action       string `json:"action"`
 	ConnectionID string `json:"connectionID,omitempty"`
+	Discover     bool   `json:"discover,omitempty"`
 	EntireSpace  bool   `json:"entireSpace,omitempty"`
 	// The default is Busy. Details requires an explicit confirmation.
 	ShowTitle    bool     `json:"showTitle,omitempty"`
@@ -42,6 +43,7 @@ func (r CalendarCommand) Validate() error {
 // CalendarConnections contains no provider grants or reusable subscription
 // links. A fresh Apple URL is disclosed once on issue or rotation.
 type CalendarConnections struct {
+	Limited        bool             `json:"limited,omitempty"`
 	OtherLinks     []OtherLink      `json:"otherLinks,omitempty"`
 	Paused         string           `json:"paused,omitempty"`
 	Zone           string           `json:"zone,omitempty"`

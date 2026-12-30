@@ -29,6 +29,7 @@ interface OtherLink {
   spaceID: string;
 }
 interface Status {
+  limited?: boolean;
   otherLinks?: OtherLink[];
   paused?: string;
   appleAvailable: boolean;
@@ -159,7 +160,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.other.set(link);
     this.step("remove");
   }
-  protected send(action: Action) {
+  protected send(action: Action, discover = false) {
     const spaceID = this.spaceID(),
       owner = this.owner(),
       current = this.status()?.apple;
@@ -179,6 +180,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
       spaceID: removing?.spaceID ?? spaceID,
       action,
       connectionID: removing?.id ?? current?.id,
+      ...(discover ? { discover: true } : {}),
       ...(action === "apple_create" || action === "apple_rotate"
         ? {
             entireSpace: this.all(),
@@ -198,7 +200,13 @@ export class CalendarConnectionsComponent implements OnDestroy {
           const retain =
             retry && retry.id === value.apple?.id && !value.problem;
           this.status.set(value);
-          this.step(retain ? retry.phase : "status");
+          this.step(
+            discover && !value.problem
+              ? "choose"
+              : retain
+                ? retry.phase
+                : "status",
+          );
           if (retry && !retain)
             this.notice.set(
               "The connection changed. Check its status before continuing. Replace the link if you lost it.",

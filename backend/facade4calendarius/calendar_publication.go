@@ -3,7 +3,7 @@ package facade4calendarius
 import (
 	"cmp"
 	"context"
-	"errors"
+
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
@@ -15,10 +15,17 @@ import (
 	"slices"
 )
 
+type publicationProblem string
+
+func (p publicationProblem) Error() string { return string(p) }
+
 func (a *agenda) forPublication(sel feedSelection) ([]icalendar.Event, error) {
+	if a.limited && len(sel.HappeningIDs) == 0 {
+		return nil, publicationProblem("Too many entries for an entire Space link. Choose individual happenings from the available selection.")
+	}
 	for _, id := range slices.Sorted(maps.Keys(a.ambiguous)) {
 		if len(sel.HappeningIDs) == 0 || slices.Contains(sel.HappeningIDs, id) {
-			return nil, errors.New("Check the related events for " + a.ambiguous[id] + " or exclude it before sharing. Devices may still show older entries.")
+			return nil, publicationProblem("Check the related events for " + a.ambiguous[id] + " or exclude it before sharing. Devices may still show older entries.")
 		}
 	}
 	return publicationEvents(a.items, sel)
@@ -31,11 +38,13 @@ func (a *agenda) readPublication(ctx context.Context, tx dal.ReadTransaction, se
 	sid := sel.SpaceID
 	ids := slices.Clone(sel.HappeningIDs)
 	entries := map[string]*dbo4calendarius.HappeningDbo{}
+	// An older series can legitimately have only a Space brief. Consult
+	// this single document for both selected and entire-Space feeds.
+	calendar := dal4calendarius.NewCalendariusSpaceEntry(sid)
+	if err := tx.Get(ctx, calendar.Record); err != nil && !record.IsNotFound(err) {
+		return err
+	}
 	if len(ids) == 0 {
-		calendar := dal4calendarius.NewCalendariusSpaceEntry(sid)
-		if err := tx.Get(ctx, calendar.Record); err != nil && !record.IsNotFound(err) {
-			return err
-		}
 		ids = slices.Collect(maps.Keys(calendar.Data.RecurringHappenings))
 		if err := a.publicationSingles(ctx, tx, sid, entries, 10000); err != nil {
 			return err
@@ -51,8 +60,14 @@ func (a *agenda) readPublication(ctx context.Context, tx dal.ReadTransaction, se
 			return err
 		}
 		for _, rec := range batch {
+			id := rec.Key().ID.(string)
 			if rec.Exists() {
-				entries[rec.Key().ID.(string)] = rec.Data().(*dbo4calendarius.HappeningDbo)
+				entries[id] = rec.Data().(*dbo4calendarius.HappeningDbo)
+			} else if brief, present := calendar.Data.RecurringHappenings[id]; present {
+				if brief == nil {
+					return errPrivateCalendar
+				}
+				entries[id] = &dbo4calendarius.HappeningDbo{HappeningBase: brief.HappeningBase}
 			}
 		}
 	}
@@ -96,7 +111,10 @@ func (a *agenda) readPublication(ctx context.Context, tx dal.ReadTransaction, se
 
 func (a *agenda) publicationSingles(ctx context.Context, tx dal.ReadTransaction, sid coretypes.SpaceID, entries map[string]*dbo4calendarius.HappeningDbo, capacity int) error {
 	count := 0
-	for _, builder := range a.singleQueries(sid) {
+	queries := a.singleQueries(sid)
+	// Keep near-term choices available if the historical queries overflow.
+	slices.Reverse(queries)
+	for _, builder := range queries {
 		q := builder.Limit(capacity - count + 1).SelectIntoRecord(func() record.Record {
 			return record.NewRecordWithIncompleteKey(happeningsCollection, reflect.String, new(dbo4calendarius.HappeningDbo))
 		})
@@ -111,7 +129,11 @@ func (a *agenda) publicationSingles(ctx context.Context, tx dal.ReadTransaction,
 				entries[r.Key().ID.(string)] = h
 			}
 		})
-		if err != nil || count > capacity {
+		if count > capacity && err == nil {
+			a.limited = true
+			break
+		}
+		if err != nil {
 			return errPrivateCalendar
 		}
 	}

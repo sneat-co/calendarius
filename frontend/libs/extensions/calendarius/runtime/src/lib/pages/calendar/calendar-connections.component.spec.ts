@@ -160,6 +160,19 @@ describe("Private subscriptions", () => {
     expect(page.textContent).toContain("Link active");
     expect(page.textContent).not.toContain("My links in other Spaces");
   });
+  it("discovers more schedules only when requested", () => {
+    const { post, click, page } = render();
+    post.mockReturnValueOnce(of({ ...status, apple }));
+    click("Calendars");
+    click("Replace link");
+    expect(post).toHaveBeenCalledTimes(1);
+    post.mockReturnValueOnce(of({ ...status, apple, limited: true }));
+    click("Show other");
+    expect(post.mock.calls.at(-1)?.[1].discover).toBe(true);
+    expect(page.textContent).toContain("Only part");
+    click("Preview");
+    expect(page.textContent).toContain("1 selected");
+  });
   it("clears private results on account or Space changes", () => {
     const { post, page, click, check, fixture, set, authUser } = render();
     click("Calendars");
