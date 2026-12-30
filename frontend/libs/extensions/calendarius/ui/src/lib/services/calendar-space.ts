@@ -14,8 +14,8 @@ import {
   map,
   Observable,
   shareReplay,
-  skip,
   Subject,
+  Subscription,
   takeUntil,
 } from 'rxjs';
 import { tap } from 'rxjs/operators';
@@ -30,6 +30,7 @@ import {
 
 export class CalendarSpace {
   private readonly destroyed = new Subject<void>();
+  private seriesSubscription?: Subscription;
 
   public destroy(): void {
     this.destroyed.next();
@@ -39,6 +40,8 @@ export class CalendarSpace {
   public readonly $recurrings = signal<ISpaceRecurrings | undefined>(undefined);
   private readonly _accessDenied = signal(false);
   public readonly $accessDenied = this._accessDenied.asReadonly();
+  private readonly _seriesWatchFailed = signal(false);
+  public readonly $seriesWatchFailed = this._seriesWatchFailed.asReadonly();
 
   public readonly $recurringByWd = signal<Readonly<RecurringsByWeekday>>(
     emptyRecurringsByWeekday(),
@@ -59,8 +62,7 @@ export class CalendarSpace {
   // TODO: consider switching to a computed $recurringSlots signal
   public readonly recurringSlots$: Observable<RecurringSlots> =
     this.calendariusSpace$.pipe(
-      skip(1), // We are not interested in processing the first 'undefined' value of BehaviorSubject
-      filter((calendariusSpace) => !!calendariusSpace), // Not sure if we need this.
+      filter((calendariusSpace) => calendariusSpace !== undefined),
       // TODO: Instead of providing all slots we can provide observables of slots for a specific day
       // That would minimize number of handlers to be called on watching components
       map((calendariusSpace) => groupRecurringSlotsByWeekday(calendariusSpace)),
@@ -81,11 +83,23 @@ export class CalendarSpace {
     // >,
     private readonly contactID?: string,
   ) {
-    this.calendariusSpaceService
+    this.watchSeries();
+  }
+
+  public retrySeries(): void {
+    if (this._seriesWatchFailed() && !this._accessDenied() && this.seriesSubscription?.closed) {
+      this.watchSeries();
+    }
+  }
+
+  private watchSeries(): void {
+    const spaceID = this.spaceID;
+    this.seriesSubscription = this.calendariusSpaceService
       .watchSpaceModuleRecord(spaceID)
       .pipe(takeUntil(this.destroyed))
       .subscribe({
         next: (calendariusSpace) => {
+          this._seriesWatchFailed.set(false);
           const newRH = calendariusSpace.dbo?.recurringHappenings || {};
           this.$recurrings.update((r) =>
             Object.keys(newRH).length === 0 &&
@@ -108,6 +122,8 @@ export class CalendarSpace {
             this.$recurrings.set(undefined);
             this.$recurringByWd.set(emptyRecurringsByWeekday());
             this.setCalendariusSpace({ id: "calendarius", space: { id: spaceID }, dbo: null });
+          } else {
+            this._seriesWatchFailed.set(true);
           }
           this.errorLogger.logErrorHandler(
             `Failed to watch calendarius space record with ID=${spaceID}`,

@@ -1,15 +1,20 @@
 import {
   afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef,
-  inject, Injector, input, signal, viewChild,
+  inject, Injector, input, output, signal, viewChild,
 } from '@angular/core';
+import { IonButton } from '@ionic/angular';
 
 @Component({
   selector: 'sneat-calendar-day-feedback',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IonButton],
   template: `
     @switch (scheduleState()) {
       @case ('stale') {
-        <p class="notice" role="status">Calendar changes may be missing.</p>
+        <div class="notice">
+          <span role="status">Calendar changes may be missing.</span>
+          <ion-button fill="clear" size="small" (click)="retry.emit()">Try again</ion-button>
+        </div>
       }
       @case ('unavailable') {
         <p class="notice" role="status">This calendar is unavailable.</p>
@@ -37,6 +42,7 @@ export class CalendarDayFeedbackComponent {
   readonly spaceID = input<string | undefined>();
   readonly dateID = input<string | undefined>();
   readonly scheduleState = input<'stale' | 'unavailable' | undefined>();
+  readonly retry = output<void>();
   private readonly injector = inject(Injector);
   private readonly announcement = viewChild.required<ElementRef<HTMLElement>>('announcement');
   private readonly result = signal<{ spaceID: string; dateID: string; message: string } | undefined>(undefined);

@@ -5,8 +5,9 @@
     [spaceID]="$space()?.id"
     [dateID]="weekday.day?.dateID"
     [scheduleState]="scheduleState"
+    (retry)="weekday.day?.retrySchedule()"
   />
-  @if (scheduleState !== 'unavailable' && !slots()?.length) {
+  @if (!scheduleState && !slots()?.length) {
     <ion-item [lines]="hideLastBorder() ? 'none' : 'full'">
       @if (!weekday.day || weekday.day.$isLoading()) {
         <ion-spinner name="lines-small" color="medium" slot="start" />

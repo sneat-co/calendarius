@@ -88,7 +88,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   readonly contactusSpace = input.required<IContactusSpaceDboAndID | undefined>();
 
   readonly dateID = input<string | undefined>(undefined);
-  readonly occurrenceMoved = input<() => void>();
+  readonly editorClosed = input<(role?: string) => void>();
   // TODO: Skipped for migration because:
   //  Your application code writes to the input. This prevents migration.
   public readonly slotContext = model<CalendarDaySlot | undefined>(undefined);
@@ -142,8 +142,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
 
   protected readonly shownOccurrenceDate = computed(() => {
     const selected = this.slotContext();
-    const adjustedDate = selected?.movedHere?.start.date ?? selected?.adjustment?.adjustment?.start?.date;
-    return (this.isSeries() ? civilDate(adjustedDate) : undefined) ?? this.occurrenceDate();
+    return civilDate(selected?.movedHere?.start.date) ?? this.occurrenceDate();
   });
 
   protected readonly matchingSelection = computed(() => {
@@ -273,8 +272,11 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     }
     const shown = this.shownAdjustment();
     const current = view.adjustment;
-    return !!shown && !!current && Object.keys(shown).every(key =>
-      shown[key as keyof ISlotTimingAdjustment] === current[key as keyof ISlotTimingAdjustment]);
+    if (view.date !== this.occurrenceDateID() || view.schedule.startDate !== this.dateID() || !shown || !current) {
+      return false;
+    }
+    const fields = new Set([...Object.keys(shown), ...Object.keys(current)] as (keyof ISlotTimingAdjustment)[]);
+    return [...fields].every((field) => shown[field] === current[field]);
   }
 
   protected cancelAdjustment(event: Event): void {
@@ -325,24 +327,27 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       return;
     }
     const dateID = this.occurrenceDateID();
-    const occurrenceMoved = this.occurrenceMoved();
+    const editorClosed = this.editorClosed();
     const recurring: EditRecurringSlotParams | undefined = dateID && editMode !== 'one-off'
       ? {
           dateID: dateID,
           adjustment: slotContext?.adjustment,
           editMode,
-          ...(editMode === 'single' && occurrenceMoved ? { occurrenceMoved } : {}),
         }
       : undefined;
     try {
-      await this.popoverController.dismiss();
+      if (await this.popoverController.dismiss(undefined, 'editing') === false) {
+        return;
+      }
       await this.happeningSlotModalService.editSingleHappeningSlot(
         event,
         slotContext.happening,
         recurring,
         slotContext?.slot,
+        editorClosed,
       );
     } catch (error) {
+      editorClosed?.();
       this.errorLogger.logError(error, 'Could not open the calendar slot editor');
     }
   }
@@ -638,7 +643,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       [contactusSpace]="contactusSpace"
       [slotContext]="slotContext"
       [dateID]="dateID"
-      [occurrenceMoved]="occurrenceMoved"
+      [editorClosed]="editorClosed"
     />
   `,
 })
@@ -647,5 +652,5 @@ export class SlotContextPopoverComponent {
   @Input() contactusSpace?: IContactusSpaceDboAndID;
   @Input() slotContext?: CalendarDaySlot;
   @Input() dateID?: string;
-  @Input() occurrenceMoved?: () => void;
+  @Input() editorClosed?: (role?: string) => void;
 }

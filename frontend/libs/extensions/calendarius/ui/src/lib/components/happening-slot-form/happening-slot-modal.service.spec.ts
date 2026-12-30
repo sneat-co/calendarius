@@ -15,6 +15,22 @@ describe('HappeningSlotModalService', () => {
   it('should be created', () => {
     expect(TestBed.inject(HappeningSlotModalService)).toBeTruthy();
   });
+
+  it.each(['cancel', 'occurrence-moved', undefined])('reports dismissal only after the editor closes (%s)', async (role) => {
+    const service = TestBed.inject(HappeningSlotModalService);
+    const create = vi.mocked(TestBed.inject(ModalController).create);
+    const { promise, resolve } = Promise.withResolvers<{ role?: string }>();
+    const present = vi.fn().mockResolvedValue(undefined);
+    create.mockResolvedValue({ present, onDidDismiss: () => promise } as unknown as HTMLIonModalElement);
+    const closed = vi.fn();
+
+    await service.editSingleHappeningSlot(new Event('click'), { id: 'event', space: { id: 'family' } }, undefined, undefined, closed);
+    expect(present).toHaveBeenCalledOnce();
+    expect(closed).not.toHaveBeenCalled();
+    resolve({ role });
+    await promise;
+    expect(closed).toHaveBeenCalledWith(role);
+  });
   it.each(['single', 'series'] as const)(
     'passes the occurrence date only for the single edit scope (%s)',
     async (editMode) => {

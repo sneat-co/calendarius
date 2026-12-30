@@ -1,4 +1,4 @@
-import { effect, Signal, signal, untracked } from "@angular/core";
+import { computed, effect, Signal, signal, untracked } from "@angular/core";
 import { dateToIso } from "@sneat/core";
 import { IErrorLogger } from "@sneat/core";
 import { ISpaceContext } from "@sneat/space-models";
@@ -35,6 +35,8 @@ import { runInInjectionContext, Injector, EffectRef } from "@angular/core";
 export interface ICalendarDayInput {
   readonly spaceID: string; // Should we use observable on ISpaceContext as we might want to use space settings?
   readonly $accessDenied?: Signal<boolean>;
+  readonly $seriesWatchFailed?: Signal<boolean>;
+  readonly retrySeries?: () => void;
   readonly $recurringSlots: Signal<RecurringSlots | undefined>;
 
   // Probably can be made obsolete - to be replaced with `$recurringSlots`,
@@ -63,8 +65,15 @@ export class CalendarDay {
   private readonly _isLoading = signal(true);
 
   public readonly $isLoading = this._isLoading.asReadonly();
-  private readonly _scheduleState = signal<"stale" | "unavailable" | undefined>(undefined);
-  public readonly $scheduleState = this._scheduleState.asReadonly();
+  private readonly _accessDenied = signal(false);
+  private readonly _dayWatchFailed = signal(false);
+  public readonly $scheduleState = computed<"stale" | "unavailable" | undefined>(() => {
+    const input = this.$inputs()[0];
+    if (this._accessDenied() || input?.$accessDenied?.()) {
+      return "unavailable";
+    }
+    return this._dayWatchFailed() || input?.$seriesWatchFailed?.() ? "stale" : undefined;
+  });
 
   // private readonly $slots = signal<ISlotUIContext[] | undefined>(undefined);
 
@@ -86,6 +95,7 @@ export class CalendarDay {
   }
 
   private readonly subscriptions: Subscription[] = [];
+  private daySubscription?: Subscription;
 
   private effectRef?: EffectRef;
 
@@ -121,7 +131,8 @@ export class CalendarDay {
           this.calendarDayDbo = undefined;
           this._slots.next(undefined);
           this._isLoading.set(true);
-          this._scheduleState.set(undefined);
+          this._accessDenied.set(false);
+          this._dayWatchFailed.set(false);
           if (accessDenied) {
             this.clearUnavailableDay();
           } else if (input?.spaceID) {
@@ -145,6 +156,8 @@ export class CalendarDay {
   }
 
   private unsubscribeFromInputs(): void {
+    this.daySubscription?.unsubscribe();
+    this.daySubscription = undefined;
     this.subscriptions.forEach((subscription) => subscription.unsubscribe());
     this.subscriptions.length = 0;
   }
@@ -154,19 +167,32 @@ export class CalendarDay {
     this.calendarDayDbo = undefined;
     this._slots.next(undefined);
     this._isLoading.set(false);
-    this._scheduleState.set("unavailable");
+    this._accessDenied.set(true);
+  }
+
+  public retrySchedule(): void {
+    const input = this.activeInput;
+    if (!input || input !== this.$inputs()[0] || this.$scheduleState() !== "stale") {
+      return;
+    }
+    if (this._dayWatchFailed() && this.daySubscription?.closed) {
+      this.subscribeForCalendarDay(input.spaceID);
+    }
+    if (this.$scheduleState() === "stale") {
+      input.retrySeries?.();
+    }
   }
 
   private readonly subscribeForCalendarDay = (spaceID: string): void => {
-    this.subscriptions.push(
-      this.calendarDayService
+    this.daySubscription = this.calendarDayService
         .watchSpaceDay({ id: spaceID }, this.dateID)
         .pipe(takeUntil(this.destroyed$))
         .subscribe({
           next: (calendarDay) => {
-            if (this._scheduleState() === "unavailable") {
+            if (this.$scheduleState() === "unavailable") {
               return;
             }
+            this._dayWatchFailed.set(false);
             const dbo = calendarDay?.dbo ?? null;
             if (this.calendarDayDbo !== dbo) {
               this.calendarDayDbo = dbo;
@@ -180,16 +206,11 @@ export class CalendarDay {
             })(error);
             if (isCalendarAccessDenied(error)) {
               this.clearUnavailableDay();
-            } else if (this._scheduleState() !== "unavailable") {
-              this._scheduleState.set("stale");
-              if (this.calendarDayDbo === undefined) {
-                this.calendarDayDbo = null;
-                this.joinRecurringsWithSinglesAndEmit();
-              }
+            } else if (this.$scheduleState() !== "unavailable") {
+              this._dayWatchFailed.set(true);
             }
           },
-        }),
-    );
+        });
   };
 
   private readonly subscribeForSingles = (spaceID: string): void => {
@@ -225,7 +246,7 @@ export class CalendarDay {
   private readonly processSingles = (
     singleHappenings: IHappeningContext[],
   ): void => {
-    if (this._scheduleState() === "unavailable") {
+    if (this.$scheduleState() === "unavailable") {
       return;
     }
     try {
@@ -276,9 +297,7 @@ export class CalendarDay {
   };
 
   private joinRecurringsWithSinglesAndEmit(): void {
-    // Wait for the day snapshot before rendering recurring slots. A base
-    // occurrence might already have been canceled or moved off this date.
-    if (this._scheduleState() === "unavailable" || this.calendarDayDbo === undefined) {
+    if (this.$scheduleState() === "unavailable") {
       return;
     }
     const input = this.activeInput;
@@ -287,6 +306,12 @@ export class CalendarDay {
     }
     const recurring = input?.$recurringSlots() as RecurringSlotsWithMonthly | undefined;
     const slots: CalendarDaySlot[] = [...(this.singles ?? [])];
+    if (!recurring || this.calendarDayDbo === undefined) {
+      // One-offs can render independently. Wait for both snapshots before
+      // claiming the recurring schedule is complete or that the day is empty.
+      this._slots.next(slots.length ? slots.sort(sortSlotItems) : undefined);
+      return;
+    }
     const baseSlots = [
       ...(recurring?.byWeekday[this.wd] ?? []),
       ...(recurring?.monthly?.filter((slot) => monthlySlotOccursOn(slot, this.dateID)) ?? []),
@@ -294,8 +319,11 @@ export class CalendarDay {
     for (const slot of baseSlots) {
       const adjustment = this.calendarDayDbo?.happeningAdjustments?.[slot.happening.id]
         ?.slots?.[slot.slot.id];
-      const adjustedDate = adjustment?.adjustment?.start?.date;
-      if (adjustedDate && adjustedDate !== this.dateID) {
+      const timing = adjustment?.adjustment;
+      // Match the backend's HasMovedDestination: old source-only adjustments
+      // can contain a copied date without a normalized destination.
+      if (timing?.start?.date && timing.start.date !== this.dateID && timing.end?.date
+        && "timeZone" in timing && typeof timing.timeZone === "string" && timing.timeZone) {
         continue;
       }
       // Reservations and applied request IDs do not change the displayed slot.

@@ -34,8 +34,9 @@
   [spaceID]="$space()?.id"
   [dateID]="day?.dateID"
   [scheduleState]="scheduleState"
+  (retry)="day?.retrySchedule()"
 />
-@if (scheduleState !== 'unavailable' && (!day || day.$isLoading())) {
+@if (!scheduleState && (!day || day.$isLoading()) && !slots?.length) {
   <ion-item>
     <ion-label color="medium" style="font-style: italic"
       >Loading data for {{ weekday.longTitle }} isLoading={{
@@ -55,10 +56,12 @@
       />
     }
   } @empty {
-    <ion-item lines="full">
-      <ion-label color="medium" style="font-style: italic"
-        >Nothing scheduled yet for {{ weekday.longTitle }}.
-      </ion-label>
-    </ion-item>
+    @if (!scheduleState) {
+      <ion-item lines="full">
+        <ion-label color="medium" style="font-style: italic"
+          >Nothing scheduled yet for {{ weekday.longTitle }}.
+        </ion-label>
+      </ion-item>
+    }
   }
 }

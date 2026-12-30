@@ -144,6 +144,12 @@ export class DaySlotItemComponent extends WithSpaceInput {
         feedback?.announceRemoval(slot.happening.space.id, dateID, message);
       }
     };
+    const refocusTrigger = () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
+        const button = trigger.shadowRoot?.querySelector('button') ?? trigger;
+        button.focus();
+      }
+    };
     try {
       // Load the occurrence actions only when opened.
       const { SlotContextPopoverComponent } = await import('./slot-context-menu.component');
@@ -154,7 +160,13 @@ export class DaySlotItemComponent extends WithSpaceInput {
           contactusSpace: this.contactusSpace(),
           slotContext: slot,
           dateID,
-          occurrenceMoved: () => announceRemoval('Occurrence moved to another day.'),
+          editorClosed: (role?: string) => {
+            if (role === 'occurrence-moved') {
+              announceRemoval('Occurrence moved to another day.');
+            } else {
+              refocusTrigger();
+            }
+          },
         },
         event,
       };
@@ -166,9 +178,8 @@ export class DaySlotItemComponent extends WithSpaceInput {
         announceRemoval('Original date and time restored.');
       } else if (role === 'slot-deleted') {
         announceRemoval('Time slot deleted.');
-      } else if (trigger instanceof HTMLElement && trigger.isConnected) {
-        const button = trigger.shadowRoot?.querySelector('button') ?? trigger;
-        button.focus();
+      } else if (role !== 'editing') {
+        refocusTrigger();
       }
     } catch (error) {
       this.errorLogger.logError(error, 'Could not open calendar actions');

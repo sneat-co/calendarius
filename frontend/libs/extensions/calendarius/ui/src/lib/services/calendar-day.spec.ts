@@ -4,6 +4,8 @@ import { IErrorLogger } from "@sneat/core";
 import { CalendarDay, ICalendarDayInput } from "./calendar-day";
 import { HappeningService } from "./happening.service";
 import { CalendarDayService } from "./calendar-day.service";
+import { CalendarSpace } from "./calendar-space";
+import { CalendariusSpaceService } from "./calendarius-space.service";
 import { BehaviorSubject, NEVER, of, Subject } from "rxjs";
 import {
   HappeningStatus,
@@ -343,34 +345,56 @@ describe("CalendarDay", () => {
       timeZone: "Europe/Dublin",
     };
 
-    function group(
+    function seriesSnapshot(
       slot?: IHappeningSlot,
       status: HappeningStatus = "active",
-    ): RecurringSlotsWithMonthly {
+    ) {
       const lesson: IHappeningBrief = {
         type: "recurring", kind: "activity", title: "Piano lesson", status,
         slots: slot ? { weekly: slot } : {},
       };
-      return groupRecurringSlotsByWeekday({
+      return {
         id: "calendarius", space, dbo: { recurringHappenings: { lesson } },
-      });
+      };
+    }
+
+    function group(slot?: IHappeningSlot, status?: HappeningStatus): RecurringSlotsWithMonthly {
+      return groupRecurringSlotsByWeekday(seriesSnapshot(slot, status));
+    }
+
+    function normalizedTiming(move: IMovedHere) {
+      return { repeats: "once" as const, start: move.start, end: move.end, timeZone: move.timeZone };
     }
 
     function createCalendar(
       snapshots: Record<string, CalendarDayDboWithMoves>,
       initialSlots: RecurringSlotsWithMonthly,
+      watchSeries?: () => Subject<ReturnType<typeof seriesSnapshot>>,
     ) {
+      const errorLogger = { logError: vi.fn(), logErrorHandler: () => vi.fn() } as unknown as IErrorLogger;
+      const series = watchSeries && new CalendarSpace(
+        space.id,
+        { watchSpaceModuleRecord: watchSeries } as unknown as CalendariusSpaceService,
+        errorLogger,
+      );
       const $recurringSlots = signal(initialSlots);
       const recurringSlots$ = new BehaviorSubject(initialSlots);
       const inputs = signal<readonly ICalendarDayInput[]>([
-        { spaceID: space.id, $recurringSlots, recurringSlots$ },
+        series ? {
+          spaceID: space.id,
+          $recurringSlots: series.$recurringSlots,
+          recurringSlots$: series.recurringSlots$,
+          $seriesWatchFailed: series.$seriesWatchFailed,
+          $accessDenied: series.$accessDenied,
+          retrySeries: () => series.retrySeries(),
+        } : { spaceID: space.id, $recurringSlots, recurringSlots$ },
       ]);
       const watchSinglesOnSpecificDay = vi.fn(() => of([]));
       const bySpaceAndDay = new Map<string, BehaviorSubject<{ id: string; dbo: CalendarDayDboWithMoves | null }>>();
       const daySnapshot = (spaceID: string, id: string) => {
         const key = spaceID + ":" + id;
         const existing = bySpaceAndDay.get(key);
-        if (existing) {
+        if (existing && !existing.hasError) {
           return existing;
         }
         const created = new BehaviorSubject({ id, dbo: spaceID === space.id ? snapshots[id] ?? null : null });
@@ -384,7 +408,7 @@ describe("CalendarDay", () => {
           new Date(id + "T12:00:00"),
           TestBed.inject(Injector),
           inputs,
-          { logError: vi.fn(), logErrorHandler: () => vi.fn() } as unknown as IErrorLogger,
+          errorLogger,
           { watchSinglesOnSpecificDay } as unknown as HappeningService,
           { watchSpaceDay } as unknown as CalendarDayService,
         );
@@ -408,7 +432,10 @@ describe("CalendarDay", () => {
           recurringSlots$.next(slots);
           TestBed.tick();
         },
-        destroy: () => days.forEach((day) => day.destroy()),
+        destroy: () => {
+          days.forEach((day) => day.destroy());
+          series?.destroy();
+        },
       };
     }
 
@@ -419,7 +446,7 @@ describe("CalendarDay", () => {
         const calendar = createCalendar({
           [sourceDate]: {
             happeningAdjustments: { lesson: { slots: {
-              weekly: { adjustment: { repeats: "once", start: entry.start, end: entry.end } },
+              weekly: { adjustment: normalizedTiming(entry) },
             } } },
           },
           [date]: { happeningAdjustments: {}, movedHere: [entry, entry] },
@@ -437,6 +464,53 @@ describe("CalendarDay", () => {
         calendar.destroy();
       },
     );
+
+    it("keeps a legacy source-only adjustment with a copied date on the original Sunday", () => {
+      const calendar = createCalendar({
+        [sourceDate]: { happeningAdjustments: { lesson: { slots: {
+          weekly: { adjustment: { repeats: "once", start: moved.start, end: { time: moved.end.time } } },
+        } } } },
+      }, group(weekly));
+      const source = calendar.open(sourceDate);
+      expect(source.slots?.map(({ title }) => title)).toEqual(["Piano lesson"]);
+      expect(calendar.open(destinationDate).slots).toEqual([]);
+      calendar.destroy();
+    });
+
+    it.each(["early", "delayed", "failed"])("resolves incoming moves against the actual CalendarSpace feed (%s)", (order) => {
+      const first = new Subject<ReturnType<typeof seriesSnapshot>>();
+      const retry = new Subject<ReturnType<typeof seriesSnapshot>>();
+      const watchSeries = vi.fn(() => first).mockReturnValueOnce(first).mockReturnValueOnce(retry);
+      const calendar = createCalendar({
+        [destinationDate]: { happeningAdjustments: {}, movedHere: [moved] },
+      }, group(), watchSeries);
+      const snapshot = seriesSnapshot(weekly);
+      if (order === "early") {
+        first.next(snapshot);
+      }
+
+      const destination = calendar.open(destinationDate);
+      if (order !== "early") {
+        expect(destination.slots).toBeUndefined();
+        expect(destination.$isLoading()).toBe(true);
+      }
+      if (order === "failed") {
+        first.error({ code: "unavailable" });
+        expect(destination.$scheduleState()).toBe("stale");
+        expect(destination.slots).toBeUndefined();
+        destination.retrySchedule();
+        destination.retrySchedule();
+        expect(watchSeries).toHaveBeenCalledTimes(2);
+        retry.next(snapshot);
+      } else if (order === "delayed") {
+        first.next(snapshot);
+      }
+      expect(destination.slots?.map(({ movedHere }) => movedHere)).toEqual([moved]);
+      expect(destination.$isLoading()).toBe(false);
+      expect(destination.$scheduleState()).toBeUndefined();
+      expect(calendar.watchSpaceDay.mock.calls).toEqual([[space, destinationDate]]);
+      calendar.destroy();
+    });
 
     it("keeps an ordinary occurrence and two incoming lessons distinct and drops deleted series or slots", () => {
       const canceled = { ...moved, originalDate: "2027-01-10", canceled: true } as const;
@@ -483,7 +557,7 @@ describe("CalendarDay", () => {
       const calendar = createCalendar({
         [destinationDate]: { happeningAdjustments: {}, movedHere: [moved] },
         [sourceDate]: { happeningAdjustments: { lesson: { slots: {
-          weekly: { adjustment: { repeats: "once", start: moved.start, end: moved.end } },
+          weekly: { adjustment: normalizedTiming(moved) },
         } } } },
       }, group(weekly));
       const destination = calendar.open(destinationDate);
@@ -499,6 +573,10 @@ describe("CalendarDay", () => {
       expect(source.slots).toEqual([]);
       expect(destination.$scheduleState()).toBe("stale");
       expect(source.$scheduleState()).toBe("stale");
+      destination.retrySchedule();
+      expect(destination.$scheduleState()).toBeUndefined();
+      expect(destination.slots?.[0].movedHere).toEqual(moved);
+      expect(calendar.watchSpaceDay.mock.calls).toEqual([[space, destinationDate], [space, sourceDate], [space, destinationDate]]);
       calendar.destroy();
     });
 
@@ -526,7 +604,7 @@ describe("CalendarDay", () => {
       expect(day.slots).toHaveLength(1);
 
       calendar.leaveSpace("another-space");
-      expect(day.slots).toEqual([]);
+      expect(day.slots).toBeUndefined();
       expect(calendar.daySnapshot(space.id, destinationDate).observed).toBe(false);
       expect(calendar.watchSpaceDay.mock.lastCall).toEqual([{ id: "another-space" }, destinationDate]);
 

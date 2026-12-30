@@ -233,6 +233,7 @@ describe('SlotContextMenuComponent', () => {
       event, expect.objectContaining({ id: 'h1' }),
       expect.objectContaining({ dateID: '2027-01-03', editMode: 'single' }),
       expect.objectContaining({ id: 'slot1' }),
+      undefined,
     );
     const service = TestBed.inject(HappeningService);
     const target = { spaceID: 'space1', happeningID: 'h1', slotID: 'slot1', date: '2027-01-03' };
@@ -289,7 +290,21 @@ describe('SlotContextMenuComponent', () => {
     expect(service.revokeHappeningCancellation).toHaveBeenCalledWith({ spaceID: 'space1', happeningID: 'h1' });
   });
 
-  it.each([false, true])('restores only the timing that was shown (changed: %s)', (changed) => {
+  it('dismisses the popover as editing before handing focus to the modal', async () => {
+    selectMovedLesson();
+    const editorClosed = vi.fn();
+    fixture.componentRef.setInput('editorClosed', editorClosed);
+    await component['edit'](new Event('click'), 'single');
+    const dismiss = vi.mocked(TestBed.inject(PopoverController).dismiss);
+    const edit = vi.mocked(TestBed.inject(HappeningSlotModalService).editSingleHappeningSlot);
+    expect(dismiss).toHaveBeenCalledWith(undefined, 'editing');
+    expect(dismiss.mock.invocationCallOrder[0]).toBeLessThan(edit.mock.invocationCallOrder[0]);
+    expect(edit.mock.calls[0][4]).toBe(editorClosed);
+  });
+
+  it.each(['unchanged', 'another time', 'concurrent move', 'different original date'])(
+    'restores only the shown time adjustment (%s)',
+    (change) => {
     selectSeries();
     const selected = component.slotContext();
     if (!selected) {
@@ -301,17 +316,22 @@ describe('SlotContextMenuComponent', () => {
       } },
     });
     const service = TestBed.inject(HappeningService);
+    const concurrentMove = change === 'concurrent move';
+    const movedDate = concurrentMove ? '2027-07-07' : '';
     const adjustment = {
-      startDate: '', startTime: '12:15', endDate: '', endTime: changed ? '13:30' : '13:15',
+      startDate: movedDate, startTime: '12:15', endDate: movedDate,
+      endTime: change === 'another time' ? '13:30' : '13:15',
       durationInMinutes: 0,
     };
     const target = { spaceID: 'space1', happeningID: 'h1', slotID: 'slot1', date: '2027-07-04' };
     vi.mocked(service.getSlotTiming).mockReturnValueOnce(of({
-      ...target, revision: 'latest', canRestore: true, schedule: adjustment, adjustment,
+      ...target, date: change === 'different original date' ? '2027-07-11' : target.date,
+      revision: 'latest', canRestore: true, adjustment,
+      schedule: { ...adjustment, startDate: movedDate || target.date, endDate: movedDate || target.date },
     }));
     component['cancelAdjustment'](new Event('click'));
     expect(service.getSlotTiming).toHaveBeenCalledWith(target);
-    if (changed) {
+    if (change !== 'unchanged') {
       expect(service.saveSlotTiming).not.toHaveBeenCalled();
       expect(component['adjustmentError']()).toContain('Close and reopen');
     } else {

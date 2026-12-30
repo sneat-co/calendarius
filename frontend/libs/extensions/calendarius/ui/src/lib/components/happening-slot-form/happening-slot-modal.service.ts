@@ -7,7 +7,6 @@ export interface EditRecurringSlotParams {
   dateID: string;
   editMode: 'series' | 'single';
   adjustment?: ISlotAdjustment;
-  occurrenceMoved?: () => void;
 }
 
 function clockMinutes(time?: string): number | undefined {
@@ -49,6 +48,7 @@ export class HappeningSlotModalService {
     happening: IHappeningContext,
     recurring?: EditRecurringSlotParams,
     slot?: IHappeningSlotWithID,
+    editorClosed?: (role?: string) => void,
   ): Promise<void> {
     // console.log('editSingleHappeningSlot()', happening, recurring, slot);
     event.stopPropagation();
@@ -78,15 +78,10 @@ export class HappeningSlotModalService {
         ...(dateID ? { dateID } : {}),
       },
     });
-    await modal.present();
-    if (dateID && recurring?.occurrenceMoved) {
-      const occurrenceMoved = recurring.occurrenceMoved;
-      void modal.onDidDismiss().then(({ role }) => {
-        if (role === 'occurrence-moved') {
-          occurrenceMoved();
-        }
-      });
+    if (editorClosed) {
+      void modal.onDidDismiss().then(({ role }) => editorClosed(role));
     }
+    await modal.present();
   }
 }
 
