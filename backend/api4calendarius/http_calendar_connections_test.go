@@ -32,15 +32,27 @@ func TestCalendarControlAndSubscription(t *testing.T) {
 				w.WriteHeader(status)
 				return nil, errors.New("no user")
 			}
-			cmd := r.(*dto4calendarius.CalendarCommand)
-			cmd.SpaceID, cmd.Action = "family", "status"
+			if cmd, ok := r.(*dto4calendarius.CalendarCommand); ok {
+				cmd.SpaceID, cmd.Action = "family", "status"
+			}
 			return facade.NewContextWithUserID(context.Background(), "u1"), nil
 		}
 		w = httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v0/calendar/connections", nil))
 		require.Equal(t, status, w.Code)
 		require.Contains(t, w.Header().Get("Cache-Control"), "no-store")
+		w = httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v0/calendar/google", nil))
+		require.GreaterOrEqual(t, w.Code, 400)
 	}
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v0/calendar/google/callback?code=private", nil))
+	require.Equal(t, 404, w.Code)
+	w = httptest.NewRecorder()
+	googleCallback(w, "https://app.example")
+	require.Contains(t, w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'")
+	require.Contains(t, w.Body.String(), "https://app.example")
+	require.Contains(t, w.Body.String(), "replaceState")
 	response := facade4calendarius.CalendarSnapshot{Body: "private", ETag: "test"}
 	for _, status := range []int{200, 304, 503} {
 		var e error

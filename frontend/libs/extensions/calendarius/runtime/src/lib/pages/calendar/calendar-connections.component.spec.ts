@@ -193,6 +193,113 @@ describe("Private subscriptions", () => {
     expect(page.textContent).toContain("10:00 UTC");
     expect(page.textContent).not.toContain("Nothing scheduled");
   });
+  it("binds the popup to this attempt and waits for explicit outbound consent", () => {
+    const { post, click, page, fixture, check } = render();
+    const popup = {
+      location: { replace: vi.fn() },
+      closed: false,
+      close: vi.fn(),
+    };
+    vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+    const google = { id: "g", connected: true, email: "owner@example.com" };
+    post.mockReturnValueOnce(of({ ...status, google: { id: "" } }));
+    click("Calendars");
+    post.mockReturnValueOnce(
+      of({
+        status: { id: "pending" },
+        authorizationURL:
+          "https://accounts.google.com/o/oauth2/v2/auth?state=s",
+        redirectOrigin: "https://api.example",
+      }),
+    );
+    click("Connect Google");
+    expect(popup.location.replace).toHaveBeenCalledTimes(1);
+    const reply = (origin: string, state: string) => {
+      const event = new Event("message");
+      Object.assign(event, {
+        origin,
+        source: popup,
+        data: { type: "sneat-calendar", code: "one-use", state },
+      });
+      window.dispatchEvent(event);
+      fixture.detectChanges();
+    };
+    reply("https://elsewhere.example", "s");
+    reply("https://api.example", "stale");
+    expect(post).toHaveBeenCalledTimes(2);
+    post.mockReturnValueOnce(of({ status: google }));
+    reply("https://api.example", "s");
+    reply("https://api.example", "s");
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(post.mock.calls.at(-1)?.[1]).toMatchObject({
+      connectionID: "pending",
+      action: "finish",
+      state: "s",
+    });
+    expect(page.textContent).toContain("not being shared");
+    post.mockReturnValue(of({ ...status, google }));
+    click("Show in Google");
+    check(1);
+    click("Preview");
+    expect(page.textContent).not.toContain("Private piano");
+    expect(page.textContent).toContain("owner@example.com");
+    post.mockReturnValueOnce(
+      of({ status: { ...google, id: "updated", publishing: true } }),
+    );
+    click("Share with Google");
+    expect(post.mock.calls.at(-1)?.[1]).toMatchObject({
+      connectionID: "g",
+      action: "publish",
+      showTitle: false,
+      entireSpace: false,
+      happeningIDs: ["piano"],
+    });
+    expect(page.textContent).toContain("Sharing saved");
+  });
+  it("requires a deliberate second route and checks for account changes", () => {
+    const { post, click, page, check, button } = render();
+    post.mockReturnValue(
+      of({ ...status, google: { id: "g", connected: true }, apple }),
+    );
+    click("Calendars");
+    click("Show in Google");
+    check(0);
+    click("Preview");
+    expect(button("Share with Google").disabled).toBe(true);
+    check(0);
+    expect(button("Share with Google").disabled).toBe(false);
+    click("Back");
+    click("Cancel");
+    click("Disconnect Google");
+    click("Cancel");
+    expect(page.textContent).toContain("Show in Google");
+    expect(post.mock.calls.every((c) => c[1].action === "status")).toBe(true);
+  });
+  it("cleans up cancelled and blocked sign-in", () => {
+    const { post, click, page } = render();
+    post.mockReturnValue(of({ ...status, google: { id: "" } }));
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    click("Calendars");
+    click("Connect Google");
+    expect(page.textContent).toContain("Allow pop-ups");
+    expect(post).toHaveBeenCalledTimes(1);
+    const popup = {
+      location: { replace: vi.fn() },
+      closed: false,
+      close: vi.fn(),
+    };
+    open.mockReturnValue(popup as unknown as Window);
+    post.mockReturnValueOnce(
+      of({
+        status: { id: "pending" },
+        authorizationURL: "https://accounts.google.com/?state=s",
+        redirectOrigin: "https://api.example",
+      }),
+    );
+    click("Connect Google");
+    click("Close");
+    expect(popup.close).toHaveBeenCalled();
+  });
   it("requires a fresh edit if discovery races a rotation", () => {
     const { post, click, page } = render();
     post.mockReturnValueOnce(of({ ...status, apple }));

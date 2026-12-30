@@ -1,0 +1,34 @@
+package facade4calendarius
+
+import (
+	"testing"
+	"time"
+
+	"github.com/sneat-co/calendarius/backend/internal/googlecal"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCheckpoint(t *testing.T) {
+	now := time.Now()
+	g := googleSettings{Delivery: deliveryState{Generation: "g"}, Selections: []googleSelection{{Selection: feedSelection{SpaceID: "family"}}}}
+	require.Contains(t, g.status("family", now).Problem, "overdue")
+	require.Equal(t, 1, g.status("elsewhere", now).OtherSpaces)
+	g.checkpoint(0, now, false, publicationProblem("ambiguous"))
+	require.Equal(t, "ambiguous", g.Selections[0].Problem)
+	c := CalendarConnections{}
+	c.runBatch(t.Context(), nil, "u", &g, now.Add(24*time.Hour))
+	require.Empty(t, g.Delivery.Generation)
+	g.Selections[0].Failed = time.Time{}
+	g.Selections[0].Stopping = now
+	g.Delivery.Generation = "next"
+	g.checkpoint(0, now, false, nil)
+	g.checkpoint(0, now.Add(time.Minute), true, nil)
+	require.Zero(t, g.Selections[0].Cleared)
+	g.checkpoint(0, now.Add(2*time.Minute), false, nil)
+	g.checkpoint(0, now.Add(3*time.Minute), false, nil)
+	require.Empty(t, g.Selections)
+	require.Empty(t, g.Delivery.Generation)
+	g.Reader = googlecal.Grant{}
+	c.revoke(t.Context(), &g, now)
+	require.Empty(t, g.Delivery.Problem)
+}

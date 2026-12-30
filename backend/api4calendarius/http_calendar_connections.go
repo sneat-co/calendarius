@@ -16,6 +16,7 @@ import (
 // from the read-only capability URL consumed by calendar clients.
 func RegisterCalendarRoutes(c facade4calendarius.CalendarConnections) func(extension.HTTPHandleFunc) {
 	return func(handle extension.HTTPHandleFunc) {
+		registerGoogle(handle, c)
 		handle(http.MethodPost, "/v0/calendar/connections", func(w http.ResponseWriter, r *http.Request) {
 			protectCalendar(w)
 			var cmd dto4calendarius.CalendarCommand
