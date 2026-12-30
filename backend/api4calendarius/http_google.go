@@ -34,6 +34,16 @@ if(window.opener)window.opener.postMessage({type:"sneat-calendar",state:result.g
 }
 func registerGoogle(handle extension.HTTPHandleFunc, c facade4calendarius.CalendarConnections) {
 	handle(http.MethodGet, "/v0/calendar/google/callback", func(w http.ResponseWriter, _ *http.Request) { googleCallback(w, c.GoogleOrigin()) })
+	handle(http.MethodPost, "/v0/calendar/link", func(w http.ResponseWriter, r *http.Request) {
+		protectCalendar(w)
+		var cmd dto4calendarius.CalendarLinkCommand
+		ctx, err := apicore.VerifyAuthenticatedRequestAndDecodeBody(w, r, verify.DefaultJsonWithAuthRequired, &cmd)
+		if err != nil {
+			return
+		}
+		result, err := c.Link(ctx, cmd)
+		apicore.ReturnJSON(ctx, w, r, http.StatusOK, err, &result)
+	})
 	handle(http.MethodPost, "/v0/calendar/external", func(w http.ResponseWriter, r *http.Request) {
 		protectCalendar(w)
 		var cmd dto4calendarius.ExternalCalendarCommand

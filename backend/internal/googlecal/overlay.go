@@ -56,8 +56,9 @@ func Catalog(ctx context.Context, s *cal.Service, generation, destination string
 // ExternalRow has no raw event payload. In Busy mode even the reference is
 // empty. The caller must never serialize any provider identifiers.
 type ExternalRow struct {
-	Display dto4calendarius.ExternalEvent
-	ID      string
+	Display                          dto4calendarius.ExternalEvent
+	ID                               string
+	UID, Organizer, Series, Original string
 }
 
 func FromSneat(e *cal.Event) bool {
@@ -94,9 +95,9 @@ func (src Source) Visible(ctx context.Context, s *cal.Service, from, to time.Tim
 	for {
 		pages[token] = true
 		call := s.Events.List(src.ID).MaxResults(int64(cursor.Limit - len(rows))).PageToken(token).SingleEvents(true).OrderBy("startTime").TimeMin(from.Format(time.RFC3339)).TimeMax(to.Format(time.RFC3339)).TimeZone(from.Location().String()).Context(ctx)
-		fields := "nextPageToken,accessRole,items(id,iCalUID,status,start,end,transparency,endTimeUnspecified,extendedProperties/private)"
+		fields := "nextPageToken,accessRole,items(id,iCalUID,organizer/email,originalStartTime,recurringEventId,status,start,end,transparency,endTimeUnspecified,extendedProperties/private)"
 		if titles {
-			fields = "nextPageToken,accessRole,items(id,iCalUID,status,start,end,transparency,endTimeUnspecified,extendedProperties/private,summary)"
+			fields = "nextPageToken,accessRole,items(id,iCalUID,organizer/email,originalStartTime,recurringEventId,status,start,end,transparency,endTimeUnspecified,extendedProperties/private,summary)"
 		}
 		page, err := call.Fields(googleapi.Field(fields)).Do()
 		if err != nil {
@@ -121,6 +122,19 @@ func (src Source) Visible(ctx context.Context, s *cal.Service, from, to time.Tim
 				continue
 			}
 			row := ExternalRow{Display: dto4calendarius.ExternalEvent{Title: "Busy", Start: start, End: end}}
+			row.UID, row.Organizer = identity(e)
+			row.Series = e.Id
+			if e.RecurringEventId != "" {
+				row.Series = e.RecurringEventId
+				if e.OriginalStartTime != nil {
+					if date, err := time.Parse(time.RFC3339, e.OriginalStartTime.DateTime); err == nil {
+						row.Original = date.UTC().Format(time.RFC3339Nano)
+					}
+				}
+				if row.Original == "" {
+					row.UID = ""
+				}
+			}
 			if e.Transparency == "transparent" {
 				row.Display.Title = "Free"
 			}
