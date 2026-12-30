@@ -353,10 +353,12 @@ export class CalendarConnectionsComponent implements OnDestroy {
               current?.id !== value.apple?.id ||
               googleID !== (value.google?.id ?? value.pausedGoogleID))
           ) {
-            this.status.set(value);
+            // Draft results contain neither saved pause state nor a full
+            // schedule. A changed connection needs a fresh status response.
+            this.status.set(undefined);
             this.step("status");
-            this.notice.set(
-              "The connection changed. Review the current selection before editing.",
+            this.problem.set(
+              "The connection changed. Reload status to review the current selection.",
             );
             return;
           }

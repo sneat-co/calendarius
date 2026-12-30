@@ -277,12 +277,18 @@ describe("Private subscriptions", () => {
     post.mockReturnValueOnce(of({ ...status, google, apple, choices: [] }));
     click("Preview");
     expect(page.textContent).toContain("connection changed");
-    post.mockReturnValue(of({ ...status, google, apple }));
-    click("Replace link");
-    expect(post.mock.calls.at(-1)?.[1]).toMatchObject({
-      discover: true,
-      offset: 0,
+    expect(page.textContent).not.toContain("Link active");
+    post.mockReturnValue(
+      of({ ...status, google, apple, paused: "Access changed" }),
+    );
+    click("Reload status");
+    expect(post.mock.calls.at(-1)?.[1]).toEqual({
+      action: "status",
+      spaceID: "family",
+      connectionID: undefined,
     });
+    expect(page.textContent).toContain("Access changed");
+    click("Replace link");
     expect(page.textContent).toContain("Private piano");
   });
   it("offers a full disconnect when reading is the only Google grant", () => {
