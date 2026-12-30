@@ -260,6 +260,7 @@ func happeningEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendariu
 
 const pricedTimingReason = "Schedule editing for priced happenings is unavailable here."
 const zonedTimingReason = "This editor does not support schedules with a time zone or UTC offset."
+const excessSpanReason = "This editor supports a single day or two consecutive dates."
 
 func oneOffEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot, allowIncomplete bool) (*HappeningEditSchedule, string) {
 	schedule := &HappeningEditSchedule{StartDate: slot.Start.Date, StartTime: slot.Start.Time, EndDate: slot.End.Date, EndTime: slot.End.Time}
@@ -271,7 +272,7 @@ func oneOffEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.H
 	}
 	if schedule.EndTime == "" && slot.DurationInMinutes > 0 {
 		if slot.DurationInMinutes >= 2*24*60 {
-			return schedule, "This editor supports a single day or two consecutive dates."
+			return schedule, excessSpanReason
 		}
 		if start, err := time.Parse(editScheduleDateTime, schedule.StartDate+"T"+schedule.StartTime); err == nil {
 			end := start.Add(time.Duration(slot.DurationInMinutes) * time.Minute)
@@ -286,10 +287,15 @@ func oneOffEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.H
 			schedule.EndDate = addDays(schedule.StartDate, 1)
 		}
 	}
-	if schedule.EndTime == "" {
-		if allowIncomplete {
-			return schedule, ""
+	if allowIncomplete {
+		if isAgendaDate(schedule.StartDate) && isAgendaDate(schedule.EndDate) && schedule.EndDate > addDays(schedule.StartDate, 1) {
+			return schedule, excessSpanReason
 		}
+		// The slot form can repair an invalid legacy range. The write still
+		// requires valid dates, ordered times and an indexable span.
+		return schedule, ""
+	}
+	if schedule.EndTime == "" {
 		return schedule, "Open Change date or time for this slot to enter an end time."
 	}
 	return schedule, schedule.restriction()
@@ -376,7 +382,7 @@ func (s HappeningEditSchedule) span() (int, string) {
 	}
 	// The date index stores the start and end dates.
 	if s.EndDate > start.AddDate(0, 0, 1).Format(time.DateOnly) {
-		return 0, "This editor supports a single day or two consecutive dates."
+		return 0, excessSpanReason
 	}
 	return int(end.Sub(start) / time.Minute), ""
 }

@@ -358,6 +358,26 @@ describe('StartEndDatetimeFormComponent', () => {
     expect(component['endTimeError']()).toBe('');
   });
 
+  it('clears the empty end time message when duration fills the end', () => {
+    fixture.componentRef.setInput('mode', 'single');
+    fixture.componentRef.setInput('date', undefined);
+    fixture.componentRef.setInput('timing', {
+      start: { date: '2027-07-04', time: '08:00' }, end: { date: '2027-07-04' },
+    });
+    fixture.detectChanges();
+    const emit = vi.spyOn(component.addClick, 'emit');
+    component['addSlot']();
+    expect(component['endTimeError']()).toBe('Enter an end time.');
+    expect(emit).not.toHaveBeenCalled();
+
+    component['duration'].setValue(90);
+    component['onDurationChanged']();
+    expect(component['endTime'].value).toBe('09:30');
+    expect(component['endTimeError']()).toBe('');
+    component['addSlot']();
+    expect(emit).toHaveBeenCalledOnce();
+  });
+
   it('indexes the displayed end date when creating an implicit overnight slot', () => {
     fixture.componentRef.setInput('mode', 'single');
     fixture.componentRef.setInput('date', undefined);

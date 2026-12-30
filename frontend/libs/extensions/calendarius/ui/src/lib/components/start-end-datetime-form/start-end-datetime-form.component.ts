@@ -582,6 +582,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     const endMin = toStr(end % 60);
     const endTime = `${endHour}:${endMin}`;
     this.endTime.setValue(endTime);
+    this.endTimeError.set('');
     const slot = this.timing();
     const date = this.mode() === 'single' && slot.end?.date ? this.inferredEndDate() : slot.end?.date;
     this.timing.set({

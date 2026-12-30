@@ -101,10 +101,11 @@ func SaveSlotTiming(ctx context.Context, userID string, change SlotTimingChange)
 			if before.Reason != "" || change.Restore && !before.CanRestore {
 				return ErrHappeningEditUnavailable
 			}
+			base := params.Happening.Data.Slots[target.SlotID]
 			if target.Date != "" {
-				return saveOccurrenceTiming(ctx, tx, day, before, change)
+				return saveOccurrenceTiming(ctx, tx, day, before, change, base)
 			}
-			slot, err := patchBaseSlotTiming(*params.Happening.Data.Slots[target.SlotID], change)
+			slot, err := patchBaseSlotTiming(*base, change)
 			if err != nil {
 				return err
 			}
@@ -226,12 +227,8 @@ func occurrenceSchedule(slot *dbo4calendarius.HappeningSlot, date string, adjust
 	if adjustment != nil && adjustment.Adjustment != nil {
 		change := adjustment.Adjustment.Timing
 		timing = changedTiming(timing, change)
-		if change.Start.Date != "" {
-			proposed, proposalErr := time.Parse("2006-01-02T15:04", change.Start.Date+"T"+timing.Start.Time)
-			original, originalErr := time.Parse("2006-01-02T15:04", date+"T"+slot.Start.Time)
-			if proposalErr == nil && originalErr == nil && proposed.Sub(original).Abs() <= calendariusmodels.OccurrenceRescheduleMaxShift {
-				timing.Start.Date = change.Start.Date
-			}
+		if change.Start.Date != "" && occurrenceStartWithinLimit(date, slot.Start.Time, change.Start.Date, timing.Start.Time) {
+			timing.Start.Date = change.Start.Date
 		}
 	}
 	if timing.DurationInMinutes > 0 {
@@ -242,6 +239,13 @@ func occurrenceSchedule(slot *dbo4calendarius.HappeningSlot, date string, adjust
 		endDate = addDays(endDate, 1)
 	}
 	return HappeningEditSchedule{StartDate: timing.Start.Date, StartTime: timing.Start.Time, EndDate: endDate, EndTime: timing.End.Time}
+}
+
+// Compare civil starts for the unzoned schedule supported by this editor.
+func occurrenceStartWithinLimit(originalDate, originalTime, proposedDate, proposedTime string) bool {
+	proposed, proposalErr := time.Parse(editScheduleDateTime, proposedDate+"T"+proposedTime)
+	original, originalErr := time.Parse(editScheduleDateTime, originalDate+"T"+originalTime)
+	return proposalErr == nil && originalErr == nil && proposed.Sub(original).Abs() <= calendariusmodels.OccurrenceRescheduleMaxShift
 }
 
 func patchBaseSlotTiming(slot dbo4calendarius.HappeningSlot, change SlotTimingChange) (dbo4calendarius.HappeningSlot, error) {
@@ -298,7 +302,7 @@ func slotClockDuration(schedule HappeningEditSchedule) (int, error) {
 	return (end - start + 24*60) % (24 * 60), nil
 }
 
-func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry, before SlotTimingView, change SlotTimingChange) error {
+func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry, before SlotTimingView, change SlotTimingChange, base *dbo4calendarius.HappeningSlot) error {
 	happening, adjustment := day.Data.GetAdjustment(change.HappeningID, change.SlotID)
 	if change.Restore {
 		adjustment.Adjustment.Timing = dbo4calendarius.Timing{}
@@ -328,6 +332,9 @@ func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day 
 	}
 	if schedule.StartDate != before.Schedule.StartDate || schedule.EndDate != endDate {
 		return validation.NewErrBadRequestFieldValue("schedule", "edit the times of the selected occurrence")
+	}
+	if !occurrenceStartWithinLimit(change.Date, base.Start.Time, schedule.StartDate, schedule.StartTime) {
+		return validation.NewErrBadRequestFieldValue("schedule", "the new start time exceeds the reschedule limit for this occurrence")
 	}
 	slot := dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{Repeats: dbo4calendarius.RepeatPeriodOnce}}
 	if adjustment != nil && adjustment.Adjustment != nil {

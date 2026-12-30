@@ -79,4 +79,21 @@ describe('SingleSlotFormComponent', () => {
     expect(focus).toHaveBeenCalledOnce();
     focus.mockRestore();
   });
+
+  it('focuses the notice when reloading a slot that cannot be edited', () => {
+    const reason = 'This editor does not support schedules with a time zone or UTC offset.';
+    getSlotTiming.mockReturnValue(of({ reason }));
+    const space = { id: 'test-space', type: 'family' };
+    fixture.componentRef.setInput('space', space);
+    fixture.componentRef.setInput('happening', {
+      id: 'test-happening', space, brief: { type: 'single' },
+    });
+    fixture.componentRef.setInput('slot', { id: 's1', repeats: 'once' });
+    component['reloadSlot']();
+    fixture.detectChanges();
+
+    const notice = fixture.nativeElement.querySelector('[role="status"]');
+    expect(notice?.textContent).toBe(reason);
+    expect(document.activeElement).toBe(notice);
+  });
 });
