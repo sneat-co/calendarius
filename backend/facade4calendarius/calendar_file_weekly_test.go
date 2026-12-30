@@ -19,7 +19,7 @@ func TestCalendarFileFirstOccurrence(t *testing.T) {
 	s.DurationInMinutes = 60
 	s.Repeats = "weekly"
 	s.Weekdays = []string{"su"}
-	require.False(t, s.indexedMove("2026-01-04", nil))
+	require.False(t, s.hasMove("2026-01-04", nil))
 	events, problem := s.exportWeekly(icalendar.Event{UID: "a"}, "", nil, nil, now)
 	require.Empty(t, problem)
 	require.Equal(t, events[0].Start.Format("15:04"), events[0].End.Format("15:04"))

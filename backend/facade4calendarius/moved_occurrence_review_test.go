@@ -141,6 +141,7 @@ func TestRecurringExpansionRespectsSeriesStatusWithRetainedLastSlot(t *testing.T
 	target := slotTimingTarget(id)
 	target.Date = "2027-01-03"
 	const destination = "2027-02-03"
+	setTimingSpaceZone(t, ctx, db, "UTC")
 	seedMovedTimingOccurrence(t, ctx, target, destination, "12:00")
 	from, err := time.Parse(time.DateOnly, destination)
 	require.NoError(t, err)
@@ -222,6 +223,7 @@ func TestMoveCapacityIncludesFinalHappeningIDAndCancelDetails(t *testing.T) {
 	ctx, db, id = seedHappeningEdit(t, true)
 	target = slotTimingTarget(id)
 	target.Date = "2027-01-03"
+	setTimingSpaceZone(t, ctx, db, "UTC")
 	seedMovedTimingOccurrence(t, ctx, target, destination, "16:00")
 	source = dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, target.Date)
 	require.NoError(t, db.Get(ctx, source.Record))

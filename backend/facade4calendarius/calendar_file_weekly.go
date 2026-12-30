@@ -17,7 +17,7 @@ func (s agendaSlot) scheduled(date string) (time.Time, bool) {
 
 func (s agendaSlot) exportWeekly(e icalendar.Event, date string, legacy *dbo4calendarius.HappeningAdjustment, days exportDays, now time.Time) ([]icalendar.Event, string) {
 	if date != "" {
-		if _, ok := s.scheduled(date); (!ok && !s.indexedMove(date, days[date])) || dbo4calendarius.OccurrenceCancelled(s.eventID, s.slotID, date, legacy, days[date]) {
+		if _, ok := s.scheduled(date); (!ok && !s.hasMove(date, days[date])) || dbo4calendarius.OccurrenceCancelled(s.eventID, s.slotID, date, legacy, days[date]) {
 			return nil, invalidSelection
 		}
 		if !s.applyOccurrence(&e, date, days[date]) {
@@ -61,7 +61,7 @@ func (s agendaSlot) exportWeekly(e icalendar.Event, date string, legacy *dbo4cal
 		if !ok {
 			// A later edit to the series can remove the original weekday.
 			// Do not silently drop a surviving moved occurrence.
-			if s.indexedMove(d, days[d]) && !dbo4calendarius.OccurrenceCancelled(s.eventID, s.slotID, d, legacy, days[d]) {
+			if s.hasMove(d, days[d]) && !dbo4calendarius.OccurrenceCancelled(s.eventID, s.slotID, d, legacy, days[d]) {
 				return nil, unsupportedSeries
 			}
 			continue
@@ -94,12 +94,12 @@ func (s agendaSlot) exportWeekly(e icalendar.Event, date string, legacy *dbo4cal
 	return append([]icalendar.Event{e}, changes...), ""
 }
 
-func (s agendaSlot) indexedMove(date string, day *dbo4calendarius.CalendarDayDbo) bool {
+func (s agendaSlot) hasMove(date string, day *dbo4calendarius.CalendarDayDbo) bool {
 	if day == nil {
 		return false
 	}
 	_, adjusted := day.GetAdjustment(s.eventID, s.slotID)
-	return dbo4calendarius.HasMovedDestination(adjusted, date)
+	return dbo4calendarius.HasMovedDestination(adjusted, date) || dbo4calendarius.EffectiveOverrideDate(s.HappeningSlot, date, adjusted) != date
 }
 
 func (s agendaSlot) applyOccurrence(e *icalendar.Event, date string, day *dbo4calendarius.CalendarDayDbo) bool {
@@ -107,7 +107,7 @@ func (s agendaSlot) applyOccurrence(e *icalendar.Event, date string, day *dbo4ca
 	if day != nil {
 		if _, adjust := day.GetAdjustment(s.eventID, s.slotID); adjust != nil {
 			change = adjust.Adjustment
-			date = dbo4calendarius.EffectiveOverrideDate(date, adjust)
+			date = dbo4calendarius.EffectiveOverrideDate(s.HappeningSlot, date, adjust)
 			if dbo4calendarius.HasMovedDestination(adjust, date) {
 				// Files use the definitive source, even outside the rolling
 				// publication window. Keep the original recurrence ID.

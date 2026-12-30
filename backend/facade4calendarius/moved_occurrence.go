@@ -90,14 +90,6 @@ func syncMovedOccurrence(
 	return storeCalendarDays(ctx, tx, modified)
 }
 
-func checkMoveDayCapacity(day *dbo4calendarius.CalendarDayDbo) error {
-	bytes, entries := dayRecordMeasure(day)
-	if bytes >= reservationDayBytesMax || entries >= reservationDayIndexEntriesMax {
-		return validation.NewErrBadRequestFieldValue("date", "the calendar day is full")
-	}
-	return nil
-}
-
 type moveDaySize struct {
 	bytes, entries int
 }

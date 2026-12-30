@@ -99,3 +99,19 @@ func TestMovedReturnKeepsElapsedDublinDuration(t *testing.T) {
 		})
 	}
 }
+
+func TestFirstSameDayEditKeepsDublinEndAcrossSpringGap(t *testing.T) {
+	ctx, db, id := seedHappeningEdit(t, true)
+	setTimingSpaceZone(t, ctx, db, "Europe/Dublin")
+	target := slotTimingTarget(id)
+	target.Date = "2027-03-28"
+	before := loadTimingView(t, ctx, target)
+	edit := HappeningEditSchedule{StartDate: target.Date, StartTime: "00:30", EndDate: target.Date, EndTime: "02:30"}
+	require.NoError(t, SaveSlotTiming(ctx, pricesTestUserID, SlotTimingChange{SlotTimingTarget: target, Revision: before.Revision, Schedule: &edit}))
+	start := time.Date(2027, 3, 28, 0, 30, 0, 0, time.UTC)
+	items, err := NewRecurringFacade(db).ExpandOccurrences(ctx, target.SpaceID, id, "Europe/Dublin", start, start.Add(time.Minute))
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, start.Add(time.Hour), items[0].End.UTC())
+	require.Equal(t, edit, loadTimingView(t, ctx, target).Schedule)
+}

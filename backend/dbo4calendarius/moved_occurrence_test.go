@@ -245,9 +245,9 @@ func TestMoveDistinguishesOlderTypedAdjustmentAndCopiedSeriesDates(t *testing.T)
 	override := *base
 	a := &SlotAdjustment{Adjustment: &override}
 	require.False(t, HasMovedDestination(a, origin))
-	require.Equal(t, origin, EffectiveOverrideDate(origin, a))
+	require.Equal(t, origin, EffectiveOverrideDate(base, origin, a))
 	a.RequestIDs = []string{"previous-write"}
-	require.Equal(t, origin, EffectiveOverrideDate(origin, a))
+	require.Equal(t, origin, EffectiveOverrideDate(base, origin, a))
 	days := map[string]*CalendarDayDbo{origin: {HappeningAdjustments: map[string]*HappeningAdjustment{"h1": {Slots: map[string]*SlotAdjustment{"s": a}}}}}
 	slots := map[string]*HappeningSlot{"s": base}
 	start := time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
@@ -255,13 +255,18 @@ func TestMoveDistinguishesOlderTypedAdjustmentAndCopiedSeriesDates(t *testing.T)
 	require.Len(t, items, 1)
 	require.Equal(t, origin, items[0].Start.Format(time.DateOnly))
 
+	override.End.Date = ""
+	require.Equal(t, origin, EffectiveOverrideDate(base, origin, a)) // cancel then restore a copied open series
 	override.Start = DateTime{Date: "2026-11-01", Time: "00:30"}
 	override.End = DateTime{Time: "01:30"}
 	require.False(t, HasMovedDestination(a, origin))
-	require.Equal(t, override.Start.Date, EffectiveOverrideDate(origin, a))
+	require.Equal(t, override.Start.Date, EffectiveOverrideDate(base, origin, a))
 	start = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	items = expandOrFail(t, slots, nil, days, start, start.Add(24*time.Hour), nil)
 	require.Len(t, items, 1)
 	require.Equal(t, origin, items[0].LocalDate)
+	base.Weekdays = []WeekdayCode{Tuesday2}
+	again := expandOrFail(t, slots, nil, days, start, start.Add(24*time.Hour), nil)
+	require.Equal(t, items, again)
 	require.Equal(t, "06:30", items[0].End.UTC().Format("15:04"))
 }

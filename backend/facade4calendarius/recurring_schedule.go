@@ -679,6 +679,7 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			if o.day.Data.PruneExpiredReservations(f.clock()) {
 				o.adjustment = slotAdjustmentForWrite(o.day.Data, happeningID, slotID)
 			}
+			before := measureMoveDay(o.day.Data)
 			oldDestination := moveDestination(o.adjustment, localDate)
 			if o.slot.TimeZone == "" {
 				if zone := moveFallback(agendaSpaceZone(params.Space.Data)); zone != nil {
@@ -706,7 +707,7 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 				if !slices.Contains(o.day.Data.HappeningIDs, happeningID) {
 					o.day.Data.HappeningIDs = append(o.day.Data.HappeningIDs, happeningID)
 				}
-				if err = checkMoveDayCapacity(o.day.Data); err != nil {
+				if err = checkGrowingMoveDay(before, o.day.Data); err != nil {
 					return err
 				}
 			}

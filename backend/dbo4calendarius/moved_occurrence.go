@@ -115,10 +115,10 @@ func HasMovedDestination(adjustment *SlotAdjustment, date string) bool {
 // It copied a weekly slot, stored the zone and actual end clock without a
 // series end date, and recorded a mutation request on the original day.
 // A legacy form that merely copied the weekly dates lacks that evidence.
-func EffectiveOverrideDate(date string, a *SlotAdjustment) string {
+func EffectiveOverrideDate(base *HappeningSlot, date string, a *SlotAdjustment) string {
 	if MovedFrom(a, date) && len(a.RequestIDs) > 0 {
 		s := a.Adjustment
-		if s.Repeats == RepeatPeriodWeekly && s.TimeZone != "" && s.Start.Time != "" && s.End.Date == "" && s.End.Time != "" {
+		if s.Start.Date != base.Start.Date && s.Repeats == RepeatPeriodWeekly && s.TimeZone != "" && s.Start.Time != "" && s.End.Date == "" && s.End.Time != "" {
 			return s.Start.Date
 		}
 	}

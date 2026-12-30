@@ -257,6 +257,12 @@ func ExpandRecurring(
 		}
 		for date := range dates {
 			original, scheduled := WeeklyOccurrenceStart(slot, date, loc)
+			if !scheduled && days[date] != nil {
+				_, adjustment := days[date].GetAdjustment(happeningID, slotID)
+				if EffectiveOverrideDate(slot, date, adjustment) != date {
+					original, scheduled = occurrenceLocalTime(DateTime{Date: date, Time: slot.Start.Time}, loc)
+				}
+			}
 			if !scheduled || date == legacyCancelled {
 				continue
 			}
@@ -268,7 +274,7 @@ func ExpandRecurring(
 						continue
 					}
 					change = adjustment.Adjustment
-					if occurrence.Start, err = adjustedStart(slot, EffectiveOverrideDate(date, adjustment), original, loc, change); err != nil {
+					if occurrence.Start, err = adjustedStart(slot, EffectiveOverrideDate(slot, date, adjustment), original, loc, change); err != nil {
 						return nil, fmt.Errorf("slot %s on %s: %w", slotID, date, err)
 					}
 					occurrence.Rescheduled = !occurrence.Start.Equal(occurrence.OriginalStart)

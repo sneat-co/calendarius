@@ -169,8 +169,13 @@ func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, reques
 	// Prune the day's expired leases first (pruning can drop adjustments).
 	pruned := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
+	before := measureMoveDay(calendarDay.Data)
 	oldDestination := moveDestination(slotAdjustment, request.Date)
 	newDestination := requestedMoveDestination(&dbo4calendarius.SlotAdjustment{Adjustment: &request.Slot.HappeningSlot}, request.Date)
+	// Never freeze a floating wall time in an inferred UTC zone.
+	if newDestination != "" && zone == nil && (base == nil || base.TimeZone == "") && request.Slot.TimeZone == "" && request.Slot.UTCOffset == "" {
+		return ErrSlotMoveTimeZoneRequired
+	}
 	// First moves and returns to the ordinary schedule both need a real
 	// original occurrence. Re-moving an existing one keeps its identity.
 	if base != nil && ((oldDestination == "" && newDestination != "") ||
@@ -212,7 +217,7 @@ func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, reques
 			request.Date, oldDestination, base, slotAdjustment, zone, true); err != nil {
 			return err
 		}
-		if err := checkMoveDayCapacity(calendarDay.Data); err != nil {
+		if err := checkGrowingMoveDay(before, calendarDay.Data); err != nil {
 			return err
 		}
 	}

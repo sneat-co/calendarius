@@ -206,10 +206,11 @@ func (a *agenda) includeWeeklyOverrides(s *agendaSlot, days map[string]*dbo4cale
 			slices.Contains(s.dates, date) {
 			continue
 		}
-		if _, scheduled := dbo4calendarius.WeeklyOccurrenceStart(s.HappeningSlot, date, s.zone); !scheduled {
+		effective := dbo4calendarius.EffectiveOverrideDate(s.HappeningSlot, date, adjustment)
+		if _, scheduled := dbo4calendarius.WeeklyOccurrenceStart(s.HappeningSlot, date, s.zone); !scheduled && effective == date {
 			continue
 		}
-		start, end, reason := s.occurrence(dbo4calendarius.EffectiveOverrideDate(date, adjustment), adjustment.Adjustment)
+		start, end, reason := s.occurrence(effective, adjustment.Adjustment)
 		if reason == agendaPlaced && a.timedTouches(start, end) {
 			s.dates = append(s.dates, date)
 		}
@@ -230,7 +231,7 @@ func (a *agenda) addWeekly(s agendaSlot, legacy *dbo4calendarius.HappeningAdjust
 			if dbo4calendarius.HasMovedDestination(adjustment, date) {
 				continue
 			}
-			effective = dbo4calendarius.EffectiveOverrideDate(date, adjustment)
+			effective = dbo4calendarius.EffectiveOverrideDate(s.HappeningSlot, date, adjustment)
 			shown.cancelled = s.cancelled || adjustment.Cancellation != nil
 			if change = adjustment.Adjustment; change != nil {
 				when = date + ": " + storedWhen(change.Timing, nil)
@@ -401,11 +402,11 @@ func (a *agenda) timedTouches(start, end time.Time) bool {
 }
 
 func (a *agenda) addTimed(s agendaSlot, localDate string, start, end time.Time) {
-	if a.publishing && !end.After(start) {
-		a.addUnreadable(s.eventID, s.title, localDate, agendaBadLength)
+	if !a.timedTouches(start, end) {
 		return
 	}
-	if !a.timedTouches(start, end) {
+	if a.publishing && !end.After(start) {
+		a.addUnreadable(s.eventID, s.title, localDate, agendaBadLength)
 		return
 	}
 	a.add(s, localDate, start, dto4calendarius.AgendaEvent{

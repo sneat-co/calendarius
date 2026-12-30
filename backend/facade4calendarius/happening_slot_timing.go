@@ -247,7 +247,7 @@ func occurrenceSchedule(slot *dbo4calendarius.HappeningSlot, date string, adjust
 		return HappeningEditSchedule{StartDate: moved.Start.Date, StartTime: moved.Start.Time, EndDate: moved.End.Date, EndTime: moved.End.Time}
 	}
 	timing := slot.Timing
-	timing.Start.Date, timing.End.Date = dbo4calendarius.EffectiveOverrideDate(date, adjustment), ""
+	timing.Start.Date, timing.End.Date = dbo4calendarius.EffectiveOverrideDate(slot, date, adjustment), ""
 	if adjustment != nil && adjustment.Adjustment != nil {
 		change := adjustment.Adjustment.Timing
 		timing = changedTiming(timing, change)
@@ -366,7 +366,7 @@ func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day 
 		slot = *adjustment.Adjustment
 	}
 	var movedEndDate, movedZone string
-	if schedule.StartDate != change.Date || hasOccurrenceTimingSnapshot(&slot, change.Date) {
+	if zone != nil || schedule.StartDate != change.Date || hasOccurrenceTimingSnapshot(&slot, change.Date) {
 		if zone == nil && slot.TimeZone == "" {
 			return ErrSlotMoveTimeZoneRequired
 		}

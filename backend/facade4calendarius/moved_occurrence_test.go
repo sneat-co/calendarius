@@ -625,6 +625,7 @@ func TestSlotTimingNormalizesSpringGapAndKeepsLocalEnd(t *testing.T) {
 
 func TestMoveCapacityOnOriginalDayRollsBackDestination(t *testing.T) {
 	ctx, db, id := seedHappeningEdit(t, true)
+	setTimingSpaceZone(t, ctx, db, "UTC")
 	target := slotTimingTarget(id)
 	target.Date = "2027-01-03"
 	const destination = "2027-05-04"

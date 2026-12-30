@@ -643,4 +643,10 @@ func TestCalendarPriorTypedMove(t *testing.T) {
 		require.Len(t, env.agenda(agendaQuery(destination, destination, "UTC")).Events, 1)
 		require.Empty(t, env.agenda(agendaQuery(origin, origin, "UTC")).Events)
 	}
+	slot.Weekdays = []string{"tu"}
+	slot.End.Date = "2026-11-15"
+	env.setHappenings(happenings{"weekly": h})
+	require.Len(t, env.agenda(agendaQuery(destination, destination, "UTC")).Events, 1)
+	require.Contains(t, env.download("weekly", "s1", origin).Content, "DTEND:20261101T063000Z")
+	require.NotEmpty(t, env.download("weekly", "", "").Problem)
 }
