@@ -47,41 +47,9 @@ func updateHappeningSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransactio
 		return validation.NewErrBadRequestFieldValue("slot.id", "slot not found by SlotID="+request.Slot.ID)
 	}
 
-	if params.Happening.Data.Slots == nil {
-		params.Happening.Data.Slots = make(map[string]*dbo4calendarius.HappeningSlot, 1)
-	}
-	params.Happening.Data.Slots[request.Slot.ID] = slot
-	params.Happening.Record.MarkAsChanged()
-	params.HappeningUpdates = []update.Update{
-		update.ByFieldPath([]string{dbo4calendarius.SlotsField, request.Slot.ID}, slot),
-	}
+	applyHappeningSlotUpdate(params, request.Slot.ID, slot)
 	if params.Happening.Data.Type == dbo4calendarius.HappeningTypeSingle {
-		dateSet := make(map[string]struct{}, len(params.Happening.Data.Slots)*2)
-		for _, happeningSlot := range params.Happening.Data.Slots {
-			if happeningSlot.Start.Date != "" {
-				dateSet[happeningSlot.Start.Date] = struct{}{}
-			}
-			if happeningSlot.End.Date != "" {
-				dateSet[happeningSlot.End.Date] = struct{}{}
-			}
-		}
-		params.Happening.Data.Dates = params.Happening.Data.Dates[:0]
-		for date := range dateSet {
-			params.Happening.Data.Dates = append(params.Happening.Data.Dates, date)
-		}
-		sort.Strings(params.Happening.Data.Dates)
-		params.Happening.Data.DateMin = ""
-		params.Happening.Data.DateMax = ""
-		for _, date := range params.Happening.Data.Dates {
-			if params.Happening.Data.DateMin == "" || date < params.Happening.Data.DateMin {
-				params.Happening.Data.DateMin = date
-			}
-			if date > params.Happening.Data.DateMax {
-				params.Happening.Data.DateMax = date
-			}
-		}
-		params.HappeningUpdates = append(params.HappeningUpdates,
-			params.Happening.Data.UpdatesWhenDatesChanged()...)
+		applySingleHappeningDateUpdates(params)
 		return nil
 	}
 
@@ -115,4 +83,53 @@ func updateHappeningSlotTxWorker(ctx context.Context, tx dal.ReadwriteTransactio
 		}
 	}
 	return
+}
+
+func applyHappeningSlotUpdate(params *dal4calendarius.HappeningWorkerParams, slotID string, slot *dbo4calendarius.HappeningSlot) {
+	if params.Happening.Data.Slots == nil {
+		params.Happening.Data.Slots = make(map[string]*dbo4calendarius.HappeningSlot, 1)
+	}
+	params.Happening.Data.Slots[slotID] = slot
+	params.Happening.Record.MarkAsChanged()
+	params.HappeningUpdates = []update.Update{
+		update.ByFieldPath([]string{dbo4calendarius.SlotsField, slotID}, slot),
+	}
+}
+
+func applySingleHappeningDateUpdates(params *dal4calendarius.HappeningWorkerParams) {
+	dateSet := make(map[string]struct{}, len(params.Happening.Data.Slots)*2)
+	for _, happeningSlot := range params.Happening.Data.Slots {
+		if happeningSlot.Start.Date != "" {
+			dateSet[happeningSlot.Start.Date] = struct{}{}
+		}
+		endDate := happeningSlot.End.Date
+		if endDate == "" && happeningSlot.Repeats == dbo4calendarius.RepeatPeriodOnce &&
+			happeningSlot.EndUTCOffset == "" && isAgendaDate(happeningSlot.Start.Date) {
+			start, startOK := dbo4calendarius.ClockMinutes(happeningSlot.Start.Time)
+			end, endOK := dbo4calendarius.ClockMinutes(happeningSlot.End.Time)
+			if startOK && endOK && end < start {
+				endDate = addDays(happeningSlot.Start.Date, 1)
+			}
+		}
+		if endDate != "" {
+			dateSet[endDate] = struct{}{}
+		}
+	}
+	params.Happening.Data.Dates = params.Happening.Data.Dates[:0]
+	for date := range dateSet {
+		params.Happening.Data.Dates = append(params.Happening.Data.Dates, date)
+	}
+	sort.Strings(params.Happening.Data.Dates)
+	params.Happening.Data.DateMin = ""
+	params.Happening.Data.DateMax = ""
+	for _, date := range params.Happening.Data.Dates {
+		if params.Happening.Data.DateMin == "" || date < params.Happening.Data.DateMin {
+			params.Happening.Data.DateMin = date
+		}
+		if date > params.Happening.Data.DateMax {
+			params.Happening.Data.DateMax = date
+		}
+	}
+	params.HappeningUpdates = append(params.HappeningUpdates,
+		params.Happening.Data.UpdatesWhenDatesChanged()...)
 }

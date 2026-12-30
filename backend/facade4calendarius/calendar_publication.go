@@ -74,8 +74,6 @@ func (a *agenda) readPublication(ctx context.Context, tx dal.ReadTransaction, se
 		}
 	}
 	var weekly []agendaSlot
-	days := exportDays{}
-	var records []record.Record
 	for id, h := range entries {
 		if h.Status != dbo4calendarius.HappeningStatusActive || h.Cancellation != nil {
 			continue
@@ -87,25 +85,78 @@ func (a *agenda) readPublication(ctx context.Context, tx dal.ReadTransaction, se
 				a.ambiguous[id] = cmp.Or(h.Title, id)
 			}
 		}
-		slots := a.addHappening(id, &h.HappeningBase)
-		for _, slot := range slots {
-			for _, date := range slot.dates {
-				if days[date] == nil {
-					day := dbo4calendarius.NewCalendarDayEntry(sid, date)
-					days[date] = day.Data
-					records = append(records, day.Record)
-				}
-			}
+		weekly = append(weekly, a.addHappening(id, &h.HappeningBase)...)
+	}
+	if len(weekly) == 0 {
+		return nil
+	}
+	return a.publicationDays(ctx, tx, sid, weekly, entries)
+}
+
+// The cost depends on the visible date window, never on how far a lesson
+// moved. Ordinary and destination dates share the same bounded day reads.
+func (a *agenda) publicationDays(ctx context.Context, tx dal.ReadTransaction, sid coretypes.SpaceID, weekly []agendaSlot, entries map[string]*dbo4calendarius.HappeningDbo) error {
+	days := exportDays{}
+	var records []record.Record
+	type slotKey struct{ event, slot string }
+	active := make(map[slotKey]agendaSlot, len(weekly))
+	for _, slot := range weekly {
+		active[slotKey{slot.eventID, slot.slotID}] = slot
+	}
+	add := func(date string) {
+		if days[date] != nil {
+			return
 		}
-		weekly = append(weekly, slots...)
+		day := dbo4calendarius.NewCalendarDayEntry(sid, date)
+		days[date] = day.Data
+		records = append(records, day.Record)
+	}
+	for _, date := range dbo4calendarius.PossibleMovedDates(a.start.Add(-agendaMaxOccurrence), a.end) {
+		add(date)
+	}
+	for _, slot := range weekly {
+		for _, date := range slot.dates {
+			add(date)
+		}
 	}
 	for page := range slices.Chunk(records, 100) {
 		if err := tx.GetMulti(ctx, page); err != nil {
 			return err
 		}
 	}
+	eligible := func(m dbo4calendarius.MovedOccurrence) bool {
+		_, exists := active[slotKey{m.HappeningID, m.SlotID}]
+		return exists && !m.Canceled && m.OriginalDate != dbo4calendarius.LegacyCancelledDate(&entries[m.HappeningID].Adjustments, m.SlotID)
+	}
+	if err := loadAmbiguousMoveSources(ctx, tx, sid, days, a.start, a.end, true, eligible); err != nil {
+		return err
+	}
 	for _, s := range weekly {
+		a.includeWeeklyOverrides(&s, days)
 		a.addWeekly(s, &entries[s.eventID].Adjustments, days)
+	}
+	// A source-only read made to disambiguate a fold is not a new
+	// destination date. Never fan out from those extra records.
+	for _, rec := range records {
+		date := rec.Key().ID.(string)
+		for _, m := range days[date].MovedHere {
+			if !eligible(m) {
+				continue
+			}
+			start, end, ok := m.ResolvedTimes(days[m.OriginalDate])
+			// A repeated end entirely outside the interval needs no source
+			// read. The surrounding days are only a time-zone/overlap margin.
+			if !ok && days[m.OriginalDate] == nil {
+				first, _, later, valid := m.Times()
+				if valid && !later.IsZero() && (!first.Before(a.end) || !later.After(a.start)) {
+					continue
+				}
+			}
+			if !ok || m.Start.Date != date || !isAgendaDate(m.OriginalDate) || m.OriginalDate == date {
+				return errPrivateCalendar
+			}
+			a.addTimed(active[slotKey{m.HappeningID, m.SlotID}], m.OriginalDate, start, end)
+		}
 	}
 	return nil
 }
