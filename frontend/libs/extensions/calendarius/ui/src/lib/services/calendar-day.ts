@@ -29,6 +29,8 @@ import {
   CalendarDayDboWithMoves,
   CalendarDaySlot,
   isCalendarAccessDenied,
+  CalendarRetryState,
+  CalendarScheduleState,
 } from "./calendar-types";
 import { runInInjectionContext, Injector, EffectRef } from "@angular/core";
 
@@ -36,6 +38,7 @@ export interface ICalendarDayInput {
   readonly spaceID: string; // Should we use observable on ISpaceContext as we might want to use space settings?
   readonly $accessDenied?: Signal<boolean>;
   readonly $seriesWatchFailed?: Signal<boolean>;
+  readonly $seriesRetryState?: Signal<CalendarRetryState | undefined>;
   readonly retrySeries?: () => void;
   readonly $recurringSlots: Signal<RecurringSlots | undefined>;
 
@@ -67,10 +70,18 @@ export class CalendarDay {
   public readonly $isLoading = this._isLoading.asReadonly();
   private readonly _accessDenied = signal(false);
   private readonly _dayWatchFailed = signal(false);
-  public readonly $scheduleState = computed<"stale" | "unavailable" | undefined>(() => {
+  private readonly _dayRetryState = signal<CalendarRetryState | undefined>(undefined);
+  public readonly $scheduleState = computed<CalendarScheduleState | undefined>(() => {
     const input = this.$inputs()[0];
     if (this._accessDenied() || input?.$accessDenied?.()) {
       return "unavailable";
+    }
+    const retryStates = [this._dayRetryState(), input?.$seriesRetryState?.()];
+    if (retryStates.includes("retrying")) {
+      return "retrying";
+    }
+    if (retryStates.includes("retry-failed")) {
+      return "retry-failed";
     }
     return this._dayWatchFailed() || input?.$seriesWatchFailed?.() ? "stale" : undefined;
   });
@@ -133,6 +144,7 @@ export class CalendarDay {
           this._isLoading.set(true);
           this._accessDenied.set(false);
           this._dayWatchFailed.set(false);
+          this._dayRetryState.set(undefined);
           if (accessDenied) {
             this.clearUnavailableDay();
           } else if (input?.spaceID) {
@@ -172,13 +184,15 @@ export class CalendarDay {
 
   public retrySchedule(): void {
     const input = this.activeInput;
-    if (!input || input !== this.$inputs()[0] || this.$scheduleState() !== "stale") {
+    const state = this.$scheduleState();
+    if (!input || input !== this.$inputs()[0] || (state !== "stale" && state !== "retry-failed")) {
       return;
     }
     if (this._dayWatchFailed() && this.daySubscription?.closed) {
+      this._dayRetryState.set("retrying");
       this.subscribeForCalendarDay(input.spaceID);
     }
-    if (this.$scheduleState() === "stale") {
+    if (this.$scheduleState() !== "unavailable") {
       input.retrySeries?.();
     }
   }
@@ -193,6 +207,7 @@ export class CalendarDay {
               return;
             }
             this._dayWatchFailed.set(false);
+            this._dayRetryState.set(undefined);
             const dbo = calendarDay?.dbo ?? null;
             if (this.calendarDayDbo !== dbo) {
               this.calendarDayDbo = dbo;
@@ -208,6 +223,9 @@ export class CalendarDay {
               this.clearUnavailableDay();
             } else if (this.$scheduleState() !== "unavailable") {
               this._dayWatchFailed.set(true);
+              if (this._dayRetryState() === "retrying") {
+                this._dayRetryState.set("retry-failed");
+              }
             }
           },
         });

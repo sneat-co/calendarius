@@ -26,6 +26,7 @@ import {
   ISpaceRecurrings,
   RecurringsByWeekday,
   isCalendarAccessDenied,
+  CalendarRetryState,
 } from './calendar-types';
 
 export class CalendarSpace {
@@ -42,6 +43,8 @@ export class CalendarSpace {
   public readonly $accessDenied = this._accessDenied.asReadonly();
   private readonly _seriesWatchFailed = signal(false);
   public readonly $seriesWatchFailed = this._seriesWatchFailed.asReadonly();
+  private readonly _seriesRetryState = signal<CalendarRetryState | undefined>(undefined);
+  public readonly $seriesRetryState = this._seriesRetryState.asReadonly();
 
   public readonly $recurringByWd = signal<Readonly<RecurringsByWeekday>>(
     emptyRecurringsByWeekday(),
@@ -88,6 +91,7 @@ export class CalendarSpace {
 
   public retrySeries(): void {
     if (this._seriesWatchFailed() && !this._accessDenied() && this.seriesSubscription?.closed) {
+      this._seriesRetryState.set("retrying");
       this.watchSeries();
     }
   }
@@ -100,6 +104,7 @@ export class CalendarSpace {
       .subscribe({
         next: (calendariusSpace) => {
           this._seriesWatchFailed.set(false);
+          this._seriesRetryState.set(undefined);
           const newRH = calendariusSpace.dbo?.recurringHappenings || {};
           this.$recurrings.update((r) =>
             Object.keys(newRH).length === 0 &&
@@ -124,6 +129,9 @@ export class CalendarSpace {
             this.setCalendariusSpace({ id: "calendarius", space: { id: spaceID }, dbo: null });
           } else {
             this._seriesWatchFailed.set(true);
+            if (this._seriesRetryState() === "retrying") {
+              this._seriesRetryState.set("retry-failed");
+            }
           }
           this.errorLogger.logErrorHandler(
             `Failed to watch calendarius space record with ID=${spaceID}`,

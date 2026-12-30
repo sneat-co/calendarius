@@ -62,6 +62,9 @@ export interface CalendarDaySlot extends ISlotUIContext {
   readonly movedHere?: IMovedHere;
 }
 
+export type CalendarRetryState = "retrying" | "retry-failed";
+export type CalendarScheduleState = "stale" | "unavailable" | CalendarRetryState;
+
 export function isCalendarAccessDenied(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code;
   return typeof code === "string" && /^(?:firestore\/)?(?:permission-denied|unauthenticated)$/.test(code);

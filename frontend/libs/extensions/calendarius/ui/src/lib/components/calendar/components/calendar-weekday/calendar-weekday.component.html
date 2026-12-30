@@ -15,7 +15,7 @@
       {{ day?.date?.getMonth() | shortMonthName }}
     }
   </ion-label>
-  @if (day?.$isLoading()) {
+  @if (!scheduleState && day?.$isLoading()) {
     <ion-spinner style="opacity: 0.2" name="lines-small" slot="end" />
   }
   @if (scheduleState !== 'unavailable') {

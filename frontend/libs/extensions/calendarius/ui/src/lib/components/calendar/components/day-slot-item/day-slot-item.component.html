@@ -104,6 +104,7 @@
       <ion-button
         class="slot-actions"
         (click)="showContextMenu($event)"
+        (focusout)="onActionsFocusOut($event)"
         color="medium"
         title="Actions"
         [attr.aria-label]="'Actions for ' + slotContext.title + (movedFrom ? ', moved from ' + movedFrom : '')"

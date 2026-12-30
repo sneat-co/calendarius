@@ -4,6 +4,7 @@ import {
   input,
   computed,
   ChangeDetectionStrategy,
+  DestroyRef,
   inject
 } from '@angular/core';
 import {
@@ -62,6 +63,8 @@ import { CalendarDayFeedbackComponent } from '../calendar-day/calendar-day-feedb
 export class DaySlotItemComponent extends WithSpaceInput {
   private readonly popoverController = inject(PopoverController);
   private readonly calendarNavService = inject(CalendarNavService);
+  private readonly destroyRef = inject(DestroyRef);
+  private focusAfterRemoval?: () => void;
   private readonly sourceTaskNavigator = inject(
     SOURCE_LINKED_DATE_TASK_NAVIGATOR,
     { optional: true },
@@ -95,6 +98,13 @@ export class DaySlotItemComponent extends WithSpaceInput {
 
   public constructor() {
     super();
+    this.destroyRef.onDestroy(() => this.focusAfterRemoval?.());
+  }
+
+  protected onActionsFocusOut(event: FocusEvent): void {
+    if (event.relatedTarget) {
+      this.focusAfterRemoval = undefined;
+    }
   }
 
   protected async onSlotClicked(event: Event): Promise<void> {
@@ -144,10 +154,20 @@ export class DaySlotItemComponent extends WithSpaceInput {
         feedback?.announceRemoval(slot.happening.space.id, dateID, message);
       }
     };
-    const refocusTrigger = () => {
-      if (trigger instanceof HTMLElement && trigger.isConnected) {
+    const refocusTrigger = (afterEdit = false) => {
+      if (!this.destroyRef.destroyed && trigger instanceof HTMLElement && trigger.isConnected) {
         const button = trigger.shadowRoot?.querySelector('button') ?? trigger;
         button.focus();
+        if (afterEdit) {
+          this.focusAfterRemoval = () => {
+            const active = trigger.ownerDocument.activeElement;
+            if (active === trigger || active === button || active === trigger.ownerDocument.body) {
+              announceRemoval('This item is no longer shown on this day.');
+            }
+          };
+        }
+      } else if (afterEdit) {
+        announceRemoval('This item is no longer shown on this day.');
       }
     };
     try {
@@ -164,7 +184,7 @@ export class DaySlotItemComponent extends WithSpaceInput {
             if (role === 'occurrence-moved') {
               announceRemoval('Occurrence moved to another day.');
             } else {
-              refocusTrigger();
+              refocusTrigger(true);
             }
           },
         },
