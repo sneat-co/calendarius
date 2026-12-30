@@ -57,6 +57,44 @@ describe("HappeningService", () => {
     expect(service).toBeTruthy();
   });
 
+  it.each([
+    ["2027-01-03", "23:00", "01:00"],
+    ["2027-01-04", "16:00", "17:00"],
+  ])(
+    "omits a copied end date %s when adjusting a single occurrence",
+    (endDate, start, end) => {
+      const date = "2027-01-03";
+      sneatApiServiceMock.post.mockReturnValue(of(undefined));
+      service
+        .adjustSlot(
+          "s",
+          "h",
+          {
+            id: "slot",
+            repeats: "weekly",
+            start: { time: start, date: "2026-01-04" },
+            end: { time: end, date: endDate },
+          },
+          date,
+        )
+        .subscribe();
+      expect(sneatApiServiceMock.post).toHaveBeenCalledWith(
+        "happenings/adjust_slot",
+        {
+          spaceID: "s",
+          happeningID: "h",
+          date,
+          slot: {
+            id: "slot",
+            repeats: "once",
+            start: { time: start, date },
+            end: { time: end },
+          },
+        },
+      );
+    },
+  );
+
   it("reads canonical source-linked due task metadata from the happening", () => {
     moduleSpaceItemService.watchSpaceItemByIdWithSpaceRef.mockReturnValue(
       of({

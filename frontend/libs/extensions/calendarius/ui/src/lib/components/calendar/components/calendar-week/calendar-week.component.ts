@@ -68,7 +68,7 @@ export class CalendarWeekComponent implements OnChanges {
     const startDateN = startDate.getDate();
     this.$weekdays.update((weekdays) =>
       weekdays.map((wd, i) => {
-        const date = new Date(new Date().setDate(startDateN + i));
+        const date = new Date(startDate.getFullYear(), startDate.getMonth(), startDateN + i);
         return {
           ...wd,
           day: spaceDaysProvider.getCalendarDay(date),

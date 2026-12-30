@@ -34,11 +34,14 @@ import (
 var configuredExtension = sync.OnceValue(Extension)
 
 func TestModule(t *testing.T) {
+	opts := new(facade4calendarius.GoogleOptions)
+	bindCalendarQueue(facade4calendarius.CalendarConnections{Google: opts})
+	require.NotNil(t, opts.Enqueue)
 	m := configuredExtension()
 	extension.AssertExtension(t, m, extension.Expected{
 		ExtID:         const4calendarius.ExtensionID,
-		HandlersCount: 27,
-		DelayersCount: 1,
+		HandlersCount: 34,
+		DelayersCount: 2,
 	})
 
 	if item := happeningDboFactory.NewItemDbo(); item == nil {

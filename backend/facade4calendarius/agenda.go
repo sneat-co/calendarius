@@ -19,6 +19,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -78,11 +79,7 @@ func readAgenda(
 	if err := params.AuthorizeSpaceAccess(ctx, tx); err != nil {
 		return nil, err
 	}
-	var spaceZone string
-	if params.Space.Data.Timezone != nil {
-		spaceZone = params.Space.Data.Timezone.Iana
-	}
-	a, err := newAgenda(request, spaceZone)
+	a, err := newAgenda(request, agendaSpaceZone(params.Space.Data))
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +93,13 @@ func readAgenda(
 	return a, nil
 }
 
+func agendaSpaceZone(space *dbo4spaceus.SpaceDbo) string {
+	if space.Timezone != nil {
+		return space.Timezone.Iana
+	}
+	return ""
+}
+
 // newAgenda resolves the time zones. An event without a zone of its own was
 // entered in the time of the Space.
 func newAgenda(request dto4calendarius.AgendaRequest, spaceZone string) (*agenda, error) {
@@ -107,6 +111,10 @@ func newAgenda(request dto4calendarius.AgendaRequest, spaceZone string) (*agenda
 	if err != nil {
 		return nil, validation.NewErrBadRequestFieldValue("timeZone", "is required, because the time zone of the space is not valid")
 	}
+	return agendaInZone(request, zone, spaceZone), nil
+}
+
+func agendaInZone(request dto4calendarius.AgendaRequest, zone *time.Location, spaceZone string) *agenda {
 	a := &agenda{
 		from: request.From, to: request.To, zone: zone, fallback: zone,
 		firstDate: addDays(request.From, -agendaMarginDays),
@@ -117,7 +125,7 @@ func newAgenda(request dto4calendarius.AgendaRequest, spaceZone string) (*agenda
 	if spaceLocation, err := calendariusmodels.LoadRecurringTimeZone(spaceZone); err == nil {
 		a.fallback = spaceLocation
 	}
-	return a, nil
+	return a
 }
 
 // readRecurring adds the recurring happenings. The Calendarius Space record
@@ -138,34 +146,104 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 		}
 		weekly = append(weekly, a.addHappening(id, &brief.HappeningBase)...)
 	}
-	if len(weekly) == 0 {
-		return nil
-	}
 	days := make(map[string]*dbo4calendarius.CalendarDayDbo)
 	happenings := make(map[string]*dbo4calendarius.HappeningDbo)
 	var records []record.Record
+	addDay := func(date string) {
+		if days[date] == nil {
+			day := dbo4calendarius.NewCalendarDayEntry(spaceID, date)
+			days[date] = day.Data
+			records = append(records, day.Record)
+		}
+	}
 	for _, s := range weekly {
 		for _, date := range s.dates {
-			if days[date] == nil {
-				day := dbo4calendarius.NewCalendarDayEntry(spaceID, date)
-				days[date] = day.Data
-				records = append(records, day.Record)
-			}
+			addDay(date)
 		}
 		// Only the happening's own record has the legacy cancellations.
-		if happenings[s.eventID] == nil {
+		if len(s.dates) != 0 && happenings[s.eventID] == nil {
 			happening := dbo4calendarius.NewHappeningEntry(spaceID, s.eventID)
 			happenings[s.eventID] = happening.Data
 			records = append(records, happening.Record)
 		}
+	}
+	if len(weekly) != 0 {
+		for _, date := range dbo4calendarius.PossibleMovedDates(a.start.Add(-agendaMaxOccurrence), a.end) {
+			addDay(date)
+		}
+	}
+	if len(records) == 0 {
+		return nil
 	}
 	// A record that does not exist leaves its data empty: an ordinary day, or
 	// an old series that has only a brief.
 	if err := tx.GetMulti(ctx, records); err != nil {
 		return fmt.Errorf("failed to read calendar days: %w", err)
 	}
+	movedBrief := func(moved dbo4calendarius.MovedOccurrence) *dbo4calendarius.CalendarHappeningBrief {
+		brief := space.Data.GetRecurringHappeningBrief(moved.HappeningID)
+		if brief == nil || brief.Type != dbo4calendarius.HappeningTypeRecurring ||
+			(brief.Status != dbo4calendarius.HappeningStatusActive && brief.Status != dbo4calendarius.HappeningStatusCanceled) ||
+			brief.Slots[moved.SlotID] == nil {
+			return nil
+		}
+		return brief
+	}
+	if err := loadAmbiguousMoveSources(ctx, tx, spaceID, days, a.start, a.end, true, func(moved dbo4calendarius.MovedOccurrence) bool {
+		return movedBrief(moved) != nil
+	}); err != nil {
+		return fmt.Errorf("load moved occurrence sources: %w", err)
+	}
+	var overrideHappenings []record.Record
+	for i := range weekly {
+		s := &weekly[i]
+		a.includeWeeklyOverrides(s, days)
+		if len(s.dates) != 0 && happenings[s.eventID] == nil {
+			happening := dbo4calendarius.NewHappeningEntry(spaceID, s.eventID)
+			happenings[s.eventID] = happening.Data
+			overrideHappenings = append(overrideHappenings, happening.Record)
+		}
+	}
+	// Incoming moves can be the only visible items for a series.
+	// Consult its authoritative legacy cancellations once as well.
+	for _, day := range days {
+		for _, m := range day.MovedHere {
+			if movedBrief(m) != nil && happenings[m.HappeningID] == nil {
+				h := dbo4calendarius.NewHappeningEntry(spaceID, m.HappeningID)
+				happenings[m.HappeningID] = h.Data
+				overrideHappenings = append(overrideHappenings, h.Record)
+			}
+		}
+	}
+	if len(overrideHappenings) != 0 {
+		if err := tx.GetMulti(ctx, overrideHappenings); err != nil {
+			return fmt.Errorf("load legacy cancellations for occurrence adjustments: %w", err)
+		}
+	}
 	for _, s := range weekly {
-		a.addWeekly(s, &happenings[s.eventID].Adjustments, days)
+		if len(s.dates) != 0 {
+			a.addWeekly(s, &happenings[s.eventID].Adjustments, days)
+		}
+	}
+	for date, day := range days {
+		for _, moved := range day.MovedHere {
+			if moved.Start.Date != date {
+				continue
+			}
+			brief := movedBrief(moved)
+			if brief == nil {
+				continue
+			}
+			start, end, ok := moved.ResolvedTimes(days[moved.OriginalDate])
+			if !ok {
+				continue
+			}
+			a.addTimed(agendaSlot{
+				eventID: moved.HappeningID, slotID: moved.SlotID, title: brief.Title,
+				cancelled: moved.Canceled || brief.Status == dbo4calendarius.HappeningStatusCanceled ||
+					moved.OriginalDate == dbo4calendarius.LegacyCancelledDate(&happenings[moved.HappeningID].Adjustments, moved.SlotID),
+			}, moved.OriginalDate, start, end)
+		}
 	}
 	return nil
 }
@@ -176,7 +254,7 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 // Events. Each has equality conditions or a range on one field, so all of them
 // use Firestore's automatic indexes. The others check the status afterwards,
 // because a condition beside a range would need a composite index.
-func (a *agenda) readSingles(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) error {
+func (a *agenda) singleQueries(spaceID coretypes.SpaceID) []dal.IQueryBuilder {
 	from := func() dal.IQueryBuilder {
 		return dal.NewQueryBuilder(dal.From(happeningsCollectionRef(spaceID)))
 	}
@@ -197,8 +275,11 @@ func (a *agenda) readSingles(ctx context.Context, tx dal.ReadTransaction, spaceI
 	for dates := range slices.Chunk(datesBetween(a.firstDate, a.lastDate), agendaDatesPerQuery) {
 		queries = append(queries, from().WhereArrayContainsAny("dates", dates))
 	}
+	return queries
+}
+func (a *agenda) readSingles(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) error {
 	happenings := make(map[string]*dbo4calendarius.HappeningDbo)
-	for _, query := range queries {
+	for _, query := range a.singleQueries(spaceID) {
 		q := query.SelectIntoRecord(func() record.Record {
 			return record.NewRecordWithIncompleteKey(happeningsCollection, reflect.String, new(dbo4calendarius.HappeningDbo))
 		})

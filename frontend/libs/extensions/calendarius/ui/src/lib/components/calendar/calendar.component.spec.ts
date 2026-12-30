@@ -124,4 +124,16 @@ describe('CalendarComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+  it('keeps the calendar path intact when the first day change adds a query', () => {
+    const original = location.href;
+    try {
+      history.replaceState(null, '', '/calendar');
+      component['$date'].set(new Date(2030, 7, 9));
+      component['changeBrowserURL']();
+      expect(location.pathname).toBe('/calendar');
+      expect(new URL(location.href).searchParams.get('date')).toBe('2030-08-09');
+    } finally {
+      history.replaceState(null, '', original);
+    }
+  });
 });

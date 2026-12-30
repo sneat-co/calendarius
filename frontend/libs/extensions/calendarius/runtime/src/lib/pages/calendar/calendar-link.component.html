@@ -1,0 +1,252 @@
+@if (notice()) {
+  <p role="status">{{ notice() }}</p>
+}
+@if (!expanded()) {
+  <button type="button" #trigger (click)="open()">
+    {{
+      fixedTarget()
+        ? "Check for Google updates…"
+        : reference()
+          ? "Review import or link…"
+          : "Check a linked happening…"
+    }}
+  </button>
+} @else {
+  <h4 #heading tabindex="-1">Review for {{ spaceTitle() || spaceID() }}</h4>
+  <fieldset [disabled]="busy()">
+    <legend>Everyone in this Space can see what you save.</legend>
+    <p>
+      Saved details may reach shared calendars and Apple subscriptions. We hide
+      the extra Google copy in this account by default. Check for other copies
+      first.
+    </p>
+    @if (fixedTarget() && initialScope() !== "one") {
+      <p>
+        Review the linked
+        {{
+          initialScope() === "series" ? "whole series" : "future occurrences"
+        }}.
+      </p>
+    }
+    @if (repeated()) {
+      <label
+        >Dates<select
+          [value]="scope()"
+          (change)="scope.set($any($event.target).value); reset()"
+        >
+          <option value="one">Only this occurrence</option>
+          <option value="future">This and future occurrences</option>
+          <option value="series">Whole series</option>
+        </select></label
+      >
+    }
+    @if (!fixedTarget()) {
+      <label
+        >Happening<select
+          [value]="target()"
+          (change)="target.set($any($event.target).value); reset()"
+        >
+          <option value="">
+            {{
+              reference()
+                ? "Check for a match or create new"
+                : "Choose a linked happening"
+            }}
+          </option>
+          @for (item of page()?.choices ?? targets(); track item.id) {
+            <option [value]="item.id">
+              {{ item.title }} · {{ item.start }}
+            </option>
+          }
+        </select></label
+      >
+      @if (!page()) {
+        <button type="button" (click)="browse(0)">
+          Browse all scheduled happenings
+        </button>
+      } @else {
+        <p role="status">
+          Scheduled happenings in the calendar window, page
+          {{ 1 + (page()?.offset ?? 0) / 100 }}
+        </p>
+        @if (page()?.offset) {
+          <button type="button" (click)="browse((page()?.offset ?? 100) - 100)">
+            Previous 100
+          </button>
+        }
+        @if (page()?.more) {
+          <button type="button" (click)="browse((page()?.offset ?? 0) + 100)">
+            Next 100
+          </button>
+        }
+      }
+    }
+    @if (issue()) {
+      <p role="alert">{{ issue() }}</p>
+    }
+    @if (busy()) {
+      <p role="status">Checking this happening…</p>
+    }
+    @if (review(); as v) {
+      <p role="status" class="checked">
+        @if (v.management) {
+          Managing this happening without checking Google. No event details will
+          change.
+        } @else {
+          Checked Google · {{ v.zone }}. No Google edits or invitations.
+        }
+      </p>
+      @if (v.source; as source) {
+        <div class="comparison">
+          <small>Google</small>
+          @if (source.cancelled) {
+            <p role="alert">
+              Google reports a cancellation. Choose what to do in the Space.
+            </p>
+          } @else {
+            <p>
+              <strong>{{ source.title }}</strong><br />{{ source.start }} –
+              {{ source.end }}
+              @if (source.through) {
+                · Weekly through {{ source.through }}
+              }
+            </p>
+          }
+        </div>
+      }
+      @if (v.native; as native) {
+        <div class="comparison native">
+          <small>In {{ spaceTitle() || spaceID() }}</small>
+          <p>
+            <strong>{{ native.title }}</strong><br />{{ native.start }} –
+            {{ native.end }}
+            @if (native.through) {
+              · Weekly through {{ native.through }}
+            }
+          </p>
+        </div>
+      }
+      @if (v.sourceChanges?.length) {
+        <p>Google changed {{ v.sourceChanges?.join(", ") }}.</p>
+      }
+      @if (v.nativeChanges?.length) {
+        <p>The Space changed {{ v.nativeChanges?.join(", ") }}.</p>
+      }
+      @if (v.management) {
+        <p>
+          Changes to duplicate visibility apply to your connected Google account
+          only.
+        </p>
+      } @else if (v.state === "new") {
+        <p>
+          Import once to save a copy without tracking edits. A manual link lets
+          you compare and approve later changes.
+        </p>
+        <button type="button" class="primary" (click)="run('import')">
+          Import once
+        </button>
+        <button type="button" (click)="run('link')">Create and link</button>
+      } @else if (v.state === "candidate" || v.state === "matched") {
+        <p>
+          {{
+            v.state === "matched"
+              ? "You previously confirmed this match."
+              : "Check that these are the same event."
+          }}
+          This choice affects only your private view and Google publishing.
+        </p>
+        @if (v.state === "candidate") {
+          <button type="button" (click)="run('match')">
+            {{
+              v.ownerCopy
+                ? "Same event · Keep my publishing preference"
+                : "Same event · Hide my duplicate"
+            }}
+          </button>
+        }
+      } @else if (v.source?.cancelled) {
+        <button type="button" (click)="run('apply', 'keep')">
+          Keep happening
+        </button>
+        <button type="button" class="danger" (click)="run('apply', 'cancel')">
+          Cancel in this Space
+        </button>
+      } @else {
+        @if (v.state === "ended") {
+          <p>Your old link ended. Review both fields to link again.</p>
+        }
+        @if (v.state === "import") {
+          <p>
+            Already imported once. Create a manual link to review future edits.
+          </p>
+        }
+        <label
+          >Title<select
+            [value]="title()"
+            (change)="title.set($any($event.target).value)"
+          >
+            <option value="">Choose…</option>
+            <option value="keep">Keep Space title</option>
+            <option value="source">Use Google title</option>
+          </select></label
+        >
+        <label
+          >Time<select
+            [value]="time()"
+            (change)="time.set($any($event.target).value)"
+          >
+            <option value="">Choose…</option>
+            <option value="keep">Keep Space time</option>
+            <option value="source">Use Google time</option>
+          </select></label
+        >
+        <button
+          type="button"
+          class="primary"
+          [disabled]="!title() || !time()"
+          (click)="run(v.state === 'link' ? 'apply' : 'link')"
+        >
+          {{
+            v.state === "link" ? "Apply selected fields" : "Link this happening"
+          }}
+        </button>
+      }
+      @if (v.state === "link") {
+        <p>Ending the link keeps the happening and the duplicate preference.</p>
+        <button type="button" (click)="run('unlink')">End manual link</button>
+      }
+      @if (
+        v.state !== "new" && v.state !== "existing" && v.state !== "candidate"
+      ) {
+        @if (v.suppressed) {
+          <p>
+            Hidden from Google publishing for this account. Allowing a second
+            copy can show duplicates.
+          </p>
+          <button type="button" (click)="run('publish')">
+            Allow a second copy
+          </button>
+        } @else {
+          <button type="button" (click)="run('suppress')">
+            Hide my duplicate in Google
+          </button>
+        }
+      }
+    } @else {
+      <button
+        type="button"
+        class="primary"
+        [disabled]="!reference() && !target()"
+        (click)="run('preview')"
+      >
+        Compare before saving
+      </button>
+      @if (!reference() && target()) {
+        <button type="button" (click)="run('manage')">
+          Manage link or duplicate preference
+        </button>
+      }
+    }
+    <button type="button" (click)="cancel()">Cancel</button>
+  </fieldset>
+}

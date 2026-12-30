@@ -27,6 +27,12 @@
 </ion-header>
 
 <ion-content class="cardy">
+  <sneat-calendar-file [happening]="$happening()" />
+  @if (availability.google() && $happeningID(); as id) {
+    @if ($space(); as space) {
+      <sneat-calendar-link [fixedTarget]="id" reference="" connectionID="" [spaceID]="space.id" [spaceTitle]="space.brief?.title" />
+    }
+  }
   <sneat-happening-form
     [$space]="$space()"
     [$happening]="$happening()"

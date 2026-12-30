@@ -46,10 +46,13 @@
 </ion-header>
 
 <ion-content class="cardy">
+  @if (space.id) {
+    <sneat-calendar-connections (created)="openImported($event)" [spaceID]="space.id" [spaceTitle]="space.brief?.title" [date]="$date()" [tab]="$tab()" />
+  }
   <sneat-calendar
     [$space]="$space()"
     [tab]="$tab()"
-    (tabChanged)="onTabChanged($event)"
+    (tabChange)="onTabChanged($event)"
     (dateChanged)="onDateChanged($event)"
   />
 </ion-content>
