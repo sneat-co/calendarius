@@ -345,3 +345,32 @@ func TestDeliveryBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestInventoryReserve(t *testing.T) {
+	d := destination()
+	ctx := &batchContext{t.Context(), 9 * time.Second}
+	cleanup := false
+	s := service(t, func(r *http.Request) (*http.Response, error) {
+		if r.Method == "DELETE" {
+			cleanup = true
+			return response(204, nil)
+		}
+		require.Equal(t, "GET", r.Method)
+		if strings.HasSuffix(r.URL.Path, "/secondary") {
+			return response(200, cal.Calendar{Id: d.CalendarID, Description: d.description()})
+		}
+		page := cal.Events{AccessRole: "owner", NextSyncToken: "done"}
+		if !cleanup {
+			page.Items = []*cal.Event{managed(d)}
+		}
+		return response(200, page)
+	})
+	item := sample()
+	item.UID = "another"
+	more, err := d.Reconcile(ctx, s, []icalendar.Event{item}, ok)
+	require.NoError(t, err)
+	require.True(t, more)
+	require.True(t, cleanup)
+	_, err = d.Reconcile(ctx, s, []icalendar.Event{item}, ok)
+	require.ErrorIs(t, err, ErrIncomplete)
+}

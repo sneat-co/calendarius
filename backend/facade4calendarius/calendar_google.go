@@ -238,7 +238,10 @@ func (c CalendarConnections) finishGoogle(ctx facade.ContextWithUser, r googleCo
 				g.Destination.Marker = rand.Text()
 			} else if g.Destination.CalendarID == "" {
 				g.Delivery.Problem = "Check Google Calendar settings for the calendar ID to finish setup."
-			} else if len(g.Selections) > 0 {
+			} else if g.Delivery.Problem == disconnectedWarning {
+				g.Delivery.Problem = residualWarning
+			}
+			if len(g.Selections) > 0 {
 				g.resume()
 				g.startDelivery(time.Now(), 0)
 			}

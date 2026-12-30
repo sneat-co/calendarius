@@ -185,6 +185,7 @@ func TestGoogleDelivery(t *testing.T) {
 	g.db.writes = 0
 	g.begin("begin_publish")
 	require.True(t, g.must("finish").Status.Connected)
+	require.Error(t, g.c.DeliverGoogle(g.user, envMember, "not-committed", time.Now().Unix()))
 	require.Equal(t, 4, g.db.writes)
 	require.Equal(t, 1, g.creates)
 	g.cmd.EntireSpace = true
@@ -202,7 +203,8 @@ func TestGoogleDelivery(t *testing.T) {
 	require.Error(t, g.deliver())
 	require.True(t, g.must("publish").Status.Publishing)
 	require.NotEqual(t, original, g.generation)
-	require.NoError(t, g.c.DeliverGoogle(g.user, envMember, original, due))
+	require.Error(t, g.c.DeliverGoogle(g.user, envMember, original, due))
+	require.NoError(t, g.c.DeliverGoogle(g.user, envMember, original, due-301))
 	require.Equal(t, 1, g.posts)
 	g.fail = "seed"
 	_, err := g.send("retry")
@@ -368,4 +370,38 @@ func TestConcurrentDestinationsAndReplacement(t *testing.T) {
 	g.begin("begin_publish")
 	require.True(t, g.must("finish").Status.Connected)
 	require.Equal(t, 2, g.creates)
+}
+
+func TestSeedBeforeCommitAndDisabledGoogle(t *testing.T) {
+	g := newGoogleEnv(t)
+	g.begin("begin_publish")
+	g.must("finish")
+	g.cmd.EntireSpace = true
+	enqueue := g.c.Google.Enqueue
+	g.c.Google.Enqueue = func(ctx context.Context, uid, generation string, due int64, delay time.Duration) error {
+		require.Error(t, g.c.DeliverGoogle(g.user, uid, generation, due))
+		return enqueue(ctx, uid, generation, due, delay)
+	}
+	g.must("publish")
+	g.c.Google.Enqueue = enqueue
+	require.NoError(t, g.deliver())
+	disabled := g.c
+	disabled.Google = nil
+	cmd := dto4calendarius.CalendarCommand{SpaceRequest: g.cmd.SpaceRequest, Action: "status"}
+	state, err := disabled.Command(g.user, cmd)
+	require.NoError(t, err)
+	require.Equal(t, g.cmd.ConnectionID, state.PausedGoogleID)
+	cmd.Action = "apple_create"
+	cmd.EntireSpace = true
+	cmd.OtherID = state.PausedGoogleID
+	cmd.AllowOverlap = true
+	_, err = disabled.Command(g.user, cmd)
+	require.NoError(t, err)
+	g.must("revoke_now")
+	g.fail = "revoke"
+	require.NoError(t, g.deliver())
+	require.Contains(t, g.status().Problem, "permissions")
+	g.fail = ""
+	g.begin("begin_publish")
+	require.NotContains(t, g.must("finish").Status.Problem, "permissions")
 }

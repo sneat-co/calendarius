@@ -148,6 +148,8 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 		if c.googleEnabled() {
 			status := p.Google.status(r.SpaceID, time.Now())
 			result.Google = &status
+		} else if p.Google.selection(r.SpaceID) >= 0 {
+			result.PausedGoogleID = p.Google.ID
 		}
 		i := p.feed(r.SpaceID)
 		if r.Action == "apple_remove" {
@@ -158,7 +160,8 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 			return c.save(ctx, tx, p)
 		}
 		if r.Action != "status" {
-			if r.OtherID != p.Google.ID || p.Google.selection(r.SpaceID) >= 0 && !r.AllowOverlap {
+			overlap := p.Google.selection(r.SpaceID) >= 0
+			if (c.googleEnabled() || overlap) && r.OtherID != p.Google.ID || overlap && !r.AllowOverlap {
 				return facade.ErrConflict
 			}
 		}

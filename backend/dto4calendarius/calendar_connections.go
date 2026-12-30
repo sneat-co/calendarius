@@ -47,6 +47,7 @@ func (r CalendarCommand) Validate() error {
 // CalendarConnections contains no provider grants or reusable subscription
 // links. A fresh Apple URL is disclosed once on issue or rotation.
 type CalendarConnections struct {
+	PausedGoogleID string                `json:"pausedGoogleID,omitempty"`
 	Google         *GoogleCalendarStatus `json:"google,omitempty"`
 	Offset         int                   `json:"offset,omitempty"`
 	More           bool                  `json:"more,omitempty"`

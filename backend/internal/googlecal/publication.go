@@ -204,15 +204,17 @@ func (d Destination) plan(events []icalendar.Event, inv inventory) ([]change, er
 		desired[key] = &cal.Event{Summary: event.Title, Status: "confirmed", Transparency: "opaque", Start: instant(event.Start, event.AllDay), End: instant(event.End, event.AllDay)}
 	}
 	var changes []change
+	// Obsolete rows go first. Cleanup must still make progress if the
+	// calendar is too large to safely add any more rows.
+	for _, key := range slices.Sorted(maps.Keys(inv.live)) {
+		if desired[key] == nil {
+			changes = append(changes, change{key, inv.live[key], nil})
+		}
+	}
 	for _, key := range slices.Sorted(maps.Keys(desired)) {
 		e, want := inv.live[key], desired[key]
 		if e == nil || !same(e, want) {
 			changes = append(changes, change{key, e, want})
-		}
-	}
-	for _, key := range slices.Sorted(maps.Keys(inv.live)) {
-		if desired[key] == nil {
-			changes = append(changes, change{key, inv.live[key], nil})
 		}
 	}
 	return changes, nil
@@ -242,6 +244,15 @@ func (d Destination) Reconcile(ctx context.Context, s *cal.Service, events []ica
 				return true, nil
 			}
 			return false, ErrRetry
+		}
+		// Require at least two thirds of the 15 second worker budget for
+		// new rows. That leaves room to re-read the inventory and a new
+		// page at the observed rate, plus time to remove managed rows.
+		if until, ok := ctx.Deadline(); ok && op.old == nil && time.Until(until) < 10*time.Second {
+			if index > 0 {
+				return true, nil
+			}
+			return false, ErrIncomplete
 		}
 		if err = d.apply(ctx, s, inv, op); err != nil {
 			if index > 0 && ctx.Err() != nil {

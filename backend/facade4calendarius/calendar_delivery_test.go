@@ -49,3 +49,19 @@ func TestPausedAndCleanup(t *testing.T) {
 	require.Empty(t, g.Delivery.Generation)
 	require.Equal(t, residualWarning, g.Delivery.Problem)
 }
+
+func TestRetryCannotDelayRevocation(t *testing.T) {
+	now := time.Now()
+	for _, full := range []bool{false, true} {
+		g := googleSettings{Delivery: deliveryState{Generation: "g"}, Selections: []googleSelection{{}}}
+		start := now.Add(-23 * time.Hour)
+		if full {
+			g.Delivery.Started = start
+			g.Delivery.Stopping = "disconnect"
+		} else {
+			g.Selections[0].stop(start)
+		}
+		g.checkpoint(0, now, false, googlecal.RetryAfter{Until: now.Add(24 * time.Hour)})
+		require.Equal(t, start.Add(24*time.Hour).Unix(), g.Delivery.Due)
+	}
+}

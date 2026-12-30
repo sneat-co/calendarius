@@ -35,6 +35,7 @@ interface OtherLink {
   spaceID: string;
 }
 interface Status {
+  pausedGoogleID?: string;
   google?: GoogleStatus;
   offset?: number;
   more?: boolean;
@@ -130,7 +131,9 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.publishingGoogle()
       ? !!this.status()?.apple
       : !!(
-          this.status()?.google?.publishing || this.status()?.google?.cleaning
+          this.status()?.pausedGoogleID ||
+          this.status()?.google?.publishing ||
+          this.status()?.google?.cleaning
         ),
   );
 
@@ -226,7 +229,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
     const spaceID = this.spaceID(),
       owner = this.owner(),
       current = this.status()?.apple,
-      googleID = this.status()?.google?.id;
+      googleID = this.status()?.google?.id ?? this.status()?.pausedGoogleID;
     if (this.busy() || !spaceID || !owner) return;
     if (
       (action === "apple_create" || action === "apple_rotate") &&
@@ -266,7 +269,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
             (discover || preview) &&
             ((!value.appleAvailable && !this.publishingGoogle()) ||
               current?.id !== value.apple?.id ||
-              googleID !== value.google?.id)
+              googleID !== (value.google?.id ?? value.pausedGoogleID))
           ) {
             this.status.set(value);
             this.step("status");

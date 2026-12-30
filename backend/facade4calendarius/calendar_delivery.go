@@ -147,6 +147,12 @@ func (c CalendarConnections) DeliverGoogle(ctx context.Context, uid, generation 
 		}
 		g := &p.Google
 		if g.Delivery.Generation != generation {
+			// A named seed may race the still-open settings transaction on
+			// an optimistic datastore. Keep it retryable beyond the maximum
+			// transaction lifetime. An aborted generation can do no work.
+			if time.Now().Unix() < due+300 {
+				return googlecal.ErrRetry
+			}
 			return nil
 		}
 		now := time.Now().UTC()
@@ -240,9 +246,22 @@ func (g *googleSettings) checkpoint(i int, now time.Time, more bool, err error) 
 		d.Generation = ""
 		return
 	}
-	d.Due = now.Add(delay).Unix()
+	wake := now.Add(delay)
+	if d.Stopping != "" {
+		wake = minWake(wake, d.Started)
+	}
+	for _, v := range g.Selections {
+		wake = minWake(wake, v.Stopping)
+	}
+	d.Due = max(now.Unix()+1, wake.Unix())
 }
 
+func minWake(wake, stop time.Time) time.Time {
+	if limit := stop.Add(24 * time.Hour); !stop.IsZero() && wake.After(limit) {
+		return limit
+	}
+	return wake
+}
 func (target googleSelection) checkActive(now time.Time) error {
 	if !target.Failed.IsZero() && now.Sub(target.Failed) >= 24*time.Hour {
 		return googlecal.ErrRetry
@@ -303,7 +322,7 @@ func (c CalendarConnections) revoke(ctx context.Context, g *googleSettings, now 
 	}
 	if grant.Refresh != "" && c.Google.client().Revoke(ctx, grant) != nil {
 		if g.Delivery.Stopping != "revoke_now" && now.Sub(g.Delivery.Started) < 24*time.Hour {
-			g.Delivery.Due = now.Add(time.Minute).Unix()
+			g.Delivery.Due = minWake(now.Add(time.Minute), g.Delivery.Started).Unix()
 			g.Delivery.Problem = disconnectedWarning
 			return
 		}
