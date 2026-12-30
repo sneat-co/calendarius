@@ -47,12 +47,12 @@
 
 <ion-content class="cardy">
   @if (space.id) {
-    <sneat-calendar-connections [spaceID]="space.id" [spaceTitle]="space.brief?.title" />
+    <sneat-calendar-connections [spaceID]="space.id" [spaceTitle]="space.brief?.title" [date]="$date()" [tab]="$tab()" />
   }
   <sneat-calendar
     [$space]="$space()"
     [tab]="$tab()"
-    (tabChanged)="onTabChanged($event)"
+    (tabChange)="onTabChanged($event)"
     (dateChanged)="onDateChanged($event)"
   />
 </ion-content>

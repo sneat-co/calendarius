@@ -57,6 +57,7 @@ type googleSettings struct {
 	Destination    googlecal.Destination
 	Writer, Reader googlecal.Grant
 	ReadGeneration string
+	Sources        privateSources
 	Selections     []googleSelection
 	Delivery       deliveryState
 }
@@ -230,6 +231,7 @@ func (c CalendarConnections) finishGoogle(ctx facade.ContextWithUser, r googleCo
 		if attempt.Read {
 			g.Reader = grant
 			g.ReadGeneration = rand.Text()
+			g.Sources = privateSources{}
 		} else {
 			g.Writer = grant
 			if g.Destination.Marker == "" {

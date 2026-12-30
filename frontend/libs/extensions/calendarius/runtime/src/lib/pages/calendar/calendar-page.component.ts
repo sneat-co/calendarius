@@ -120,12 +120,9 @@ export class CalendarPageComponent extends SpaceBaseComponent {
 
   protected onTabChanged(tab: CalendarTab): void {
     this.$tab.set(tab);
-    let { href } = location;
-    if (!href.includes('?')) {
-      href += '?tab=';
-    }
-    href = href.replace(/tab=.*?(&|$)/, `tab=${tab}`);
-    history.replaceState(history.state, document.title, href);
+    const url = new URL(location.href);
+    url.searchParams.set('tab', tab);
+    history.replaceState(history.state, document.title, url.href);
   }
 
   protected onDateChanged(date: string): void {
