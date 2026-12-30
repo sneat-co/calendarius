@@ -1,0 +1,286 @@
+<button
+  #trigger
+  type="button"
+  class="trigger"
+  [disabled]="!spaceID() || !signedIn()"
+  [attr.aria-expanded]="expanded()"
+  (click)="toggle()"
+>
+  Calendars <span aria-hidden="true">{{ expanded() ? "−" : "+" }}</span>
+</button>
+@if (expanded()) {
+  <section
+    class="ph-no-capture ph-mask"
+    data-private
+    aria-label="Connected calendars"
+    [attr.aria-busy]="busy()"
+  >
+    <h2 #heading tabindex="-1">
+      {{ spaceTitle() || "This Space" }} · Apple Calendar
+    </h2>
+    <p>Signed in as {{ account() }}</p>
+    @if (status(); as state) {
+      @if (!state.appleAvailable) {
+        <p>
+          Subscriptions are unavailable. Open a happening to download a calendar
+          file.
+        </p>
+      } @else {
+        @if (state.problem) {
+          <p role="alert">{{ state.problem }}</p>
+        }
+        @if (state.paused) {
+          <p role="alert">{{ state.paused }}</p>
+        }
+        @for (warning of state.warnings; track $index) {
+          <p>Skipped {{ warning }}. Check the happening to include it.</p>
+        }
+        @switch (phase()) {
+          @case ("status") {
+            @if (state.otherLinks?.length) {
+              <details>
+                <summary>My links in other Spaces</summary>
+                @for (link of state.otherLinks; track link.id) {
+                  <button
+                    type="button"
+                    class="danger"
+                    [disabled]="busy()"
+                    (click)="removeOther(link)"
+                  >
+                    Revoke link for Space {{ link.spaceID }}…
+                  </button>
+                }
+              </details>
+            }
+            @if (state.apple; as apple) {
+              <p>
+                <strong>{{
+                  state.paused || state.problem
+                    ? "Check this link"
+                    : "Link active"
+                }}</strong>
+                · {{ apple.showTitle ? "Titles and times" : "Busy only" }} ·
+                {{
+                  apple.happeningIDs?.length
+                    ? apple.happeningIDs?.length + " selected"
+                    : "Entire Space"
+                }}
+              </p>
+              <p>
+                {{
+                  apple.lastFetch
+                    ? "Last recorded fetch at " + apple.lastFetch
+                    : "No fetch recorded"
+                }}. Only one fetch per hour is recorded across all your Spaces.
+                A missing time does not mean the link failed. Apple decides when
+                to refresh and may still show older entries.
+              </p>
+              <button
+                type="button"
+                [disabled]="busy() || !!state.problem"
+                (click)="edit()"
+              >
+                Replace link or change selection
+              </button>
+              <button
+                type="button"
+                class="danger"
+                [disabled]="busy()"
+                (click)="step('remove')"
+              >
+                Revoke link…
+              </button>
+            } @else {
+              <p>
+                See this schedule in Apple Calendar. Changes go one way, from
+                this Space to Apple Calendar.
+              </p>
+              <button
+                type="button"
+                [disabled]="busy() || !!state.problem"
+                (click)="edit()"
+              >
+                Subscribe in Apple Calendar
+              </button>
+            }
+            <button type="button" [disabled]="busy()" (click)="send('status')">
+              Refresh status
+            </button>
+          }
+          @case ("choose") {
+            <fieldset>
+              <legend>What should appear?</legend>
+              <label
+                ><input
+                  type="checkbox"
+                  [checked]="all()"
+                  (change)="all.set($any($event.target).checked)"
+                />Entire Space, including future additions</label
+              >
+              @if (!all()) {
+                <p>
+                  Select up to 50 happenings. Recurring choices include all
+                  dates in the window.
+                </p>
+                <div class="choices">
+                  @for (choice of state.choices; track choice.id) {
+                    <label
+                      ><input
+                        type="checkbox"
+                        [checked]="selected().includes(choice.id)"
+                        [disabled]="
+                          selected().length >= 50 &&
+                          !selected().includes(choice.id)
+                        "
+                        (change)="
+                          select(choice.id, $any($event.target).checked)
+                        "
+                      /><span
+                        >{{ choice.title
+                        }}<small>{{ time(choice.start) }}</small></span
+                      ></label
+                    >
+                  } @empty {
+                    <p>No scheduled entries in this window.</p>
+                  }
+                  @for (id of missing(); track id) {
+                    <label
+                      ><input
+                        type="checkbox"
+                        checked
+                        (change)="select(id, false)"
+                      />Previously selected · outside this window ({{
+                        id
+                      }})</label
+                    >
+                  }
+                </div>
+              }
+            </fieldset>
+            <label
+              ><input
+                type="checkbox"
+                [checked]="titles()"
+                (change)="titles.set($any($event.target).checked)"
+              />Show titles instead of “Busy”</label
+            >
+            <button
+              type="button"
+              class="primary"
+              [disabled]="!all() && !selected().length"
+              (click)="step('confirm')"
+            >
+              Preview
+            </button>
+            <button type="button" (click)="step('status')">Cancel</button>
+          }
+          @case ("confirm") {
+            <strong
+              >{{
+                all()
+                  ? "Entire Space including new happenings"
+                  : selected().length + " selected"
+              }}
+              · {{ titles() ? "Titles and times" : "Busy only" }}</strong
+            >
+            <p>
+              {{ state.from }} through {{ state.to }} · {{ state.zone }}. The
+              window rolls daily, from 30 days ago through 180 days ahead.
+            </p>
+            @if (example(); as ex) {
+              <blockquote>
+                {{ titles() ? ex.title : "Busy"
+                }}<small>{{ time(ex.start) }} – {{ time(ex.end) }}</small>
+              </blockquote>
+            } @else {
+              <p>
+                Nothing scheduled yet. New entries that match your selection
+                will appear after refresh.
+              </p>
+            }
+            <p>
+              Anyone with this link can see the selected data. Keep it private.
+              If Apple Calendar already shows this schedule through Google, hide
+              one calendar to avoid duplicates.
+            </p>
+            @if (state.apple) {
+              <p>
+                <strong
+                  >Replacing the link stops updates on every device using
+                  it.</strong
+                >
+                Remove the old subscription and add the new one on each device.
+              </p>
+            }
+            <button
+              type="button"
+              class="primary"
+              [disabled]="busy() || !!problem()"
+              (click)="send(state.apple ? 'apple_rotate' : 'apple_create')"
+            >
+              {{ state.apple ? "Replace private link" : "Create private link" }}
+            </button>
+            <button type="button" [disabled]="busy()" (click)="step('choose')">
+              Back
+            </button>
+          }
+          @case ("issued") {
+            <p>
+              This link is shown only once. Anyone with it can read your
+              selection.
+            </p>
+            <label class="link"
+              >Private link<input
+                type="text"
+                readonly
+                autocomplete="off"
+                spellcheck="false"
+                [value]="issued()"
+                (focus)="$any($event.target).select()"
+            /></label>
+            <button class="primary" type="button" (click)="copy()">
+              Copy link
+            </button>
+            <p>
+              On iPhone, open Calendar, choose Calendars → Add Calendar → Add
+              Subscription Calendar and paste the link. On Mac, use File → New
+              Calendar Subscription.
+            </p>
+            <button type="button" (click)="step('status')">
+              Hide link and view status
+            </button>
+          }
+          @case ("remove") {
+            <p>
+              Stop updates on all devices using this link for
+              {{ other()?.spaceID || spaceTitle() || "this Space" }}? Remove the
+              subscription in Apple Calendar too. Previously downloaded entries
+              may remain.
+            </p>
+            <button
+              type="button"
+              class="danger"
+              [disabled]="busy() || !!problem()"
+              (click)="send('apple_remove')"
+            >
+              Revoke link
+            </button>
+            <button type="button" [disabled]="busy()" (click)="step('status')">
+              Cancel
+            </button>
+          }
+        }
+      }
+    }
+    <p role="status">{{ busy() ? "Checking connection…" : notice() }}</p>
+    @if (problem()) {
+      <p role="alert">{{ problem() }}</p>
+      @if (phase() !== "issued") {
+        <button type="button" [disabled]="busy()" (click)="send('status')">
+          Reload status
+        </button>
+      }
+    }
+    <button type="button" (click)="toggle()">Close</button>
+  </section>
+}
