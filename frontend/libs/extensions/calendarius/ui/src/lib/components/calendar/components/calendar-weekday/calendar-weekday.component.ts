@@ -33,9 +33,11 @@ import { isSlotVisible } from '../../../calendar-slots';
 import { Weekday } from '../../weekday';
 import { ICalendarFilter } from '../calendar-filter/calendar-filter';
 import { DaySlotItemComponent } from '../day-slot-item/day-slot-item.component';
+import { CalendarDayFeedbackComponent } from '../calendar-day/calendar-day-feedback.component';
 
 @Component({
   imports: [
+    CalendarDayFeedbackComponent,
     AsyncPipe,
     DaySlotItemComponent,
     ShortMonthNamePipe,

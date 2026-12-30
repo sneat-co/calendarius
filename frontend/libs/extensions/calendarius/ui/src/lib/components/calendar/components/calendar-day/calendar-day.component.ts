@@ -30,10 +30,12 @@ import { isSlotVisible } from '../../../calendar-slots';
 import { Weekday } from '../../weekday';
 import { isToday, isTomorrow } from '../../../calendar-core';
 import { DaySlotItemComponent } from '../day-slot-item/day-slot-item.component';
+import { CalendarDayFeedbackComponent } from './calendar-day-feedback.component';
 import { CalendarDaySlot, calendarOccurrenceKey } from '../../../../services/calendar-types';
 
 @Component({
   imports: [
+    CalendarDayFeedbackComponent,
     DaySlotItemComponent,
     IonItem,
     IonSpinner,

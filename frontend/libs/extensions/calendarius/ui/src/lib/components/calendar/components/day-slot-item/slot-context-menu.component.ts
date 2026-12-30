@@ -88,6 +88,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   readonly contactusSpace = input.required<IContactusSpaceDboAndID | undefined>();
 
   readonly dateID = input<string | undefined>(undefined);
+  readonly occurrenceMoved = input<() => void>();
   // TODO: Skipped for migration because:
   //  Your application code writes to the input. This prevents migration.
   public readonly slotContext = model<CalendarDaySlot | undefined>(undefined);
@@ -303,7 +304,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
         return this.happeningService.saveSlotTiming({ ...target, revision: view.revision, restore: true });
       }),
     ).subscribe({
-      next: () => this.dismissPopover(),
+      next: () => this.dismissPopover('timing-restored'),
       error: (err: unknown) => {
         this.adjustmentError.set(err instanceof HttpErrorResponse && err.status === 409
           ? timingChanged
@@ -324,11 +325,13 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       return;
     }
     const dateID = this.occurrenceDateID();
+    const occurrenceMoved = this.occurrenceMoved();
     const recurring: EditRecurringSlotParams | undefined = dateID && editMode !== 'one-off'
       ? {
           dateID: dateID,
           adjustment: slotContext?.adjustment,
           editMode,
+          ...(editMode === 'single' && occurrenceMoved ? { occurrenceMoved } : {}),
         }
       : undefined;
     try {
@@ -367,7 +370,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     this.happeningService.deleteSlot(request).subscribe({
       next: () => {
         this.$happeningState.set('deleted');
-        this.dismissPopover();
+        this.dismissPopover('slot-deleted');
       },
       error: (err) => {
         setTimeout(() => {
@@ -381,8 +384,8 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     });
   }
 
-  private dismissPopover(): void {
-    this.popoverController.dismiss().catch(
+  private dismissPopover(role?: string): void {
+    this.popoverController.dismiss(undefined, role).catch(
       this.errorLogger.logErrorHandler('Failed to dismiss popover', {
         show: false,
         feedback: false,
@@ -635,6 +638,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
       [contactusSpace]="contactusSpace"
       [slotContext]="slotContext"
       [dateID]="dateID"
+      [occurrenceMoved]="occurrenceMoved"
     />
   `,
 })
@@ -643,4 +647,5 @@ export class SlotContextPopoverComponent {
   @Input() contactusSpace?: IContactusSpaceDboAndID;
   @Input() slotContext?: CalendarDaySlot;
   @Input() dateID?: string;
+  @Input() occurrenceMoved?: () => void;
 }

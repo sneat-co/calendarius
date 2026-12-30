@@ -4,7 +4,7 @@ import { ErrorLogger } from '@sneat/core';
 import { HappeningService } from '../../services/happening.service';
 import { HappeningSlotFormComponent } from './happening-slot-form.component';
 import { ClassName } from '@sneat/ui';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 
 import { HappeningSlotModalComponent } from './happening-slot-modal.component';
 
@@ -95,5 +95,37 @@ describe('SingleSlotFormComponent', () => {
     const notice = fixture.nativeElement.querySelector('[role="status"]');
     expect(notice?.textContent).toBe(reason);
     expect(document.activeElement).toBe(notice);
+  });
+
+  it.each([true, false])('focuses the occurrence editor when timing arrives before entry: %s', (beforeEntry) => {
+    const focus = vi.spyOn(HappeningSlotFormComponent.prototype, 'focusPrimaryControl').mockImplementation(() => undefined);
+    const space = { id: 'test-space', type: 'family' };
+    const response = {
+      revision: 'reviewed', schedule: { startDate: '2027-02-03', startTime: '12:00', endDate: '2027-02-03', endTime: '13:00' },
+    };
+    const timing$ = new Subject<typeof response>();
+    getSlotTiming.mockReturnValue(timing$);
+    fixture.componentRef.setInput('space', space);
+    fixture.componentRef.setInput('happening', { id: 'h1', space, brief: { type: 'recurring' } });
+    fixture.componentRef.setInput('slot', { id: 's1', repeats: 'weekly' });
+    fixture.componentRef.setInput('dateID', '2027-01-03');
+    component['reloadSlot']();
+    if (beforeEntry) {
+      timing$.next(response);
+      fixture.detectChanges();
+      focus.mockClear();
+    }
+
+    fixture.nativeElement.dispatchEvent(new CustomEvent('ionViewDidEnter'));
+    fixture.detectChanges();
+    if (!beforeEntry) {
+      expect(focus).not.toHaveBeenCalled();
+      timing$.next(response);
+      fixture.detectChanges();
+    }
+    expect(focus).toHaveBeenCalledOnce();
+    expect(fixture.nativeElement.textContent).toContain('This occurrence');
+    expect(fixture.nativeElement.textContent).toContain('originally');
+    focus.mockRestore();
   });
 });

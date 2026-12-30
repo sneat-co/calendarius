@@ -526,8 +526,9 @@ export class HappeningSlotFormComponent
     this.isUpdating.set(true);
     save.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
+        const role = date && startDate !== original?.start?.date ? 'occurrence-moved' : undefined;
         this.modalCtrl
-          .dismiss()
+          .dismiss(undefined, role)
           .catch(this.errorLogger.logErrorHandler('failed to dismiss modal'));
       },
       error: (err: unknown) => {

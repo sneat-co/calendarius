@@ -1,5 +1,12 @@
 @if ($weekday(); as weekday) {
-  @if (!slots()?.length) {
+  @let scheduleState = weekday.day?.$scheduleState();
+  <sneat-calendar-day-feedback
+    #feedback
+    [spaceID]="$space()?.id"
+    [dateID]="weekday.day?.dateID"
+    [scheduleState]="scheduleState"
+  />
+  @if (scheduleState !== 'unavailable' && !slots()?.length) {
     <ion-item [lines]="hideLastBorder() ? 'none' : 'full'">
       @if (!weekday.day || weekday.day.$isLoading()) {
         <ion-spinner name="lines-small" color="medium" slot="start" />
@@ -16,7 +23,7 @@
         </ion-label>
       }
     </ion-item>
-  } @else {
+  } @else if (scheduleState !== 'unavailable') {
     @if (slotsHiddenByFilter()) {
       <ion-item-divider color="light">
         <ion-label>{{ slotsHiddenByFilter() }} hidden by filter.</ion-label>
@@ -32,11 +39,12 @@
       <sneat-day-slot-item
         [$space]="$space()"
         [dateID]="weekday.day?.dateID"
+        [feedback]="feedback"
         [$slotContext]="slot"
       />
     }
   }
-  @if (!hideAddButtons()) {
+  @if (scheduleState !== 'unavailable' && !hideAddButtons()) {
     <ion-item lines="none">
       <ion-button
         slot="end"

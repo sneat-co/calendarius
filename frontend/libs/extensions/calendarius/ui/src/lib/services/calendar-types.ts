@@ -62,6 +62,11 @@ export interface CalendarDaySlot extends ISlotUIContext {
   readonly movedHere?: IMovedHere;
 }
 
+export function isCalendarAccessDenied(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code;
+  return typeof code === "string" && /^(?:firestore\/)?(?:permission-denied|unauthenticated)$/.test(code);
+}
+
 export function calendarOccurrenceKey(slot: CalendarDaySlot, dateID?: string): string {
   return JSON.stringify([
     slot.happening.space.id,

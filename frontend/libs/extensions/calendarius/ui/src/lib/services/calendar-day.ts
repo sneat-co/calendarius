@@ -1,4 +1,4 @@
-import { computed, effect, Signal, signal, untracked } from "@angular/core";
+import { effect, Signal, signal, untracked } from "@angular/core";
 import { dateToIso } from "@sneat/core";
 import { IErrorLogger } from "@sneat/core";
 import { ISpaceContext } from "@sneat/space-models";
@@ -28,11 +28,13 @@ import {
   calendarOccurrenceKey,
   CalendarDayDboWithMoves,
   CalendarDaySlot,
+  isCalendarAccessDenied,
 } from "./calendar-types";
 import { runInInjectionContext, Injector, EffectRef } from "@angular/core";
 
 export interface ICalendarDayInput {
   readonly spaceID: string; // Should we use observable on ISpaceContext as we might want to use space settings?
+  readonly $accessDenied?: Signal<boolean>;
   readonly $recurringSlots: Signal<RecurringSlots | undefined>;
 
   // Probably can be made obsolete - to be replaced with `$recurringSlots`,
@@ -45,16 +47,8 @@ export class CalendarDay {
 
   // private recurringSlots?: RecurringSlots;
 
-  private $recurringSlots = computed(() => {
-    const inputs = this.$inputs();
-    const recurringSlots = inputs
-      .map((input) => input.$recurringSlots())
-      .filter((v) => !!v);
-    const result = recurringSlots.length ? recurringSlots[0] : undefined; // TODO: add support for multiple inputs
-    return result;
-  });
-
   private singles?: ISlotUIContext[];
+  private activeInput?: ICalendarDayInput;
 
   private _spaces: readonly ISpaceContext[] = [];
 
@@ -69,6 +63,8 @@ export class CalendarDay {
   private readonly _isLoading = signal(true);
 
   public readonly $isLoading = this._isLoading.asReadonly();
+  private readonly _scheduleState = signal<"stale" | "unavailable" | undefined>(undefined);
+  public readonly $scheduleState = this._scheduleState.asReadonly();
 
   // private readonly $slots = signal<ISlotUIContext[] | undefined>(undefined);
 
@@ -114,17 +110,25 @@ export class CalendarDay {
 
     runInInjectionContext(injector, () => {
       this.effectRef = effect(() => {
-        const inputs = $inputs();
+        // The provider exposes only the current authenticated Space. Scope all
+        // three readers to the same input so their records cannot be mixed.
+        const input = $inputs()[0];
+        const accessDenied = input?.$accessDenied?.();
         untracked(() => {
           this.unsubscribeFromInputs();
+          this.activeInput = input;
           this.singles = undefined;
           this.calendarDayDbo = undefined;
           this._slots.next(undefined);
           this._isLoading.set(true);
-          inputs.forEach((input) => {
-            this.processSpaceID(input.spaceID);
+          this._scheduleState.set(undefined);
+          if (accessDenied) {
+            this.clearUnavailableDay();
+          } else if (input?.spaceID) {
+            this.subscribeForSingles(input.spaceID);
+            this.subscribeForCalendarDay(input.spaceID);
             this.subscribeForRecurrings(input.recurringSlots$);
-          });
+          }
         });
       });
     });
@@ -133,6 +137,9 @@ export class CalendarDay {
   public destroy(): void {
     this.effectRef?.destroy();
     this.unsubscribeFromInputs();
+    this.singles = undefined;
+    this.calendarDayDbo = undefined;
+    this._slots.next(undefined);
     this.destroyed$.next();
     this.destroyed$.complete();
   }
@@ -142,13 +149,13 @@ export class CalendarDay {
     this.subscriptions.length = 0;
   }
 
-  private readonly processSpaceID = (spaceID: string | undefined) => {
+  private clearUnavailableDay(): void {
     this.singles = undefined;
-    if (spaceID) {
-      this.subscribeForSingles(spaceID);
-      this.subscribeForCalendarDay(spaceID);
-    }
-  };
+    this.calendarDayDbo = undefined;
+    this._slots.next(undefined);
+    this._isLoading.set(false);
+    this._scheduleState.set("unavailable");
+  }
 
   private readonly subscribeForCalendarDay = (spaceID: string): void => {
     this.subscriptions.push(
@@ -157,6 +164,9 @@ export class CalendarDay {
         .pipe(takeUntil(this.destroyed$))
         .subscribe({
           next: (calendarDay) => {
+            if (this._scheduleState() === "unavailable") {
+              return;
+            }
             const dbo = calendarDay?.dbo ?? null;
             if (this.calendarDayDbo !== dbo) {
               this.calendarDayDbo = dbo;
@@ -168,8 +178,15 @@ export class CalendarDay {
               show: false,
               feedback: false,
             })(error);
-            this.calendarDayDbo = null;
-            this.joinRecurringsWithSinglesAndEmit();
+            if (isCalendarAccessDenied(error)) {
+              this.clearUnavailableDay();
+            } else if (this._scheduleState() !== "unavailable") {
+              this._scheduleState.set("stale");
+              if (this.calendarDayDbo === undefined) {
+                this.calendarDayDbo = null;
+                this.joinRecurringsWithSinglesAndEmit();
+              }
+            }
           },
         }),
     );
@@ -187,10 +204,14 @@ export class CalendarDay {
           .pipe(takeUntil(this.destroyed$))
           .subscribe({
             next: this.processSingles,
-            error: this.errorLogger.logErrorHandler(
-              `Failed to get single happenings for a given day: spaceID=${spaceID}, date=${this.dateID}`,
-              { show: false, feedback: false },
-            ),
+            error: (error) => {
+              if (isCalendarAccessDenied(error)) {
+                this.clearUnavailableDay();
+              }
+              this.errorLogger.logError(error, "Failed to get one-off happenings for the day", {
+                show: false, feedback: false,
+              });
+            },
           }),
       );
     } catch (e) {
@@ -204,6 +225,9 @@ export class CalendarDay {
   private readonly processSingles = (
     singleHappenings: IHappeningContext[],
   ): void => {
+    if (this._scheduleState() === "unavailable") {
+      return;
+    }
     try {
       this.singles = [];
 
@@ -254,10 +278,14 @@ export class CalendarDay {
   private joinRecurringsWithSinglesAndEmit(): void {
     // Wait for the day snapshot before rendering recurring slots. A base
     // occurrence might already have been canceled or moved off this date.
-    if (this.calendarDayDbo === undefined) {
+    if (this._scheduleState() === "unavailable" || this.calendarDayDbo === undefined) {
       return;
     }
-    const recurring = this.$recurringSlots() as RecurringSlotsWithMonthly | undefined;
+    const input = this.activeInput;
+    if (input !== this.$inputs()[0] || input?.$accessDenied?.()) {
+      return;
+    }
+    const recurring = input?.$recurringSlots() as RecurringSlotsWithMonthly | undefined;
     const slots: CalendarDaySlot[] = [...(this.singles ?? [])];
     const baseSlots = [
       ...(recurring?.byWeekday[this.wd] ?? []),

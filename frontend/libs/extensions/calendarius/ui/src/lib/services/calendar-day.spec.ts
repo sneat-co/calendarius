@@ -366,7 +366,18 @@ describe("CalendarDay", () => {
         { spaceID: space.id, $recurringSlots, recurringSlots$ },
       ]);
       const watchSinglesOnSpecificDay = vi.fn(() => of([]));
-      const watchSpaceDay = vi.fn((_space, id: string) => of({ id, dbo: snapshots[id] ?? null }));
+      const bySpaceAndDay = new Map<string, BehaviorSubject<{ id: string; dbo: CalendarDayDboWithMoves | null }>>();
+      const daySnapshot = (spaceID: string, id: string) => {
+        const key = spaceID + ":" + id;
+        const existing = bySpaceAndDay.get(key);
+        if (existing) {
+          return existing;
+        }
+        const created = new BehaviorSubject({ id, dbo: spaceID === space.id ? snapshots[id] ?? null : null });
+        bySpaceAndDay.set(key, created);
+        return created;
+      };
+      const watchSpaceDay = vi.fn(({ id: spaceID }: { id: string }, id: string) => daySnapshot(spaceID, id));
       const days: CalendarDay[] = [];
       const open = (id: string) => {
         const day = new CalendarDay(
@@ -385,6 +396,13 @@ describe("CalendarDay", () => {
         open,
         watchSpaceDay,
         watchSinglesOnSpecificDay,
+        daySnapshot,
+        leaveSpace: (spaceID?: string) => {
+          inputs.set(spaceID ? [{
+            spaceID, $recurringSlots: signal(undefined), recurringSlots$: NEVER,
+          }] : []);
+          TestBed.tick();
+        },
         setRecurring: (slots: RecurringSlotsWithMonthly) => {
           $recurringSlots.set(slots);
           recurringSlots$.next(slots);
@@ -458,6 +476,64 @@ describe("CalendarDay", () => {
       expect(day.slots).toHaveLength(1);
       expect(day.slots?.[0].timing).toEqual({ start, end });
       expect(calendar.watchSpaceDay.mock.calls).toEqual([[space, date]]);
+      calendar.destroy();
+    });
+
+    it("keeps the last destination move and original-day suppression after transient errors", () => {
+      const calendar = createCalendar({
+        [destinationDate]: { happeningAdjustments: {}, movedHere: [moved] },
+        [sourceDate]: { happeningAdjustments: { lesson: { slots: {
+          weekly: { adjustment: { repeats: "once", start: moved.start, end: moved.end } },
+        } } } },
+      }, group(weekly));
+      const destination = calendar.open(destinationDate);
+      const source = calendar.open(sourceDate);
+      const goodSlots = destination.slots;
+
+      for (const date of [sourceDate, destinationDate]) {
+        calendar.daySnapshot(space.id, date).error({ code: "unavailable" });
+      }
+
+      expect(destination.slots).toBe(goodSlots);
+      expect(destination.slots?.[0].movedHere).toEqual(moved);
+      expect(source.slots).toEqual([]);
+      expect(destination.$scheduleState()).toBe("stale");
+      expect(source.$scheduleState()).toBe("stale");
+      calendar.destroy();
+    });
+
+    it.each(["permission-denied", "firestore/unauthenticated"])(
+      "discards cached moves on %s and does not restore rows on a series refresh",
+      (code) => {
+        const calendar = createCalendar({
+          [destinationDate]: { happeningAdjustments: {}, movedHere: [moved] },
+        }, group(weekly));
+        const day = calendar.open(destinationDate);
+        expect(day.slots).toHaveLength(1);
+        calendar.daySnapshot(space.id, destinationDate).error({ code });
+        calendar.setRecurring(group(weekly));
+        expect(day.slots).toBeUndefined();
+        expect(day.$scheduleState()).toBe("unavailable");
+        calendar.destroy();
+      },
+    );
+
+    it("clears the old day's rows and disconnects its listener when changing Space or signing out", () => {
+      const calendar = createCalendar({
+        [destinationDate]: { happeningAdjustments: {}, movedHere: [moved] },
+      }, group(weekly));
+      const day = calendar.open(destinationDate);
+      expect(day.slots).toHaveLength(1);
+
+      calendar.leaveSpace("another-space");
+      expect(day.slots).toEqual([]);
+      expect(calendar.daySnapshot(space.id, destinationDate).observed).toBe(false);
+      expect(calendar.watchSpaceDay.mock.lastCall).toEqual([{ id: "another-space" }, destinationDate]);
+
+      calendar.leaveSpace();
+      expect(day.slots).toBeUndefined();
+      expect(day.$scheduleState()).toBeUndefined();
+      expect(calendar.daySnapshot("another-space", destinationDate).observed).toBe(false);
       calendar.destroy();
     });
   });

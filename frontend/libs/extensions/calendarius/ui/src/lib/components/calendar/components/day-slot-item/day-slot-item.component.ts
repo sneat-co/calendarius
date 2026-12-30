@@ -34,6 +34,7 @@ import { civilDate } from '../../../calendar-core';
 import { HappeningSlotModalServiceModule } from '../../../happening-slot-form/happening-slot-modal.service';
 import { HappeningSlotParticipantsComponent } from '../../../happening-slot-participants/happening-slot-participants.component';
 import { TimingBadgeComponent } from '../timing-badge/timing-badge.component';
+import { CalendarDayFeedbackComponent } from '../calendar-day/calendar-day-feedback.component';
 
 @Component({
   imports: [
@@ -69,6 +70,7 @@ export class DaySlotItemComponent extends WithSpaceInput {
   public readonly $slotContext = input.required<CalendarDaySlot>();
 
   readonly dateID = input<string | undefined>(undefined);
+  readonly feedback = input<CalendarDayFeedbackComponent>();
 
   readonly mode = input<'full' | 'brief'>('full');
   readonly color = input<'light' | undefined>(undefined);
@@ -134,6 +136,14 @@ export class DaySlotItemComponent extends WithSpaceInput {
     event?.stopPropagation();
 
     const trigger = event?.currentTarget;
+    const feedback = this.feedback();
+    const dateID = this.dateID();
+    const slot = this.$slotContext();
+    const announceRemoval = (message: string) => {
+      if (dateID) {
+        feedback?.announceRemoval(slot.happening.space.id, dateID, message);
+      }
+    };
     try {
       // Load the occurrence actions only when opened.
       const { SlotContextPopoverComponent } = await import('./slot-context-menu.component');
@@ -142,16 +152,21 @@ export class DaySlotItemComponent extends WithSpaceInput {
         componentProps: {
           space: this.$space(),
           contactusSpace: this.contactusSpace(),
-          slotContext: this.$slotContext(),
-          dateID: this.dateID(),
+          slotContext: slot,
+          dateID,
+          occurrenceMoved: () => announceRemoval('Occurrence moved to another day.'),
         },
         event,
       };
       const popover = await this.popoverController.create(popoverOptions);
       popover.style.setProperty('--width', 'min(20rem, calc(100vw - 2rem))');
       await popover.present(event);
-      await popover.onDidDismiss();
-      if (trigger instanceof HTMLElement && trigger.isConnected) {
+      const { role } = await popover.onDidDismiss();
+      if (role === 'timing-restored' && slot.movedHere) {
+        announceRemoval('Original date and time restored.');
+      } else if (role === 'slot-deleted') {
+        announceRemoval('Time slot deleted.');
+      } else if (trigger instanceof HTMLElement && trigger.isConnected) {
         const button = trigger.shadowRoot?.querySelector('button') ?? trigger;
         button.focus();
       }

@@ -25,6 +25,7 @@ import {
   groupRecurringSlotsByWeekday,
   ISpaceRecurrings,
   RecurringsByWeekday,
+  isCalendarAccessDenied,
 } from './calendar-types';
 
 export class CalendarSpace {
@@ -36,6 +37,8 @@ export class CalendarSpace {
   }
 
   public readonly $recurrings = signal<ISpaceRecurrings | undefined>(undefined);
+  private readonly _accessDenied = signal(false);
+  public readonly $accessDenied = this._accessDenied.asReadonly();
 
   public readonly $recurringByWd = signal<Readonly<RecurringsByWeekday>>(
     emptyRecurringsByWeekday(),
@@ -94,17 +97,23 @@ export class CalendarSpace {
                     calendariusSpace.dbo?.recurringHappenings || {},
                 },
           );
-          if (calendariusSpace.dbo) {
-            this.setCalendariusSpace({
-              ...calendariusSpace,
-              space: { id: spaceID },
-            });
-          }
+          this.setCalendariusSpace({
+            ...calendariusSpace,
+            space: { id: spaceID },
+          });
         },
-        error: this.errorLogger.logErrorHandler(
-          `Failed to watch calendarius space record with ID=${spaceID}`,
-          { show: false, feedback: false },
-        ),
+        error: (error) => {
+          if (isCalendarAccessDenied(error)) {
+            this._accessDenied.set(true);
+            this.$recurrings.set(undefined);
+            this.$recurringByWd.set(emptyRecurringsByWeekday());
+            this.setCalendariusSpace({ id: "calendarius", space: { id: spaceID }, dbo: null });
+          }
+          this.errorLogger.logErrorHandler(
+            `Failed to watch calendarius space record with ID=${spaceID}`,
+            { show: false, feedback: false },
+          )(error);
+        },
       });
   }
 
@@ -134,6 +143,7 @@ export class CalendarSpace {
 
   private processRecurringBriefs(): void {
     if (!this.calendariusSpace$.value?.dbo?.recurringHappenings) {
+      this.$recurringByWd.set(emptyRecurringsByWeekday());
       return;
     }
     const spaceID = this.spaceID;
