@@ -165,6 +165,17 @@ describe('SlotContextMenuComponent', () => {
     expect(service.revokeHappeningCancellation).toHaveBeenCalledWith({ spaceID: 'space1', happeningID: 'h1' });
   });
 
+  it('omits timing restore when only adjustment metadata remains', () => {
+    selectSeries();
+    const selected = component.slotContext();
+    fixture.componentRef.setInput('slotContext', {
+      ...selected, adjustment: { adjustment: { repeats: 'once', location: { title: 'Room' } } },
+    });
+    expect(component['hasTimingAdjustment']()).toBe(false);
+    component['cancelAdjustment'](new Event('click'));
+    expect(TestBed.inject(HappeningService).getSlotTiming).not.toHaveBeenCalled();
+  });
+
   it('refuses all occurrence mutations when the selected happening is in a different Space', async () => {
     fixture.componentRef.setInput('$space', { id: 'space1', type: 'family' });
     fixture.componentRef.setInput('dateID', '2027-07-04');

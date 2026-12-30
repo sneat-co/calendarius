@@ -47,7 +47,7 @@
             <ion-label>Change time for this occurrence</ion-label>
           </ion-item>
         }
-        @if (selected.adjustment?.adjustment) {
+        @if (hasTimingAdjustment()) {
           <ion-item
             button
             [detail]="false"

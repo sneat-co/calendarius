@@ -137,7 +137,7 @@ function scheduleIssue(schedule: IHappeningEditSchedule): string {
       --padding-start: 0.625rem;
       --padding-end: 0.625rem;
     }
-    @media (max-width: 360px) {
+    @media (max-width: 375px) {
       .save-suffix {
         display: none;
       }

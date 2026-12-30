@@ -22,14 +22,17 @@
   } @else if (loadError(); as reason) {
     <p class="scope" role="status">{{ reason }}</p>
   } @else if (!slot.id || revision()) {
-    <sneat-happening-slot-form
-      mode="modal"
-      [$happening]="happening"
-      [slot]="slot"
-      [date]="dateID"
-      [revision]="revision()"
-      (reloadRequested)="reloadSlot()"
-      (happeningChange)="onHappeningChanged($event)"
-    />
+    <!-- A keyed reload starts a fresh draft, even when the response arrives synchronously. -->
+    @for (current of [loadedSlot() ?? slot]; track current) {
+      <sneat-happening-slot-form
+        mode="modal"
+        [$happening]="happening"
+        [slot]="current"
+        [date]="dateID"
+        [revision]="revision()"
+        (reloadRequested)="reloadSlot()"
+        (happeningChange)="onHappeningChanged($event)"
+      />
+    }
   }
 </ion-content>

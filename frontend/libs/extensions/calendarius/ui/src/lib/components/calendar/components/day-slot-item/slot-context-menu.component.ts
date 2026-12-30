@@ -112,6 +112,14 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     return selected && effectiveOccurrenceTiming(selected.timing, selected.adjustment);
   });
 
+  protected readonly hasTimingAdjustment = computed(() => {
+    const timing = this.slotContext()?.adjustment?.adjustment;
+    return !!(timing && (
+      timing.start?.date || timing.start?.time || timing.end?.date || timing.end?.time ||
+      timing.durationMinutes || ('durationInMinutes' in timing && timing.durationInMinutes)
+    ));
+  });
+
   protected readonly shownOccurrenceDate = computed(() =>
     this.isSeries() ? civilDate(this.slotContext()?.adjustment?.adjustment?.start?.date) ??
       this.occurrenceDate() : this.occurrenceDate(),
@@ -236,7 +244,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     const slotContext = this.matchingSelection();
     const slot = slotContext?.slot;
     if (!slot?.id || !this.isSeries() || this.isCancelled || !this.hasOccurrenceDate() ||
-      this.$disabled() || !slotContext?.adjustment?.adjustment) {
+      this.$disabled() || !this.hasTimingAdjustment()) {
       return;
     }
     const happeningID = slotContext?.happening?.id;

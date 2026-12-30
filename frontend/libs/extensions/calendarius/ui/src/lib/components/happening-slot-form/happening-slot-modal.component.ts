@@ -61,6 +61,7 @@ export class HappeningSlotModalComponent
   private readonly happeningService = inject(HappeningService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly revision = signal('');
+  protected readonly loadedSlot = signal<IHappeningSlotWithID | undefined>(undefined);
   protected readonly loadError = signal('');
   protected readonly loading = signal(false);
 
@@ -96,7 +97,7 @@ export class HappeningSlotModalComponent
   }
 
   private emitHappeningSlotChange(): void {
-    this.happeningSlotChange.emit(this.slot);
+    this.happeningSlotChange.emit(this.loadedSlot() ?? this.slot);
   }
 
   async close(event: Event): Promise<void> {
@@ -130,13 +131,13 @@ export class HappeningSlotModalComponent
           return;
         }
         const { startDate, startTime, endDate, endTime } = view.schedule;
-        this.slot = {
+        this.loadedSlot.set({
           id: this.slot.id,
           repeats: this.slot.repeats,
           start: { date: startDate, time: startTime },
           end: { date: endDate, time: endTime },
           weekdays: view.weekdays ?? this.slot.weekdays,
-        };
+        });
         this.revision.set(view.revision);
       },
       error: () => {
