@@ -349,7 +349,9 @@ export class CalendarConnectionsComponent implements OnDestroy {
         if (action === "status" || !value.appleAvailable) {
           if (
             (discover || preview) &&
-            ((!value.appleAvailable && !this.publishingGoogle()) ||
+            ((this.publishingGoogle()
+              ? !value.google
+              : !value.appleAvailable) ||
               current?.id !== value.apple?.id ||
               googleID !== (value.google?.id ?? value.pausedGoogleID))
           ) {

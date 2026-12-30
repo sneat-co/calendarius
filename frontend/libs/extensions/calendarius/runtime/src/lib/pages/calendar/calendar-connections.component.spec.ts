@@ -291,6 +291,20 @@ describe("Private subscriptions", () => {
     click("Replace link");
     expect(page.textContent).toContain("Private piano");
   });
+  it("stops a Google preview if the provider goes offline with the same paused ID", () => {
+    const { post, page, click, check } = render();
+    post.mockReturnValue(
+      of({ ...status, google: { id: "g", connected: true } }),
+    );
+    click("Calendars");
+    click("Show in Google");
+    check(1);
+    post.mockReturnValueOnce(of({ ...status, pausedGoogleID: "g" }));
+    click("Preview");
+    expect(page.textContent).toContain("connection changed");
+    expect(page.textContent).not.toContain("Share with Google");
+    expect(page.querySelector("blockquote")).toBeNull();
+  });
   it("offers a full disconnect when reading is the only Google grant", () => {
     const { post, page, click, button } = render();
     post.mockReturnValue(of({ ...status, google: { id: "g", reading: true } }));
