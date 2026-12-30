@@ -34,6 +34,11 @@ func updateHappeningTextsTxWorker(
 	if err = params.GetRecords(ctx, tx); err != nil {
 		return err
 	}
+	applyHappeningTextUpdates(params, request)
+	return nil
+}
+
+func applyHappeningTextUpdates(params *dal4calendarius.HappeningWorkerParams, request dto4calendarius.UpdateHappeningRequest) {
 	// nil means "this request does not mention the field", which is what a
 	// tag-only save sends for all three. Only a request that NAMES a text field
 	// may change it -- see the pointer rationale on the DTO.
@@ -118,5 +123,4 @@ func updateHappeningTextsTxWorker(
 			}
 		}
 	}
-	return nil
 }

@@ -26,6 +26,7 @@ const DaysCollection = "days"
 // - changed slot locations
 // - changed slot participants
 type CalendarDayDbo struct {
+	MovedHere            []MovedOccurrence               `json:"movedHere,omitempty" firestore:"movedHere,omitempty"`
 	HappeningIDs         []string                        `json:"happeningIDs,omitempty" firestore:"happeningIDs,omitempty"`
 	HappeningAdjustments map[string]*HappeningAdjustment `json:"happeningAdjustments,omitempty" firestore:"happeningAdjustments,omitempty"`
 }
@@ -47,7 +48,7 @@ func (v CalendarDayDbo) GetAdjustment(happeningID, slotID string) (
 
 // Validate returns error if not valid
 func (v CalendarDayDbo) Validate() error {
-	if len(v.HappeningIDs) == 0 {
+	if len(v.HappeningIDs) == 0 && (len(v.MovedHere) == 0 || len(v.HappeningAdjustments) != 0) {
 		return validation.NewErrRecordIsMissingRequiredField("happeningIDs")
 	}
 	for happeningID, adjustment := range v.HappeningAdjustments {
@@ -57,6 +58,18 @@ func (v CalendarDayDbo) Validate() error {
 		if err := adjustment.Validate(); err != nil {
 			return validation.NewErrBadRecordFieldValue(fmt.Sprintf("happeningAdjustments[%v]", happeningID), err.Error())
 		}
+	}
+	moves := make(map[[3]string]struct{}, len(v.MovedHere))
+	for _, moved := range v.MovedHere {
+		key := [3]string{moved.HappeningID, moved.SlotID, moved.OriginalDate}
+		if _, exists := moves[key]; exists {
+			return validation.NewErrBadRecordFieldValue("movedHere", "duplicate original occurrence")
+		}
+		if _, _, _, valid := moved.Times(); !valid || moved.HappeningID == "" || moved.SlotID == "" ||
+			!validMovedOriginal(moved.OriginalDate, moved.Start.Date) {
+			return validation.NewErrBadRecordFieldValue("movedHere", "invalid moved occurrence")
+		}
+		moves[key] = struct{}{}
 	}
 	reservations := v.Reservations()
 	if len(reservations) > calendariusmodels.SlotReservationsPerDayMax {

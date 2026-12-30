@@ -232,26 +232,30 @@ func (f *RecurringFacade) ExpandOccurrences(ctx context.Context, spaceID, happen
 		}
 		return nil, err
 	}
-	dates, err := dbo4calendarius.RecurringCandidateDates(dbo.Slots, from, to, fallback)
+	if dbo.Status == dbo4calendarius.HappeningStatusDeleted || dbo.Status == dbo4calendarius.HappeningStatusArchived {
+		return nil, nil
+	}
+	dates, err := dbo4calendarius.RecurringDisplayDates(dbo.Slots, from, to, fallback)
 	if err != nil {
 		return nil, err
 	}
 	days := make(map[string]*dbo4calendarius.CalendarDayDbo, len(dates))
-	if len(dates) > 0 {
-		records := make([]dalrecord.Record, len(dates))
-		for i, date := range dates {
+	if len(dates) != 0 {
+		records := make([]dalrecord.Record, 0, len(dates))
+		for _, date := range dates {
 			day := dbo4calendarius.NewCalendarDayEntry(coretypes.SpaceID(spaceID), date)
 			days[date] = day.Data
-			records[i] = day.Record
+			records = append(records, day.Record)
 		}
-		if err = f.db.GetMulti(ctx, records); err != nil {
+		if err := f.db.GetMulti(ctx, records); err != nil {
 			return nil, fmt.Errorf("load calendar days: %w", err)
 		}
-		for i, date := range dates {
-			if !records[i].Exists() {
-				delete(days, date)
-			}
-		}
+	}
+	if err := loadAmbiguousMoveSources(ctx, f.db, coretypes.SpaceID(spaceID), days, from, to, false, func(moved dbo4calendarius.MovedOccurrence) bool {
+		slot := dbo.Slots[moved.SlotID]
+		return moved.HappeningID == happeningID && slot != nil && slot.Repeats == dbo4calendarius.RepeatPeriodWeekly
+	}); err != nil {
+		return nil, fmt.Errorf("load moved occurrence sources: %w", err)
 	}
 	expanded, err := dbo4calendarius.ExpandRecurring(happeningID, dbo.Slots, &dbo.Adjustments, days, from, to, fallback)
 	if err != nil {
@@ -262,7 +266,7 @@ func (f *RecurringFacade) ExpandOccurrences(ctx context.Context, spaceID, happen
 		result = append(result, calendariusmodels.Occurrence{
 			Start: occurrence.Start, End: occurrence.End,
 			HappeningID: happeningID, SlotID: occurrence.SlotID, LocalDate: occurrence.LocalDate,
-			OriginalStart: occurrence.OriginalStart, Cancelled: occurrence.Cancelled, Rescheduled: occurrence.Rescheduled,
+			OriginalStart: occurrence.OriginalStart, Cancelled: occurrence.Cancelled || dbo.Status == dbo4calendarius.HappeningStatusCanceled, Rescheduled: occurrence.Rescheduled,
 		})
 	}
 	return result, nil
