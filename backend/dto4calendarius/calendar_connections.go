@@ -10,6 +10,8 @@ type CalendarCommand struct {
 	dto4spaceus.SpaceRequest
 	Action       string `json:"action"`
 	ConnectionID string `json:"connectionID,omitempty"`
+	Offset       int    `json:"offset,omitempty"`
+	Preview      bool   `json:"preview,omitempty"`
 	Discover     bool   `json:"discover,omitempty"`
 	EntireSpace  bool   `json:"entireSpace,omitempty"`
 	// The default is Busy. Details requires an explicit confirmation.
@@ -21,10 +23,10 @@ func (r CalendarCommand) Validate() error {
 	if err := r.SpaceRequest.Validate(); err != nil {
 		return err
 	}
-	if len(r.HappeningIDs) > 50 || len(r.ConnectionID) > 100 {
+	if r.Offset < 0 || r.Offset > 20000 || len(r.HappeningIDs) > 50 || len(r.ConnectionID) > 100 {
 		return validation.NewErrBadRequestFieldValue("connectionID", "invalid selection")
 	}
-	if (r.Action == "apple_create" || r.Action == "apple_rotate") && r.EntireSpace == (len(r.HappeningIDs) > 0) {
+	if (r.Preview || r.Action == "apple_create" || r.Action == "apple_rotate") && r.EntireSpace == (len(r.HappeningIDs) > 0) {
 		return validation.NewErrBadRequestFieldValue("entireSpace", "choose the Space or specific happenings")
 	}
 	for _, id := range r.HappeningIDs {
@@ -43,6 +45,8 @@ func (r CalendarCommand) Validate() error {
 // CalendarConnections contains no provider grants or reusable subscription
 // links. A fresh Apple URL is disclosed once on issue or rotation.
 type CalendarConnections struct {
+	Offset         int              `json:"offset,omitempty"`
+	More           bool             `json:"more,omitempty"`
 	Limited        bool             `json:"limited,omitempty"`
 	OtherLinks     []OtherLink      `json:"otherLinks,omitempty"`
 	Paused         string           `json:"paused,omitempty"`

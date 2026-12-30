@@ -29,6 +29,8 @@ interface OtherLink {
   spaceID: string;
 }
 interface Status {
+  offset?: number;
+  more?: boolean;
   limited?: boolean;
   otherLinks?: OtherLink[];
   paused?: string;
@@ -82,8 +84,9 @@ export class CalendarConnectionsComponent implements OnDestroy {
   protected readonly problem = signal("");
   protected readonly notice = signal("");
   protected readonly issued = signal("");
+  protected readonly previewData = signal<Status | undefined>(undefined);
   protected readonly example = computed(() =>
-    this.status()?.choices?.find(
+    this.previewData()?.choices?.find(
       (c) => this.all() || this.selected().includes(c.id),
     ),
   );
@@ -111,6 +114,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.expanded.set(false);
     this.busy.set(false);
     this.status.set(undefined);
+    this.previewData.set(undefined);
     this.problem.set("");
     this.notice.set("");
     this.issued.set("");
@@ -134,6 +138,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.notice.set("");
     if (phase !== "issued") this.issued.set("");
     if (phase !== "remove") this.other.set(undefined);
+    if (phase !== "confirm") this.previewData.set(undefined);
     this.phase.set(phase);
     requestAnimationFrame(() => this.heading()?.nativeElement.focus());
   }
@@ -160,7 +165,12 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.other.set(link);
     this.step("remove");
   }
-  protected send(action: Action, discover = false) {
+  protected send(
+    action: Action,
+    discover = false,
+    preview = false,
+    offset = 0,
+  ) {
     const spaceID = this.spaceID(),
       owner = this.owner(),
       current = this.status()?.apple;
@@ -180,8 +190,9 @@ export class CalendarConnectionsComponent implements OnDestroy {
       spaceID: removing?.spaceID ?? spaceID,
       action,
       connectionID: removing?.id ?? current?.id,
-      ...(discover ? { discover: true } : {}),
-      ...(action === "apple_create" || action === "apple_rotate"
+      ...(discover ? { discover: true, offset } : {}),
+      ...(preview ? { preview: true } : {}),
+      ...(preview || action === "apple_create" || action === "apple_rotate"
         ? {
             entireSpace: this.all(),
             showTitle: this.titles(),
@@ -195,6 +206,26 @@ export class CalendarConnectionsComponent implements OnDestroy {
         this.busy.set(false);
         const { issuedURL, ...value } = result;
         if (action === "status" || !value.appleAvailable) {
+          if (
+            (discover || preview) &&
+            (!value.appleAvailable || current?.id !== value.apple?.id)
+          ) {
+            this.status.set(value);
+            this.step("status");
+            this.notice.set(
+              "The connection changed. Review the current selection before editing.",
+            );
+            return;
+          }
+          if (preview) {
+            if (value.problem) {
+              this.problem.set(value.problem);
+              return;
+            }
+            this.previewData.set(value);
+            this.step("confirm");
+            return;
+          }
           const retry = this.problemBeforeReload;
           this.problemBeforeReload = undefined;
           const retain =
@@ -204,7 +235,9 @@ export class CalendarConnectionsComponent implements OnDestroy {
             discover && !value.problem
               ? "choose"
               : retain
-                ? retry.phase
+                ? retry.phase === "confirm"
+                  ? "choose"
+                  : retry.phase
                 : "status",
           );
           if (retry && !retain)

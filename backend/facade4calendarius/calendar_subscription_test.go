@@ -496,6 +496,12 @@ func TestBriefOnlyCalendar(t *testing.T) {
 	snap, err := c.Subscription(ctx, k, time.Now())
 	require.NoError(t, err)
 	require.Contains(t, snap.Body, "BEGIN:VEVENT")
+	cmd.Preview = true
+	cmd.HappeningIDs = []string{"legacy"}
+	state, err = c.Command(user, cmd)
+	require.NoError(t, err)
+	require.Len(t, state.Choices, 1)
+	cmd.Preview = false
 	cmd.Discover = true
 	state, err = c.Command(user, cmd)
 	require.NoError(t, err)
@@ -503,6 +509,11 @@ func TestBriefOnlyCalendar(t *testing.T) {
 	env.db.failRead = nil
 	space.RecurringHappenings["legacy"] = nil
 	env.set(key, space)
+	cmd.Offset = 100
+	state, err = c.Command(user, cmd)
+	require.NoError(t, err)
+	require.Equal(t, 100, state.Offset)
+	require.Contains(t, state.Paused, "legacy")
 	_, err = c.Subscription(ctx, k, time.Now())
 	require.Error(t, err)
 }

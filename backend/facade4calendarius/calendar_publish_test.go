@@ -50,9 +50,18 @@ func TestIncompleteSnapshots(t *testing.T) {
 		a.items = append(a.items, agendaItem{AgendaEvent: dto4calendarius.AgendaEvent{Status: dto4calendarius.AgendaStatusActive, EventID: fmt.Sprint(i)}})
 	}
 	outPage := dto4calendarius.CalendarConnections{}
-	a.preview(&outPage)
+	a.addUnreadable("one", "Lesson", "2026-03-08", agendaBadLength)
+	a.addUnreadable("two", "Lesson", "2026-03-09", agendaBadLength)
+	a.preview(&outPage, []string{"100"}, time.Now())
+	require.Equal(t, "100", outPage.Choices[0].ID)
+	require.Len(t, outPage.Warnings, 2)
+	require.Contains(t, outPage.Warnings[0], "2026-03-08")
 	require.Len(t, outPage.Choices, 100)
-	require.True(t, outPage.Limited)
+	require.True(t, outPage.More)
+	last := dto4calendarius.CalendarConnections{Offset: 100}
+	a.preview(&last, []string{"100"}, time.Now())
+	require.Len(t, last.Choices, 1)
+	require.False(t, last.More)
 	out, err := encodeSnapshot(nil, time.Now(), func([]icalendar.Event, time.Time) (string, bool) { return "partial", false })
 	require.Error(t, err)
 	require.Empty(t, out)

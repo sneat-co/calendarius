@@ -32,7 +32,7 @@
         @if (state.paused) {
           <p role="alert">{{ state.paused }}</p>
         }
-        @for (warning of state.warnings; track $index) {
+        @for (warning of (previewData() || state).warnings; track $index) {
           <p>Skipped {{ warning }}. Check the happening to include it.</p>
         }
         @switch (phase()) {
@@ -116,7 +116,7 @@
                   happenings to keep the selection small.
                 </p>
               }
-              @if (state.apple?.happeningIDs?.length) {
+              @if (state.apple?.happeningIDs?.length && !state.offset) {
                 <button
                   type="button"
                   [disabled]="busy()"
@@ -164,17 +164,38 @@
                         type="checkbox"
                         checked
                         (change)="select(id, false)"
-                      />Previously selected · outside this window ({{
+                      />Previously selected · missing from this list ({{
                         id
                       }})</label
                     >
                   }
                 </div>
+                @if (state.offset) {
+                  <button
+                    type="button"
+                    (click)="
+                      send('status', true, false, (state.offset || 0) - 100)
+                    "
+                  >
+                    Previous 100
+                  </button>
+                }
+                @if (state.more) {
+                  <button
+                    type="button"
+                    (click)="
+                      send('status', true, false, (state.offset || 0) + 100)
+                    "
+                  >
+                    More happenings
+                  </button>
+                }
               }
             </fieldset>
             <label
               ><input
                 type="checkbox"
+                [disabled]="busy()"
                 [checked]="titles()"
                 (change)="titles.set($any($event.target).checked)"
               />Show titles instead of “Busy”</label
@@ -183,7 +204,7 @@
               type="button"
               class="primary"
               [disabled]="busy() || (!all() && !selected().length)"
-              (click)="step('confirm')"
+              (click)="send('status', false, true)"
             >
               Preview
             </button>
@@ -201,8 +222,9 @@
               · {{ titles() ? "Titles and times" : "Busy only" }}</strong
             >
             <p>
-              {{ state.from }} through {{ state.to }} · {{ state.zone }}. The
-              window rolls daily, from 30 days ago through 180 days ahead.
+              {{ previewData()?.from }} through {{ previewData()?.to }} ·
+              {{ previewData()?.zone }}. The window rolls daily, from 30 days
+              ago through 180 days ahead.
             </p>
             @if (example(); as ex) {
               <blockquote>

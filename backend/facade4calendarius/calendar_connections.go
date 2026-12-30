@@ -191,9 +191,14 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 		if r.Action == "status" && i >= 0 && sel.Authority != membership {
 			result.Paused = "Access changed. Replace this link to resume sharing."
 		}
+		if r.Action == "status" && r.Preview {
+			sel.HappeningIDs = r.HappeningIDs
+			sel.ShowTitle = r.ShowTitle
+			result.Paused = ""
+		}
 		sel.Authority = membership
 		selection := sel
-		if r.Action == "status" && r.Discover {
+		if r.Action == "status" && r.Discover && !r.Preview {
 			selection.HappeningIDs = nil
 		}
 		schedule, readErr := publicationAgenda(ctx, tx, params, selection, time.Now())
@@ -202,11 +207,14 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 			return nil
 		}
 		if r.Action == "status" {
-			schedule.preview(&result)
+			if r.Discover && !r.Preview {
+				result.Offset = r.Offset
+			}
+			schedule.preview(&result, sel.HappeningIDs, time.Now())
 		}
 		if _, previewErr := schedule.forPublication(sel); previewErr != nil {
 			result.Paused = previewErr.Error()
-			if r.Action != "status" {
+			if r.Action != "status" || r.Preview {
 				result.Problem = result.Paused
 			}
 			return nil

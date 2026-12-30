@@ -70,12 +70,12 @@ describe("Private subscriptions", () => {
     expect(page.textContent).not.toContain("Private piano");
     expect(page.textContent).toContain("Busy");
     expect(page.textContent).not.toContain("UTCZ");
-    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledTimes(2);
     const pending = new Subject<unknown>();
     post.mockReturnValueOnce(pending);
     click("Create");
     click("Create");
-    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledTimes(3);
     expect(post).toHaveBeenLastCalledWith(
       "calendar/connections",
       expect.objectContaining({
@@ -117,10 +117,12 @@ describe("Private subscriptions", () => {
     expect(page.textContent).toContain("connection changed");
     expect(post.mock.calls.map((c) => c[1].action)).toEqual([
       "status",
+      "status",
       "apple_create",
       "status",
     ]);
     click("Replace link");
+    post.mockReturnValueOnce(of({ ...status, apple }));
     click("Preview");
     expect(page.textContent).toContain("every device");
     post.mockReturnValueOnce(
@@ -170,8 +172,38 @@ describe("Private subscriptions", () => {
     click("Show other");
     expect(post.mock.calls.at(-1)?.[1].discover).toBe(true);
     expect(page.textContent).toContain("Only part");
+    post.mockReturnValueOnce(of({ ...status, apple }));
     click("Preview");
     expect(page.textContent).toContain("1 selected");
+  });
+  it("requests the exact selection before confirming across pages", () => {
+    const { post, click, page, check } = render();
+    post.mockReturnValueOnce(of({ ...status, more: true }));
+    click("Calendars");
+    click("Subscribe");
+    check(1);
+    post.mockReturnValueOnce(of({ ...status, offset: 100, choices: [] }));
+    click("More happenings");
+    expect(post.mock.calls.at(-1)?.[1].offset).toBe(100);
+    click("Preview");
+    expect(post.mock.calls.at(-1)?.[1]).toMatchObject({
+      preview: true,
+      happeningIDs: ["piano"],
+    });
+    expect(page.textContent).toContain("10:00 UTC");
+    expect(page.textContent).not.toContain("Nothing scheduled");
+  });
+  it("requires a fresh edit if discovery races a rotation", () => {
+    const { post, click, page } = render();
+    post.mockReturnValueOnce(of({ ...status, apple }));
+    click("Calendars");
+    click("Replace link");
+    post.mockReturnValueOnce(
+      of({ ...status, apple: { ...apple, id: "next" } }),
+    );
+    click("Show other");
+    expect(page.textContent).toContain("connection changed");
+    expect(page.textContent).not.toContain("Preview");
   });
   it("clears private results on account or Space changes", () => {
     const { post, page, click, check, fixture, set, authUser } = render();
@@ -202,6 +234,7 @@ describe("Private subscriptions", () => {
     post.mockReturnValueOnce(throwError(() => new Error()));
     click("Create");
     click("Reload");
+    click("Preview");
     expect(page.textContent).toContain("1 selected");
     const pending = new Subject<unknown>();
     post.mockReturnValueOnce(pending);

@@ -35,6 +35,7 @@ func (a *agenda) forPublication(sel feedSelection) ([]icalendar.Event, error) {
 // date queries as the agenda, streaming one result at a time. Never use a
 // partially read snapshot. Bound the raw rows as well as each multi-read.
 func (a *agenda) readPublication(ctx context.Context, tx dal.ReadTransaction, sel feedSelection) error {
+	a.ambiguous = map[string]string{}
 	sid := sel.SpaceID
 	ids := slices.Clone(sel.HappeningIDs)
 	entries := map[string]*dbo4calendarius.HappeningDbo{}
@@ -65,13 +66,13 @@ func (a *agenda) readPublication(ctx context.Context, tx dal.ReadTransaction, se
 				entries[id] = rec.Data().(*dbo4calendarius.HappeningDbo)
 			} else if brief, present := calendar.Data.RecurringHappenings[id]; present {
 				if brief == nil {
-					return errPrivateCalendar
+					a.ambiguous[id] = id
+					continue
 				}
 				entries[id] = &dbo4calendarius.HappeningDbo{HappeningBase: brief.HappeningBase}
 			}
 		}
 	}
-	a.ambiguous = map[string]string{}
 	var weekly []agendaSlot
 	days := exportDays{}
 	var records []record.Record

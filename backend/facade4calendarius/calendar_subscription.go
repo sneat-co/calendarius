@@ -131,27 +131,52 @@ func publicationAgenda(ctx context.Context, tx dal.ReadTransaction, params *dal4
 
 // Only the signed-in member gets the selector and invalid-item warnings.
 // The capability URL returns only the approved projection.
-func (a *agenda) preview(out *dto4calendarius.CalendarConnections) {
+func (a *agenda) preview(out *dto4calendarius.CalendarConnections, selected []string, now time.Time) {
 	out.Limited = a.limited
 	out.Zone, out.From, out.To = a.zone.String(), a.from, a.to
 	shown := map[string]bool{}
-	for _, item := range a.items {
-		if len(out.Choices) >= 100 {
-			out.Limited = true
-			break
+	items := slices.Clone(a.items)
+	// Keep saved selections and upcoming dates visible first. Preserve
+	// agenda order within each group and paginate distinct happenings.
+	rank := func(i agendaItem) int {
+		priority := 0
+		if !slices.Contains(selected, i.EventID) {
+			priority += 2
 		}
+		if i.at.Before(now) {
+			priority++
+		}
+		return priority
+	}
+	slices.SortStableFunc(items, func(x, y agendaItem) int { return rank(x) - rank(y) })
+	for _, item := range items {
 		if item.Status != dto4calendarius.AgendaStatusActive || shown[item.EventID] {
 			continue
 		}
 		shown[item.EventID] = true
+		if len(shown) <= out.Offset {
+			continue
+		}
+		if len(out.Choices) >= 100 {
+			out.More = true
+			break
+		}
 		out.Choices = append(out.Choices, dto4calendarius.CalendarChoice{ID: item.EventID, Title: cmp.Or(item.Title, "Busy"), Start: item.Start, End: item.End})
 	}
+	type warningKey struct{ event, reason string }
+	count := map[warningKey]int{}
 	for _, u := range a.unreadable {
-		if u.Reason != string(agendaNoDate) {
-			warning := cmp.Or(u.Title, u.EventID) + " — " + u.Reason
-			if !slices.Contains(out.Warnings, warning) {
-				out.Warnings = append(out.Warnings, warning)
+		count[warningKey{u.EventID, u.Reason}]++
+	}
+	for _, u := range a.unreadable {
+		k := warningKey{u.EventID, u.Reason}
+		if u.Reason != string(agendaNoDate) && count[k] > 0 {
+			text := cmp.Or(u.Title, u.EventID) + " — " + u.Reason
+			if count[k] == 1 && u.When != "" {
+				text += " (" + u.When + ")"
 			}
+			out.Warnings = append(out.Warnings, text)
+			delete(count, k)
 		}
 	}
 }
