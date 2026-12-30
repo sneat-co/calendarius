@@ -139,6 +139,12 @@ func addCancellationToCalendarDayAdjustments(
 	calendarDay dbo4calendarius.CalendarDayEntry,
 ) (err error) {
 	var dayUpdates []update.Update
+	_, original := calendarDay.Data.GetAdjustment(params.Happening.ID, request.SlotID)
+	destination := moveDestination(original, request.Date)
+	var before moveDaySize
+	if destination != "" {
+		before = measureMoveDay(calendarDay.Data)
+	}
 	// Prune the day's expired leases first (pruning can drop adjustments).
 	pruned := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(params.Happening.ID, request.SlotID)
@@ -182,10 +188,13 @@ func addCancellationToCalendarDayAdjustments(
 		return fmt.Errorf("calendar day record is not valid: %w", err)
 	}
 
-	if destination := moveDestination(slotAdjustment, request.Date); destination != "" {
+	if destination != "" {
 		if err = syncMovedOccurrence(ctx, tx, request.SpaceID, params.Happening.ID, request.SlotID,
 			request.Date, destination, params.Happening.Data.GetSlot(request.SlotID), slotAdjustment,
 			moveFallback(agendaSpaceZone(params.Space.Data))); err != nil {
+			return err
+		}
+		if err = checkGrowingMoveDay(before, calendarDay.Data); err != nil {
 			return err
 		}
 		modified = true // a legacy adjustment may have been normalized

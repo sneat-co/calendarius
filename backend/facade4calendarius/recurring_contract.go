@@ -232,6 +232,9 @@ func (f *RecurringFacade) ExpandOccurrences(ctx context.Context, spaceID, happen
 		}
 		return nil, err
 	}
+	if dbo.Status == dbo4calendarius.HappeningStatusDeleted || dbo.Status == dbo4calendarius.HappeningStatusArchived {
+		return nil, nil
+	}
 	dates, err := dbo4calendarius.RecurringDisplayDates(dbo.Slots, from, to, fallback)
 	if err != nil {
 		return nil, err
@@ -263,7 +266,7 @@ func (f *RecurringFacade) ExpandOccurrences(ctx context.Context, spaceID, happen
 		result = append(result, calendariusmodels.Occurrence{
 			Start: occurrence.Start, End: occurrence.End,
 			HappeningID: happeningID, SlotID: occurrence.SlotID, LocalDate: occurrence.LocalDate,
-			OriginalStart: occurrence.OriginalStart, Cancelled: occurrence.Cancelled, Rescheduled: occurrence.Rescheduled,
+			OriginalStart: occurrence.OriginalStart, Cancelled: occurrence.Cancelled || dbo.Status == dbo4calendarius.HappeningStatusCanceled, Rescheduled: occurrence.Rescheduled,
 		})
 	}
 	return result, nil

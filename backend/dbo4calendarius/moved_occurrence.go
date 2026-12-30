@@ -1,6 +1,7 @@
 package dbo4calendarius
 
 import (
+	"slices"
 	"time"
 
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -101,20 +102,49 @@ func HasMovedDestination(adjustment *SlotAdjustment, date string) bool {
 // MovedViewDates lists the destination dates whose local day overlaps the
 // requested instant interval. It does not depend on recurrence weekdays.
 func MovedViewDates(from, to time.Time, loc *time.Location) []string {
+	seen := make(map[string]struct{})
+	// Local civil dates are monotone between zone transitions, but can roll
+	// backward across midnight at a transition. Visit each constant-offset
+	// segment so a short range spanning such a fold does not miss a date.
+	for start := from.In(loc); start.Before(to); {
+		last := to
+		_, transition := start.ZoneBounds()
+		if transition.After(start) && transition.Before(to) {
+			last = transition
+		}
+		y, m, d := start.Date()
+		firstDay := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+		y, m, d = last.Add(-time.Nanosecond).In(loc).Date()
+		lastDay := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+		for day := firstDay; !day.After(lastDay) && day.Year() <= 9999; day = day.AddDate(0, 0, 1) {
+			if day.Year() >= 1 {
+				seen[day.Format(time.DateOnly)] = struct{}{}
+			}
+		}
+		start = last.In(loc)
+	}
+	dates := make([]string, 0, len(seen))
+	for date := range seen {
+		dates = append(dates, date)
+	}
+	slices.Sort(dates)
+	return dates
+}
+
+// PossibleMovedDates is the civil-date envelope for an interval whose rows
+// can have a previously frozen IANA zone. Current slot zones cannot narrow
+// it: a legacy override or a later series edit can change the zone.
+func PossibleMovedDates(from, to time.Time) []string {
 	if !from.Before(to) {
 		return nil
 	}
-	y, m, d := from.In(loc).Date()
-	first := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-	y, m, d = to.Add(-time.Nanosecond).In(loc).Date()
-	last := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-	var dates []string
-	for day := first; !day.After(last) && day.Year() <= 9999; day = day.AddDate(0, 0, 1) {
-		if day.Year() >= 1 {
-			dates = append(dates, day.Format(time.DateOnly))
-		}
+	// The modern range includes UTC-12 through UTC+14. Older local-mean
+	// time offsets can lie outside that range; use a one-day envelope there.
+	west, east := 12*time.Hour, 14*time.Hour
+	if from.UTC().Year() < 1970 {
+		west, east = 24*time.Hour, 24*time.Hour
 	}
-	return dates
+	return MovedViewDates(from.Add(-west), to.Add(east), time.UTC)
 }
 
 func validMovedOriginal(original, destination string) bool {

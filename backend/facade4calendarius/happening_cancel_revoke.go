@@ -59,7 +59,10 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 			}
 			if request.Date != "" {
 				_, adjusted := calendarDay.Data.GetAdjustment(params.Happening.ID, request.SlotID)
+				var before *moveDaySize
 				if destination := moveDestination(adjusted, request.Date); destination != "" && adjusted.Cancellation != nil {
+					size := measureMoveDay(calendarDay.Data)
+					before = &size
 					restored := *adjusted
 					restored.Cancellation = nil
 					if err = syncMovedOccurrence(ctx, tx, request.SpaceID, params.Happening.ID, request.SlotID,
@@ -68,7 +71,7 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 						return err
 					}
 				}
-				if err = removeCancellationFromCalendarDay(ctx, tx, params.Happening.ID, request.SlotID, calendarDay); err != nil {
+				if err = removeCancellationFromCalendarDay(ctx, tx, params.Happening.ID, request.SlotID, calendarDay, before); err != nil {
 					return fmt.Errorf("failed to remove cancellation from calendar day record: %w", err)
 				}
 			}
@@ -106,7 +109,7 @@ func removeCancellationFromHappeningBriefInSpaceModuleEntry(params *dal4calendar
 // none, and a copy stored by an earlier release is kept like any time change
 // (production held no Calendarius day records on 2026-12-15, so none needs
 // cleanup).
-func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID, slotID string, calendarDay dbo4calendarius.CalendarDayEntry) error {
+func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, happeningID, slotID string, calendarDay dbo4calendarius.CalendarDayEntry, before *moveDaySize) error {
 	// Prune the day's expired leases first (pruning can drop adjustments).
 	changed := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	if happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(happeningID, slotID); slotAdjustment != nil && slotAdjustment.Cancellation != nil {
@@ -128,6 +131,11 @@ func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTran
 			return fmt.Errorf("failed to delete calendar day record: %w", err)
 		}
 		return nil
+	}
+	if before != nil {
+		if err := checkGrowingMoveDay(*before, calendarDay.Data); err != nil {
+			return err
+		}
 	}
 	// Something else stays on the day (the slot change, reservations or
 	// another happening's adjustment): save it without the cancellation.

@@ -445,7 +445,7 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 // live leases are never refused for capacity, and neither grows the record
 // (a confirmed hold drops its expiresAt); a confirm of an expired lease is
 // checked as a new hold (checkNewHold), so a full day refuses it.
-// Ordinary calendar writes are not limited by them.
+// Destination moves use these budgets as well. Other ordinary writes do not.
 //
 // They bound what holds add, not what ordinary writes add: the ordinary
 // calendar data on the same record is not bounded per day (an occurrence
@@ -473,7 +473,7 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 //
 // Index entries (Firestore: at most 40,000 per document; nothing is exempted
 // from automatic indexing, and day records have no composite indexes). What
-// this budgets is reservations: ordinary calendar writes do not consult it
+// this budgets is reservations and destination moves: other ordinary writes do not consult it
 // and can still bring a record toward 40,000 by themselves; bounding them is
 // https://github.com/sneat-co/calendarius/issues/228. The count is an upper
 // bound by indexEntries, which follows Firestore's documented single-field
@@ -693,6 +693,9 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 				if err = syncMovedOccurrence(txCtx, tx, params.Space.ID, happeningID, slotID, localDate, oldDestination, o.slot, o.adjustment, o.loc); err != nil {
 					return err
 				}
+				if !slices.Contains(o.day.Data.HappeningIDs, happeningID) {
+					o.day.Data.HappeningIDs = append(o.day.Data.HappeningIDs, happeningID)
+				}
 				if err = checkMoveDayCapacity(o.day.Data); err != nil {
 					return err
 				}
@@ -755,6 +758,9 @@ func (f *RecurringScheduleFacade) RescheduleOccurrenceWithOptions(
 			moved.Start = dbo4calendarius.DateTime{Date: local.Format(time.DateOnly), Time: local.Format("15:04")}
 			duration := dbo4calendarius.SlotDuration(slot)
 			end := local.Add(duration)
+			if end.Year() < 1 || end.Year() > 9999 || end.Second() != 0 || end.Nanosecond() != 0 {
+				return fmt.Errorf("%w: moved end must be a whole local minute in years 0001..9999", calendariusmodels.ErrInvalidRecurringRequest)
+			}
 			moved.DurationInMinutes = int(duration / time.Minute)
 			moved.End = dbo4calendarius.DateTime{Date: end.Format(time.DateOnly), Time: end.Format("15:04")}
 			moved.TimeZone = loc.String()

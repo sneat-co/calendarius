@@ -539,7 +539,7 @@ func TestAgendaReturnsTheContractFields(t *testing.T) {
 		"h3": weekly("Rent", "16:00", "17:00"),
 	})
 	assert.JSONEq(t, `{"timeZone": "Europe/London", "events": [
-		{"eventID": "h1", "slotID": "s1", "title": "Swimming", "start": "2027-01-10T16:00:00+00:00", "end": "2027-01-10T17:00:00+00:00", "allDay": false, "repeats": true, "status": "active"},
+		{"eventID": "h1", "localDate": "2027-01-10", "slotID": "s1", "title": "Swimming", "start": "2027-01-10T16:00:00+00:00", "end": "2027-01-10T17:00:00+00:00", "allDay": false, "repeats": true, "status": "active"},
 		{"eventID": "h2", "slotID": "s1", "title": "Holiday", "start": "2027-01-11", "end": "2027-01-12", "allDay": true, "repeats": false, "status": "active"}
 	], "unreadable": [{"eventID": "h3", "title": "Rent", "when": "16:00 - 17:00", "reason": "its days of the week are not valid"}]}`,
 		env.mustCall(envMember, agendaRoute, agendaQuery("2027-01-10", "2027-01-11", "Europe/London")).Body.String())
@@ -685,6 +685,9 @@ func TestAgendaPages(t *testing.T) {
 		assert.Equal(t, []string{"e0", "e1", "e2", "e3"}, ids(first))
 		assert.Equal(t, []string{"e4", "e5", "e6", "w"}, ids(second))
 		assert.Equal(t, []string{"w"}, ids(third))
+		assert.Equal(t, day, second.Events[3].LocalDate)
+		assert.Equal(t, "2027-01-18", third.Events[0].LocalDate)
+		assert.Equal(t, second.Events[3].Start, third.Events[0].Start)
 		assert.Empty(t, third.NextCursor)
 		assert.Len(t, first.Unreadable, 1)
 		assert.Empty(t, second.Unreadable, "only the first page names them")

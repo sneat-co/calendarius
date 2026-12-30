@@ -192,7 +192,7 @@ func (tx moveCountTx) ExecuteQueryToRecordsReader(context.Context, dal.Query) (d
 	return nil, nil
 }
 
-func TestMovedOccurrenceDiscoveryReadsOneDayForFiveAndHundredMoves(t *testing.T) {
+func TestMovedOccurrenceDiscoveryHasSameReadCountForFiveAndHundredMoves(t *testing.T) {
 	for _, n := range []int{5, 100} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			ctx, db, id := seedHappeningEdit(t, true)
@@ -220,7 +220,7 @@ func TestMovedOccurrenceDiscoveryReadsOneDayForFiveAndHundredMoves(t *testing.T)
 			occurrences, err := recurring.ExpandOccurrences(ctx, series.SpaceID, id, "UTC", from, from.AddDate(0, 0, 1))
 			require.NoError(t, err)
 			require.Len(t, occurrences, n+1)
-			require.Equal(t, []string{date}, counts.keys)
+			require.Equal(t, []string{"2027-02-06", date, "2027-02-08"}, counts.keys)
 			require.Equal(t, []string{"happenings"}, counts.other)
 			require.False(t, occurrences[n].Rescheduled)
 			require.Equal(t, date, occurrences[n].LocalDate)
@@ -232,7 +232,7 @@ func TestMovedOccurrenceDiscoveryReadsOneDayForFiveAndHundredMoves(t *testing.T)
 			require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 				return agenda.readRecurring(ctx, moveCountTx{ReadTransaction: tx, counts: counts}, pricesTestSpaceID)
 			}))
-			require.ElementsMatch(t, []string{date, "2027-02-06"}, counts.keys)
+			require.ElementsMatch(t, displayDays(from.AddDate(0, 0, -8), 10), counts.keys)
 			require.Len(t, agenda.items, n+1)
 		})
 	}
@@ -350,6 +350,13 @@ func TestSlotTimingChangesOccurrenceDateAndRestoresOriginal(t *testing.T) {
 	require.Equal(t, target.Date, loadTimingView(t, ctx, target).Schedule.StartDate)
 }
 
+func displayDays(first time.Time, count int) (keys []string) {
+	for i := range count {
+		keys = append(keys, first.AddDate(0, 0, i).Format(time.DateOnly))
+	}
+	return keys
+}
+
 func TestRecurringAgendaReadsRequestedAndOvernightDaysWithoutSourceHalo(t *testing.T) {
 	ctx, db, id := seedHappeningEdit(t, true) // unbounded Sunday 12:00–13:30
 	setTimingSpaceZone(t, ctx, db, "UTC")
@@ -364,10 +371,10 @@ func TestRecurringAgendaReadsRequestedAndOvernightDaysWithoutSourceHalo(t *testi
 		SlotTimingTarget: target, Revision: view.Revision, Schedule: &schedule,
 	}))
 	for _, tc := range []struct {
-		request, previous string
+		request string
 	}{
-		{destination, "2027-02-02"},
-		{"2027-02-04", destination},
+		{destination},
+		{"2027-02-04"},
 	} {
 		a, err := newAgenda(dto4calendarius.AgendaRequest{From: tc.request, To: tc.request}, "UTC")
 		require.NoError(t, err)
@@ -375,7 +382,9 @@ func TestRecurringAgendaReadsRequestedAndOvernightDaysWithoutSourceHalo(t *testi
 		require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 			return a.readRecurring(ctx, moveCountTx{ReadTransaction: tx, counts: counts}, pricesTestSpaceID)
 		}))
-		require.ElementsMatch(t, []string{tc.request, tc.previous}, counts.keys)
+		day, err := time.Parse(time.DateOnly, tc.request)
+		require.NoError(t, err)
+		require.ElementsMatch(t, displayDays(day.AddDate(0, 0, -8), 10), counts.keys)
 		require.Equal(t, []string{"ext"}, counts.other)
 		require.Len(t, a.items, 1)
 		require.Equal(t, "2027-02-04T01:30:00+00:00", a.items[0].End)
@@ -399,7 +408,7 @@ func TestRecurringPartialDayFindsAnEarlierSameDayAdjustment(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, events, 1)
 	require.Equal(t, "09:00", events[0].Start.UTC().Format("15:04"))
-	require.Equal(t, []string{target.Date}, counts.keys)
+	require.Equal(t, []string{"2027-01-02", target.Date}, counts.keys)
 	events, err = r.ExpandOccurrences(ctx, target.SpaceID, id, "UTC", from.Add(4*time.Hour), from.Add(5*time.Hour))
 	require.NoError(t, err)
 	require.Empty(t, events)
@@ -414,7 +423,7 @@ func TestMovedOccurrenceReadsSourceOnlyForAmbiguousDublinEnd(t *testing.T) {
 	require.NoError(t, SaveSlotTiming(ctx, pricesTestUserID, SlotTimingChange{
 		SlotTimingTarget: target, Revision: view.Revision, Schedule: &view.Schedule,
 	}))
-	target.Date = "2026-10-18"
+	target.Date = "2026-10-04"
 	const movedDate = "2026-10-25"
 	firstFold := time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC)
 	writer := rsFacade(db)
@@ -428,7 +437,7 @@ func TestMovedOccurrenceReadsSourceOnlyForAmbiguousDublinEnd(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, events, 1)
 	require.Equal(t, time.Hour, events[0].End.Sub(events[0].Start))
-	require.Equal(t, []string{movedDate, target.Date}, counts.keys)
+	require.Equal(t, []string{"2026-10-24", movedDate, target.Date}, counts.keys)
 	agenda, err := newAgenda(dto4calendarius.AgendaRequest{From: movedDate, To: movedDate, TimeZone: "Europe/Dublin"}, "Europe/Dublin")
 	require.NoError(t, err)
 	require.NoError(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {

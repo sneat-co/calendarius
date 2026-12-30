@@ -77,6 +77,25 @@ func checkMoveDayCapacity(day *dbo4calendarius.CalendarDayDbo) error {
 	return nil
 }
 
+type moveDaySize struct {
+	bytes, entries int
+}
+
+func measureMoveDay(day *dbo4calendarius.CalendarDayDbo) moveDaySize {
+	bytes, entries := dayRecordMeasure(day)
+	return moveDaySize{bytes: bytes, entries: entries}
+}
+
+// Cleanup can still shrink a record written before these limits applied.
+func checkGrowingMoveDay(before moveDaySize, day *dbo4calendarius.CalendarDayDbo) error {
+	after := measureMoveDay(day)
+	if (after.bytes >= reservationDayBytesMax && after.bytes > before.bytes) ||
+		(after.entries >= reservationDayIndexEntriesMax && after.entries > before.entries) {
+		return validation.NewErrBadRequestFieldValue("date", "the calendar day is full")
+	}
+	return nil
+}
+
 func snapshotMovedOccurrence(happeningID, slotID, originalDate string, base, adjustment *dbo4calendarius.HappeningSlot, fallback *time.Location) (m dbo4calendarius.MovedOccurrence, err error) {
 	if base == nil {
 		return m, validation.NewErrBadRequestFieldValue("slotID", "the selected slot is unavailable")

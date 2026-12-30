@@ -152,9 +152,7 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 			records = append(records, day.Record)
 		}
 	}
-	zones := make(map[*time.Location]struct{})
 	for _, s := range weekly {
-		zones[s.zone] = struct{}{}
 		for _, date := range s.dates {
 			addDay(date)
 		}
@@ -165,8 +163,8 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 			records = append(records, happening.Record)
 		}
 	}
-	for zone := range zones {
-		for _, date := range dbo4calendarius.MovedViewDates(previousLocalDay(a.start, zone), a.end, zone) {
+	if len(weekly) != 0 {
+		for _, date := range dbo4calendarius.PossibleMovedDates(a.start.Add(-agendaMaxOccurrence), a.end) {
 			addDay(date)
 		}
 	}

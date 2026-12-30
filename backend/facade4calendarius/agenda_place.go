@@ -175,7 +175,7 @@ func (a *agenda) weeklyDates(s agendaSlot) []string {
 	// The only error is a bad time zone, which addHappening has refused.
 	dates, _ := dbo4calendarius.RecurringCandidateDates(
 		map[string]*dbo4calendarius.HappeningSlot{s.slotID: s.HappeningSlot}, first, a.end, a.fallback)
-	return slices.DeleteFunc(dates, func(date string) bool { return s.End.Date != "" && date > s.End.Date })
+	return dates
 }
 
 // previousLocalDay includes starts that continue past midnight. No day before
@@ -374,6 +374,7 @@ func (a *agenda) addAllDay(s agendaSlot, first, last string) {
 func (a *agenda) add(s agendaSlot, localDate string, at time.Time, event dto4calendarius.AgendaEvent) {
 	event.EventID, event.SlotID, event.Title = s.eventID, s.slotID, s.title
 	event.Repeats = localDate != ""
+	event.LocalDate = localDate
 	event.Status = dto4calendarius.AgendaStatusActive
 	if s.cancelled {
 		event.Status = dto4calendarius.AgendaStatusCancelled

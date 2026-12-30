@@ -59,7 +59,8 @@ func SlotDuration(slot *HappeningSlot) time.Duration {
 // original occurrence of the weekly slot and returns its start instant.
 func WeeklyOccurrenceStart(slot *HappeningSlot, date string, loc *time.Location) (time.Time, bool) {
 	day, err := time.Parse(time.DateOnly, date)
-	if err != nil || slot.Repeats != RepeatPeriodWeekly || (slot.Start.Date != "" && date < slot.Start.Date) {
+	if err != nil || slot.Repeats != RepeatPeriodWeekly || (slot.Start.Date != "" && date < slot.Start.Date) ||
+		(slot.End.Date != "" && date > slot.End.Date) {
 		return time.Time{}, false
 	}
 	hour, minute, err := parseHHMM(slot.Start.Time)
@@ -112,7 +113,7 @@ func RecurringDisplayDates(slots map[string]*HappeningSlot, from, to time.Time, 
 
 func recurringDateKeys(slots map[string]*HappeningSlot, from, to time.Time, fallback *time.Location, includeDestination bool) ([]string, error) {
 	set := make(map[string]bool)
-	zones := make(map[*time.Location]bool)
+	haveWeekly := false
 	for _, slot := range slots {
 		if slot == nil || slot.Repeats != RepeatPeriodWeekly {
 			continue
@@ -121,16 +122,16 @@ func recurringDateKeys(slots map[string]*HappeningSlot, from, to time.Time, fall
 		if err != nil {
 			return nil, err
 		}
-		if includeDestination && !zones[loc] {
-			zones[loc] = true
-			for _, date := range MovedViewDates(from, to, loc) {
-				set[date] = true
-			}
-		}
+		haveWeekly = true
 		for _, date := range ordinaryViewDates(slot, from, to, loc) {
 			if _, scheduled := WeeklyOccurrenceStart(slot, date, loc); scheduled {
 				set[date] = true
 			}
+		}
+	}
+	if includeDestination && haveWeekly {
+		for _, date := range PossibleMovedDates(from, to) {
+			set[date] = true
 		}
 	}
 	result := make([]string, 0, len(set))

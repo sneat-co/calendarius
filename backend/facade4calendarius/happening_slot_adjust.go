@@ -14,6 +14,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/slice"
+	"github.com/strongo/validation"
 )
 
 func CancelSlotAdjustment(ctx facade.ContextWithUser, request dto4calendarius.HappeningDateSlotIDRequest) (err error) {
@@ -169,6 +170,16 @@ func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, reques
 	pruned := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
 	oldDestination := moveDestination(slotAdjustment, request.Date)
+	if base != nil && request.Slot.Start.Date != "" && request.Slot.Start.Date != request.Date &&
+		!dbo4calendarius.HasMovedDestination(slotAdjustment, request.Date) {
+		location, err := dbo4calendarius.SlotLocation(base, zone)
+		if err != nil {
+			return err
+		}
+		if _, scheduled := dbo4calendarius.WeeklyOccurrenceStart(base, request.Date, location); !scheduled {
+			return validation.NewErrBadRequestFieldValue("date", "choose an original date of this recurring slot")
+		}
+	}
 	if slotAdjustment == nil {
 		if happeningAdjustment == nil {
 			happeningAdjustment = &dbo4calendarius.HappeningAdjustment{}

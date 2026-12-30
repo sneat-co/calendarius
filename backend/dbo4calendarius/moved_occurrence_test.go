@@ -144,7 +144,7 @@ func TestRecurringDisplayDatesIncludeOffWeekdayAndRejectInvalidSlotZone(t *testi
 	slots := map[string]*HappeningSlot{"s": slot}
 	dates, err := RecurringDisplayDates(slots, from, from.AddDate(0, 0, 1), time.UTC)
 	require.NoError(t, err)
-	require.Equal(t, []string{"2027-02-03"}, dates)
+	require.Equal(t, []string{"2027-02-02", "2027-02-03", "2027-02-04"}, dates)
 	slot.TimeZone = "Mars/Olympus"
 	_, err = RecurringDisplayDates(slots, from, from.AddDate(0, 0, 1), time.UTC)
 	require.Error(t, err)
@@ -167,4 +167,19 @@ func TestLegacySourceOnlyDateChangeKeepsBaseClock(t *testing.T) {
 	items, err = ExpandRecurring("h", map[string]*HappeningSlot{"s": slot}, nil, days, from, from.Add(time.Hour), time.UTC)
 	require.NoError(t, err)
 	require.Empty(t, items)
+}
+
+func TestMovedDateBoundsCoverCivilMidnightRollback(t *testing.T) {
+	from := time.Date(2009, 11, 1, 2, 29, 0, 0, time.UTC)
+	to := from.Add(3 * time.Minute)
+	zone := mustLoadLoc(t, "America/St_Johns")
+	require.Equal(t, "2009-10-31", from.In(zone).Format(time.DateOnly))
+	require.Equal(t, "2009-10-31", to.In(zone).Format(time.DateOnly))
+	want := []string{"2009-10-31", "2009-11-01"}
+	require.Equal(t, want, MovedViewDates(from, to, zone))
+	require.Equal(t, want, PossibleMovedDates(from, to))
+	require.Empty(t, PossibleMovedDates(to, from))
+
+	historical := time.Date(1900, 7, 1, 0, 0, 0, 0, time.UTC)
+	require.Equal(t, []string{"1900-06-30", "1900-07-01", "1900-07-02"}, PossibleMovedDates(historical, historical.Add(time.Minute)))
 }
