@@ -39,6 +39,9 @@ relationships with a document-level role or typed association. An explicit
 empty list records that the event has no eligible contacts. An absent field
 identifies a legacy brief whose contact filter keys are unknown. The projection
 carries neither the relationship payload nor the contact record.
+For a short one-off, changing these contact IDs goes through the Calendar
+participant operations so the day brief and happening update together.
+Generic linkage still handles changes that keep the projected contact IDs.
 
 An undated Event or a one-off spanning more than seven civil dates uses
 `singleRefs.{eventID}` on the existing `spaces/{spaceID}/ext/calendarius` Space

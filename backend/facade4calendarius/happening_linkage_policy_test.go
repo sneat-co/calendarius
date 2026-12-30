@@ -490,3 +490,62 @@ func TestGenericLinkageHostGrantNeedsAMember(t *testing.T) {
 	require.NoError(t, linkageRoutes[0].run(linkageAs(t, ctx, actorOwner), source, command))
 	assert.True(t, entryHolds(t, ctx, db, "cguest", dbo4calendarius.HappeningParticipantRoleViewer))
 }
+
+func TestGenericLinkageRoutesShortSingleContactChangesThroughCalendarius(t *testing.T) {
+	const date = "2027-01-11"
+	const participant = dbo4calendarius.HappeningParticipantRoleParticipant
+	const helper = "family-helper"
+	const rejection = "change calendar contacts through the happening's participant operations"
+	for _, route := range linkageRoutes {
+		for _, direction := range linkageDirections {
+			t.Run(route.name+"/"+direction.name, func(t *testing.T) {
+				ctx, db := linkageWorld(t, participant, grantsOptions{})
+				member := linkageAs(t, ctx, actorMember)
+				request := createProjectedSingleFixture(t, member, date)
+				load := func(wantIDs []string) {
+					t.Helper()
+					day := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, date)
+					require.NoError(t, db.Get(ctx, day.Record))
+					require.NotNil(t, day.Data.Singles[request.HappeningID])
+					require.Equal(t, wantIDs, *day.Data.Singles[request.HappeningID].ContactIDs)
+					happening := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, request.HappeningID)
+					require.NoError(t, db.Get(ctx, happening.Record))
+					require.Equal(t, wantIDs, dbo4calendarius.SingleCalendarContactIDs(pricesTestSpaceID, happening.Data.Related))
+				}
+				source, add := direction.request(request.HappeningID, grantsTarget, participant, false)
+				err := route.run(member, source, add)
+				require.ErrorContains(t, err, rejection)
+				require.True(t, validation.IsBadRequestError(err))
+				load([]string{})
+
+				participants := addParticipantsRequest(contactRefWithRole(grantsTarget, participant))
+				participants.HappeningRequest = request
+				require.NoError(t, AddParticipantsToHappening(member, participants))
+				load([]string{grantsTarget})
+				// A generic role grant or removal can still run when the contact
+				// already has an independent document role on the happening.
+				source, add = direction.request(request.HappeningID, grantsTarget, helper, false)
+				require.NoError(t, route.run(member, source, add))
+				source, remove := direction.request(request.HappeningID, grantsTarget, helper, true)
+				require.NoError(t, route.run(member, source, remove))
+				source, remove = direction.request(request.HappeningID, grantsTarget, participant, true)
+				require.ErrorContains(t, route.run(member, source, remove), rejection)
+				load([]string{grantsTarget})
+			})
+		}
+	}
+}
+
+func TestGenericLinkageStillAllowsAShortSingleNonContactChange(t *testing.T) {
+	ctx, db := linkageWorld(t, dbo4calendarius.HappeningParticipantRoleParticipant, grantsOptions{})
+	member := linkageAs(t, ctx, actorMember)
+	request := createProjectedSingleFixture(t, member, "2027-01-11")
+	assets := dbo4linkage.RelatedModules{
+		"assetus": {"assets": {"marked": {Associated: true}}},
+	}
+	err := authorizeBatch(ctx, db, contract4linkage.RelationshipMutationBatch{
+		ActorUserID: grantsUser(actorMember),
+		Entities:    []contract4linkage.RelationshipEntityMutation{entryMutation(pricesTestSpaceID, request.HappeningID, nil, assets)},
+	})
+	require.NoError(t, err)
+}

@@ -99,6 +99,9 @@ func applyHappeningSlotUpdate(params *dal4calendarius.HappeningWorkerParams, slo
 func applySingleHappeningDateUpdates(params *dal4calendarius.HappeningWorkerParams) {
 	dateSet := make(map[string]struct{}, len(params.Happening.Data.Slots)*2)
 	for _, happeningSlot := range params.Happening.Data.Slots {
+		if happeningSlot == nil {
+			continue
+		}
 		if happeningSlot.Start.Date != "" {
 			dateSet[happeningSlot.Start.Date] = struct{}{}
 		}

@@ -307,3 +307,96 @@ type slotFailGetTx struct {
 func (t slotFailGetTx) Get(ctx context.Context, record dalrecord.Record) error {
 	return t.err
 }
+
+func calendarSingleSlot(date string) dbo4calendarius.HappeningSlot {
+	return dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+		Timing: dbo4calendarius.Timing{
+			Start: dbo4calendarius.DateTime{Date: date, Time: "10:00"},
+			End:   dbo4calendarius.DateTime{Date: date, Time: "11:00"},
+		},
+		Repeats: dbo4calendarius.RepeatPeriodOnce,
+	}}
+}
+
+func createProjectedSingleFixture(t *testing.T, ctx facade.ContextWithUser, date string) dto4calendarius.HappeningRequest {
+	t.Helper()
+	slot := calendarSingleSlot(date)
+	created, err := CreateHappening(ctx, dto4calendarius.CreateHappeningRequest{
+		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
+		Happening: &dbo4calendarius.HappeningBrief{HappeningBase: dbo4calendarius.HappeningBase{
+			Type: dbo4calendarius.HappeningTypeSingle, Kind: dbo4calendarius.HappeningKindActivity,
+			Status: dbo4calendarius.HappeningStatusActive, Title: "Walk",
+			Slots: map[string]*dbo4calendarius.HappeningSlot{"first": &slot},
+		}},
+	})
+	require.NoError(t, err)
+	return dto4calendarius.HappeningRequest{
+		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: pricesTestSpaceID},
+		HappeningID:  created.ID, HappeningType: dbo4calendarius.HappeningTypeSingle,
+	}
+}
+
+func TestDeleteSingleSlotRefreshesCalendarDaysAndBounds(t *testing.T) {
+	const first = "2027-01-11"
+	for _, extra := range []string{first, "2027-01-12", "2027-01-18"} {
+		t.Run(extra, func(t *testing.T) {
+			ctx, db := sneatcoretesting.ContextWithMemoryDB(context.Background())
+			seedSpaceForPrices(t, ctx, db)
+			user := facade.NewContextWithUserID(ctx, pricesTestUserID)
+			request := createProjectedSingleFixture(t, user, first)
+			require.NoError(t, UpdateHappeningSlot(user, AddSlot, dto4calendarius.HappeningSlotRequest{
+				HappeningRequest: request,
+				Slot:             dto4calendarius.HappeningSlotWithID{ID: "extra", HappeningSlot: calendarSingleSlot(extra)},
+			}))
+			space := dal4calendarius.NewCalendariusSpaceEntry(pricesTestSpaceID)
+			day := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, extra)
+			if extra == "2027-01-18" {
+				require.NoError(t, db.Get(ctx, space.Record))
+				require.Contains(t, space.Data.SingleRefs, request.HappeningID)
+				require.True(t, dalrecord.IsNotFound(db.Get(ctx, day.Record)))
+			} else {
+				require.NoError(t, db.Get(ctx, day.Record))
+				require.Contains(t, day.Data.Singles[request.HappeningID].Slots, "extra")
+			}
+
+			require.NoError(t, DeleteSlot(user, dto4calendarius.DeleteHappeningSlotRequest{
+				HappeningSlotRefRequest: dto4calendarius.HappeningSlotRefRequest{HappeningRequest: request, SlotID: "extra"},
+			}))
+			record := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, request.HappeningID)
+			require.NoError(t, db.Get(ctx, record.Record))
+			require.Len(t, record.Data.Slots, 1)
+			require.NotContains(t, record.Data.Slots, "extra")
+			require.Equal(t, dbo4calendarius.HappeningStatusActive, record.Data.Status)
+			require.Equal(t, []string{first}, record.Data.Dates)
+			require.Equal(t, first, record.Data.DateMin)
+			require.Equal(t, first, record.Data.DateMax)
+			firstDay := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, first)
+			require.NoError(t, db.Get(ctx, firstDay.Record))
+			require.Len(t, firstDay.Data.Singles[request.HappeningID].Slots, 1)
+			require.Contains(t, firstDay.Data.Singles[request.HappeningID].Slots, "first")
+			if extra == "2027-01-12" {
+				day = dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, extra)
+				require.NoError(t, db.Get(ctx, day.Record))
+				require.NotContains(t, day.Data.Singles, request.HappeningID)
+			}
+			if extra == "2027-01-18" {
+				space = dal4calendarius.NewCalendariusSpaceEntry(pricesTestSpaceID)
+				require.NoError(t, db.Get(ctx, space.Record))
+				require.NotContains(t, space.Data.SingleRefs, request.HappeningID)
+			}
+		})
+	}
+}
+
+func TestDeleteSlotRebuildsDatesWithAnEmptyLegacySlot(t *testing.T) {
+	const date = "2027-01-11"
+	entry := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, pricesTestHappeningID)
+	entry.Data.Type = dbo4calendarius.HappeningTypeSingle
+	first, extra := calendarSingleSlot(date), calendarSingleSlot("2027-01-18")
+	entry.Data.Slots = map[string]*dbo4calendarius.HappeningSlot{"first": &first, "extra": &extra, "legacy": nil}
+	params := &dal4calendarius.HappeningWorkerParams{Happening: entry}
+	removeSlotFromHappeningDbo(context.Background(), params, dto4calendarius.DeleteHappeningSlotRequest{
+		HappeningSlotRefRequest: dto4calendarius.HappeningSlotRefRequest{SlotID: "extra"},
+	})
+	require.Equal(t, []string{date}, params.Happening.Data.Dates)
+}

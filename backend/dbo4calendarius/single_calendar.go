@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 )
 
@@ -109,7 +110,7 @@ func ProjectSingleCalendar(spaceID coretypes.SpaceID, h *HappeningDbo) SingleCal
 		return SingleCalendarProjection{Ref: &SingleCalendarRef{DateMin: &bound.first, DateMax: &bound.last}}
 	}
 
-	contactIDs := singleCalendarContactIDs(spaceID, h)
+	contactIDs := SingleCalendarContactIDs(spaceID, h.Related)
 	days := make(map[string]*SingleCalendarBrief)
 	for date := bound.first; ; date = addCalendarDays(date, 1) {
 		brief := &SingleCalendarBrief{
@@ -131,9 +132,11 @@ func ProjectSingleCalendar(spaceID coretypes.SpaceID, h *HappeningDbo) SingleCal
 	return SingleCalendarProjection{Days: days}
 }
 
-func singleCalendarContactIDs(spaceID coretypes.SpaceID, h *HappeningDbo) []string {
+// SingleCalendarContactIDs returns the sorted whole-event, same-Space
+// contact IDs used by the one-off calendar filter.
+func SingleCalendarContactIDs(spaceID coretypes.SpaceID, related dbo4linkage.RelatedModules) []string {
 	ids := make(map[string]struct{})
-	for key, relationship := range h.Related[ParticipantRolesModuleID][ParticipantRolesCollectionID] {
+	for key, relationship := range related[ParticipantRolesModuleID][ParticipantRolesCollectionID] {
 		if relationship == nil || (!relationship.Associated && len(relationship.RolesOfItem) == 0 && len(relationship.RolesToItem) == 0) {
 			continue
 		}

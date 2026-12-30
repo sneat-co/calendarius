@@ -57,6 +57,10 @@ import (
 //     including "a host or moderator must be a member of the Space";
 //   - on an Event, parent and child keys are its structure and change only
 //     through the calendar's Event hierarchy (400);
+//   - a change to the contact IDs projected on a short one-off must go
+//     through Calendarius's participant operations, which update the day
+//     documents with the entry. A role-only change that keeps the same IDs
+//     may still use the generic linkage routes;
 //   - anything else (ordinary roles on ordinary entries) passes as before.
 //
 // A recurring entry's brief in the Space record is not updated by these
@@ -149,7 +153,19 @@ func authorizeHappeningRelationshipMutation(
 	if err != nil {
 		return err
 	}
-	return authorizeShowRoleGrants(ctx, tx, space, actorUserID, happening.Data, changes)
+	if err := authorizeShowRoleGrants(ctx, tx, space, actorUserID, happening.Data, changes); err != nil {
+		return err
+	}
+	// The generic policy is read-only. Refuse changes that would leave a short
+	// one-off's projected contact IDs stale, regardless of which endpoint was
+	// the source. Full-detail and non-contact changes need no day write.
+	if !slices.Equal(
+		dbo4calendarius.SingleCalendarContactIDs(entity.Ref.SpaceID, entity.Before.Related),
+		dbo4calendarius.SingleCalendarContactIDs(entity.Ref.SpaceID, entity.Proposed.Related),
+	) && len(dbo4calendarius.ProjectSingleCalendar(entity.Ref.SpaceID, happening.Data).Days) != 0 {
+		return validation.NewErrBadRequestFieldValue("related", "change calendar contacts through the happening's participant operations")
+	}
+	return nil
 }
 
 // roleKeyChanges compares every role key of every link, in both directions,

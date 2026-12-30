@@ -80,8 +80,12 @@ func removeSlotFromHappeningDbo(
 				params.HappeningUpdates = append(params.HappeningUpdates,
 					update.ByFieldName("status", params.Happening.Data.Status))
 			} else {
+				delete(params.Happening.Data.Slots, request.SlotID)
 				params.HappeningUpdates = append(params.HappeningUpdates,
 					update.ByFieldPath([]string{dbo4calendarius.SlotsField, request.SlotID}, update.DeleteField))
+				if params.Happening.Data.Type == dbo4calendarius.HappeningTypeSingle {
+					applySingleHappeningDateUpdates(params)
+				}
 			}
 			params.Happening.Record.MarkAsChanged()
 		}
