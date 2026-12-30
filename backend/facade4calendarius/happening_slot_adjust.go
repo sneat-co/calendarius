@@ -140,6 +140,10 @@ func adjustSlotInCalendarDay(
 		}
 	}
 
+	return saveSlotAdjustment(ctx, tx, request, calendarDay)
+}
+
+func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, request dto4calendarius.HappeningSlotDateRequest, calendarDay dbo4calendarius.CalendarDayEntry) error {
 	// TODO: We should cancel/delete adjustment if it matches original timing
 
 	// Prune the day's expired leases first (pruning can drop adjustments).
