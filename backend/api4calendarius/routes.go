@@ -10,6 +10,11 @@ import (
 func RegisterHttpRoutes(handle extension.HTTPHandleFunc) {
 	handle(http.MethodGet, "/v0/happenings/agenda", httpGetAgenda)
 	handle(http.MethodPost, "/v0/happenings/create_happening", httpPostCreateHappening)
+	handle(http.MethodGet, "/v0/happenings/edit_details", httpGetHappeningEdit)
+	handle(http.MethodPost, "/v0/happenings/review_edit", httpPreviewHappeningEdit)
+	handle(http.MethodPost, "/v0/happenings/save_edit", httpSaveHappeningEdit)
+	handle(http.MethodGet, "/v0/happenings/slot_timing", httpGetSlotTiming)
+	handle(http.MethodPost, "/v0/happenings/slot_timing", httpSaveSlotTiming)
 	handle(http.MethodPost, "/v0/happenings/update_happening_texts", httpUpdateHappeningTexts)
 	handle(http.MethodDelete, "/v0/happenings/delete_happening", httpDeleteHappening)
 	handle(http.MethodDelete, "/v0/happenings/delete_slot", httpDeleteSlot)
