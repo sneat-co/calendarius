@@ -40,6 +40,8 @@ interface OtherLink {
   spaceID: string;
 }
 interface Status {
+  // Local provenance of the page, never used to set sharing permissions.
+  googleChoices?: boolean;
   pausedGoogleID?: string;
   excludedCopies?: number;
   google?: GoogleStatus;
@@ -238,7 +240,8 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.all.set(!!apple && !apple.happeningIDs?.length);
     this.titles.set(!!apple?.showTitle);
     this.step("choose");
-    if (google) this.send("status", true);
+    if (google || state?.googleChoices || state?.offset)
+      this.send("status", true);
   }
   protected select(id: string, checked: boolean) {
     this.selected.update((ids) =>
@@ -310,6 +313,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
         if (this.spaceID() !== spaceID || this.owner() !== owner) return;
         this.busy.set(false);
         const { issuedURL, ...value } = result;
+        value.googleChoices = discover && this.publishingGoogle();
         if (quiet) {
           this.status.set(value);
           return;

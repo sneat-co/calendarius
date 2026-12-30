@@ -229,6 +229,23 @@ describe("Private subscriptions", () => {
     click("Revoke link");
     expect(page.querySelector("h2")?.textContent).toContain("Apple Calendar");
   });
+  it("returns to the Apple selection after browsing Google choices", () => {
+    const { post, page, click } = render();
+    const settings = { ...status, apple, google: { id: "g", connected: true } };
+    post.mockReturnValue(of(settings));
+    click("Calendars");
+    post.mockReturnValueOnce(of({ ...settings, choices: [], more: true }));
+    click("Show in Google");
+    click("Cancel");
+    click("Replace link");
+    expect(post.mock.calls.at(-1)?.[1]).toMatchObject({
+      discover: true,
+      offset: 0,
+    });
+    expect(post.mock.calls.at(-1)?.[1].googleSelection).toBeUndefined();
+    expect(page.textContent).toContain("Private piano");
+    expect(page.textContent).not.toContain("missing from this list");
+  });
   it("offers a full disconnect when reading is the only Google grant", () => {
     const { post, page, click, button } = render();
     post.mockReturnValue(of({ ...status, google: { id: "g", reading: true } }));
