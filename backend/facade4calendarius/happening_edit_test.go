@@ -231,7 +231,7 @@ func TestHappeningEdit_FailsClosedForManagedAndInactiveRecords(t *testing.T) {
 			if tc.modify != nil {
 				tc.modify(h)
 			}
-			view, err := happeningEditView("space1", "fixture", h, tc.gated)
+			view, err := happeningEditView("space1", "fixture", h, tc.gated, nil)
 			require.NoError(t, err)
 			require.False(t, view.CanEdit)
 			require.False(t, view.CanReschedule)
@@ -374,7 +374,7 @@ func TestHappeningEdit_ExplainsReadOnlySchedules(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.modify()
-			view, err := happeningEditView("space1", "fixture", h, false)
+			view, err := happeningEditView("space1", "fixture", h, false, nil)
 			require.NoError(t, err)
 			require.True(t, view.CanEdit)
 			require.False(t, view.CanReschedule)
