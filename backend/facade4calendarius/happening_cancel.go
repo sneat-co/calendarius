@@ -182,6 +182,14 @@ func addCancellationToCalendarDayAdjustments(
 		return fmt.Errorf("calendar day record is not valid: %w", err)
 	}
 
+	if destination := moveDestination(slotAdjustment, request.Date); destination != "" {
+		if err = syncMovedOccurrence(ctx, tx, request.SpaceID, params.Happening.ID, request.SlotID,
+			request.Date, destination, params.Happening.Data.GetSlot(request.SlotID), slotAdjustment,
+			moveFallback(agendaSpaceZone(params.Space.Data))); err != nil {
+			return err
+		}
+		modified = true // a legacy adjustment may have been normalized
+	}
 	if !calendarDay.Record.Exists() {
 		if err = tx.Insert(ctx, calendarDay.Record); err != nil {
 			return fmt.Errorf("failed to create calendar day record: %w", err)

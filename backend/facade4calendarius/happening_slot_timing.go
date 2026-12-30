@@ -2,6 +2,7 @@ package facade4calendarius
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/entityreferences"
@@ -19,6 +21,8 @@ import (
 )
 
 // SlotTimingTarget identifies a slot or the original calendar date of one weekly occurrence.
+var ErrSlotMoveTimeZoneRequired = errors.New("set the Space time zone before moving an occurrence to a different date")
+
 type SlotTimingTarget struct {
 	SpaceID     string `json:"spaceID"`
 	HappeningID string `json:"happeningID"`
@@ -74,8 +78,8 @@ func GetSlotTiming(ctx context.Context, userID string, target SlotTimingTarget) 
 		return
 	}
 	err = readHappeningForEdit(ctx, userID, target.SpaceID, target.HappeningID,
-		func(ctx context.Context, tx dal.ReadTransaction, h *dbo4calendarius.HappeningDbo, gated bool) error {
-			view, _, err := readSlotTiming(ctx, tx, target, h, gated)
+		func(ctx context.Context, tx dal.ReadTransaction, h *dbo4calendarius.HappeningDbo, space *dbo4spaceus.SpaceDbo) error {
+			view, _, err := readSlotTiming(ctx, tx, target, h, space.InviteGate != "", agendaSpaceZone(space))
 			result = view
 			return err
 		})
@@ -90,7 +94,8 @@ func SaveSlotTiming(ctx context.Context, userID string, change SlotTimingChange)
 	return saveHappeningEditTx(ctx, userID,
 		HappeningEditRequest{SpaceID: target.SpaceID, HappeningID: target.HappeningID}.target(),
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-			before, day, err := readSlotTiming(ctx, tx, target, params.Happening.Data, params.Space.Data.InviteGate != "")
+			spaceZone := agendaSpaceZone(params.Space.Data)
+			before, day, err := readSlotTiming(ctx, tx, target, params.Happening.Data, params.Space.Data.InviteGate != "", spaceZone)
 
 			if err != nil {
 				return err
@@ -103,7 +108,8 @@ func SaveSlotTiming(ctx context.Context, userID string, change SlotTimingChange)
 			}
 			base := params.Happening.Data.Slots[target.SlotID]
 			if target.Date != "" {
-				return saveOccurrenceTiming(ctx, tx, day, before, change, base)
+				zone, _ := calendariusmodels.LoadRecurringTimeZone(spaceZone)
+				return saveOccurrenceTiming(ctx, tx, day, change, base, zone)
 			}
 			slot, err := patchBaseSlotTiming(*base, change)
 			if err != nil {
@@ -117,18 +123,18 @@ func SaveSlotTiming(ctx context.Context, userID string, change SlotTimingChange)
 		})
 }
 
-func readSlotTiming(ctx context.Context, tx dal.ReadTransaction, target SlotTimingTarget, h *dbo4calendarius.HappeningDbo, gated bool) (view SlotTimingView, day dbo4calendarius.CalendarDayEntry, err error) {
+func readSlotTiming(ctx context.Context, tx dal.ReadTransaction, target SlotTimingTarget, h *dbo4calendarius.HappeningDbo, gated bool, spaceZone string) (view SlotTimingView, day dbo4calendarius.CalendarDayEntry, err error) {
 	if target.Date != "" {
 		day = dbo4calendarius.NewCalendarDayEntry(coretypes.SpaceID(target.SpaceID), target.Date)
 		if err = tx.Get(ctx, day.Record); err != nil && !record.IsNotFound(err) {
 			return
 		}
 	}
-	view, err = slotTimingView(target, h, day.Data, gated)
+	view, err = slotTimingView(target, h, day.Data, gated, spaceZone)
 	return
 }
 
-func slotTimingView(target SlotTimingTarget, h *dbo4calendarius.HappeningDbo, day *dbo4calendarius.CalendarDayDbo, gated bool) (view SlotTimingView, err error) {
+func slotTimingView(target SlotTimingTarget, h *dbo4calendarius.HappeningDbo, day *dbo4calendarius.CalendarDayDbo, gated bool, spaceZone string) (view SlotTimingView, err error) {
 	view.SlotTimingTarget = target
 	slot := h.Slots[target.SlotID]
 	if slot == nil {
@@ -144,13 +150,14 @@ func slotTimingView(target SlotTimingTarget, h *dbo4calendarius.HappeningDbo, da
 	}
 	// Include the target and day revision. A stale patch for another slot,
 	// an intervening cancellation, or a concurrent metadata change fails closed.
-	view = slotTimingSchedule(view, h, slot, day, adjustment, entry.Reason)
-	view.Revision, err = happeningEditRevision([]any{target, entry.Revision, adjustment})
+	zone, _ := calendariusmodels.LoadRecurringTimeZone(spaceZone)
+	view = slotTimingSchedule(view, h, slot, day, adjustment, entry.Reason, zone)
+	view.Revision, err = happeningEditRevision([]any{target, entry.Revision, adjustment, spaceZone})
 	return view, err
 }
 
 func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot,
-	day *dbo4calendarius.CalendarDayDbo, adjustment *dbo4calendarius.SlotAdjustment, reason string,
+	day *dbo4calendarius.CalendarDayDbo, adjustment *dbo4calendarius.SlotAdjustment, reason string, zone *time.Location,
 ) SlotTimingView {
 	target := view.SlotTimingTarget
 	view.Schedule = HappeningEditSchedule{
@@ -171,8 +178,9 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 	}
 	effective := slot
 	if target.Date != "" {
-		if _, ok := dbo4calendarius.WeeklyOccurrenceStart(slot, target.Date, time.UTC); !ok ||
-			(slot.End.Date != "" && slot.End.Date < target.Date) {
+		_, scheduled := dbo4calendarius.WeeklyOccurrenceStart(slot, target.Date, slotTimingZone(zone))
+		if !dbo4calendarius.HasMovedDestination(adjustment, target.Date) &&
+			(!scheduled || (slot.End.Date != "" && slot.End.Date < target.Date)) {
 			view.Reason = "The selected date is outside this weekly schedule."
 			return view
 		}
@@ -190,7 +198,7 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 	switch {
 	case len(h.Prices) != 0 || slot.Pricing != nil || effective.Pricing != nil:
 		view.Reason = pricedTimingReason
-	case hasSlotTimeZone(slot) || hasSlotTimeZone(effective):
+	case hasSlotTimeZone(slot) || (hasSlotTimeZone(effective) && !dbo4calendarius.HasMovedDestination(adjustment, target.Date)):
 		view.Reason = zonedTimingReason
 	case slot.DurationInMinutes >= 24*60 || effective.DurationInMinutes >= 24*60:
 		view.Reason = "This editor supports recurring slots shorter than 24 hours."
@@ -199,6 +207,10 @@ func slotTimingSchedule(view SlotTimingView, h *dbo4calendarius.HappeningDbo, sl
 	}):
 		view.Reason = "This occurrence has reservations."
 	case target.Date != "":
+		if zone == nil && effective.TimeZone == "" && dbo4calendarius.MovedFrom(adjustment, target.Date) {
+			view.Reason = "Set the Space time zone before editing an occurrence moved to a different date."
+			return view
+		}
 		view.Schedule = occurrenceSchedule(slot, target.Date, adjustment)
 		if view.CanRestore {
 			view.Adjustment = &SlotTimingAdjustment{
@@ -222,12 +234,16 @@ func hasSlotTimeZone(slot *dbo4calendarius.HappeningSlot) bool {
 }
 
 func occurrenceSchedule(slot *dbo4calendarius.HappeningSlot, date string, adjustment *dbo4calendarius.SlotAdjustment) HappeningEditSchedule {
+	if dbo4calendarius.HasMovedDestination(adjustment, date) {
+		moved := adjustment.Adjustment
+		return HappeningEditSchedule{StartDate: moved.Start.Date, StartTime: moved.Start.Time, EndDate: moved.End.Date, EndTime: moved.End.Time}
+	}
 	timing := slot.Timing
 	timing.Start.Date, timing.End.Date = date, ""
 	if adjustment != nil && adjustment.Adjustment != nil {
 		change := adjustment.Adjustment.Timing
 		timing = changedTiming(timing, change)
-		if change.Start.Date != "" && occurrenceStartWithinLimit(date, slot.Start.Time, change.Start.Date, timing.Start.Time) {
+		if change.Start.Date != "" {
 			timing.Start.Date = change.Start.Date
 		}
 	}
@@ -241,11 +257,12 @@ func occurrenceSchedule(slot *dbo4calendarius.HappeningSlot, date string, adjust
 	return HappeningEditSchedule{StartDate: timing.Start.Date, StartTime: timing.Start.Time, EndDate: endDate, EndTime: timing.End.Time}
 }
 
-// Compare civil starts for the unzoned schedule supported by this editor.
-func occurrenceStartWithinLimit(originalDate, originalTime, proposedDate, proposedTime string) bool {
-	proposed, proposalErr := time.Parse(editScheduleDateTime, proposedDate+"T"+proposedTime)
-	original, originalErr := time.Parse(editScheduleDateTime, originalDate+"T"+originalTime)
-	return proposalErr == nil && originalErr == nil && proposed.Sub(original).Abs() <= calendariusmodels.OccurrenceRescheduleMaxShift
+// A same-date edit is safely within the horizon even when an older Space has no zone.
+func slotTimingZone(zone *time.Location) *time.Location {
+	if zone == nil {
+		return time.UTC
+	}
+	return zone
 }
 
 func patchBaseSlotTiming(slot dbo4calendarius.HappeningSlot, change SlotTimingChange) (dbo4calendarius.HappeningSlot, error) {
@@ -302,9 +319,15 @@ func slotClockDuration(schedule HappeningEditSchedule) (int, error) {
 	return (end - start + 24*60) % (24 * 60), nil
 }
 
-func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry, before SlotTimingView, change SlotTimingChange, base *dbo4calendarius.HappeningSlot) error {
+func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry, change SlotTimingChange, base *dbo4calendarius.HappeningSlot, zone *time.Location) error {
 	happening, adjustment := day.Data.GetAdjustment(change.HappeningID, change.SlotID)
 	if change.Restore {
+		if destination := moveDestination(adjustment, change.Date); destination != "" {
+			if err := syncMovedOccurrence(ctx, tx, coretypes.SpaceID(change.SpaceID), change.HappeningID,
+				change.SlotID, change.Date, destination, nil, nil, nil); err != nil {
+				return err
+			}
+		}
 		adjustment.Adjustment.Timing = dbo4calendarius.Timing{}
 		slot := adjustment.Adjustment
 		if slot.Pricing == nil && len(slot.Locations) == 0 && len(slot.Related) == 0 &&
@@ -330,19 +353,32 @@ func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day 
 	if schedule.EndTime < schedule.StartTime {
 		endDate = addDays(endDate, 1)
 	}
-	if schedule.StartDate != before.Schedule.StartDate || schedule.EndDate != endDate {
-		return validation.NewErrBadRequestFieldValue("schedule", "edit the times of the selected occurrence")
-	}
-	if !occurrenceStartWithinLimit(change.Date, base.Start.Time, schedule.StartDate, schedule.StartTime) {
-		return validation.NewErrBadRequestFieldValue("schedule", "the new start time exceeds the reschedule limit for this occurrence")
+	if !isAgendaDate(schedule.StartDate) || schedule.EndDate != endDate {
+		return validation.NewErrBadRequestFieldValue("schedule", "choose a valid date and end time for the selected occurrence")
 	}
 	slot := dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{Repeats: dbo4calendarius.RepeatPeriodOnce}}
 	if adjustment != nil && adjustment.Adjustment != nil {
 		slot = *adjustment.Adjustment
 	}
+	var movedEndDate, movedZone string
+	if schedule.StartDate != change.Date {
+		if zone == nil && slot.TimeZone == "" {
+			return ErrSlotMoveTimeZoneRequired
+		}
+		movedEndDate, movedZone = schedule.EndDate, slot.TimeZone
+		// A clock edit means the earlier civil end when it occurs twice.
+		// An end left unchanged keeps the previously chosen instant.
+		if slot.Start.Date != schedule.StartDate || slot.Start.Time != schedule.StartTime ||
+			slot.End.Date != schedule.EndDate || slot.End.Time != schedule.EndTime {
+			minutes = 0
+		} else {
+			minutes = slot.DurationInMinutes
+		}
+	}
 	slot.Timing = dbo4calendarius.Timing{
 		Start:             dbo4calendarius.DateTime{Date: schedule.StartDate, Time: schedule.StartTime},
-		End:               dbo4calendarius.DateTime{Time: schedule.EndTime},
+		End:               dbo4calendarius.DateTime{Date: movedEndDate, Time: schedule.EndTime},
+		TimeZone:          movedZone,
 		DurationInMinutes: minutes,
 	}
 	request := dto4calendarius.HappeningSlotDateRequest{
@@ -350,5 +386,5 @@ func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day 
 		Date:             change.Date,
 		Slot:             dto4calendarius.HappeningSlotWithID{ID: change.SlotID, HappeningSlot: slot},
 	}
-	return saveSlotAdjustment(ctx, tx, request, day)
+	return saveSlotAdjustment(ctx, tx, request, day, base, zone)
 }

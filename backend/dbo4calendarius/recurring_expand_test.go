@@ -91,6 +91,12 @@ func TestExpandRecurring_DayAdjustments(t *testing.T) {
 		moved.Start = DateTime{Date: date, Time: clock}
 		return &moved
 	}
+	destination := func(original, date, start, end string) *CalendarDayDbo {
+		return &CalendarDayDbo{MovedHere: []MovedOccurrence{{
+			HappeningID: "h1", SlotID: "s", OriginalDate: original, TimeZone: dublin.String(),
+			Start: DateTime{Date: date, Time: start}, End: DateTime{Date: date, Time: end},
+		}}}
+	}
 	dayWith := func(sa *SlotAdjustment) *CalendarDayDbo {
 		return &CalendarDayDbo{HappeningIDs: []string{"h1"}, HappeningAdjustments: map[string]*HappeningAdjustment{"h1": {Slots: map[string]*SlotAdjustment{"s": sa}}}}
 	}
@@ -100,8 +106,11 @@ func TestExpandRecurring_DayAdjustments(t *testing.T) {
 		"2026-10-15": dayWith(&SlotAdjustment{Adjustment: moveTo("", "")}),                                         // empty = unchanged
 		"2026-10-22": dayWith(&SlotAdjustment{Adjustment: moveTo("2026-11-20", "18:00")}),                          // moved out
 		"2026-09-24": dayWith(&SlotAdjustment{Adjustment: moveTo("2026-10-02", "10:00")}),                          // before start date: ignored
-		"2026-10-29": {HappeningIDs: []string{"other"}},                                                            // other happening
+		"2026-10-09": destination("2026-10-08", "2026-10-09", "07:15", "08:15"),
+		"2026-10-29": {HappeningIDs: []string{"other"}}, // other happening
 	}
+	days["2026-10-08"].HappeningAdjustments["h1"].Slots["s"].Adjustment.End.Date = "2026-10-09"
+	days["2026-10-22"].HappeningAdjustments["h1"].Slots["s"].Adjustment.End.Date = "2026-11-20"
 	from := time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)
 	got := expandOrFail(t, slots, nil, days, from, from.AddDate(0, 0, 31), nil)
 	want := []struct {
@@ -125,7 +134,7 @@ func TestExpandRecurring_DayAdjustments(t *testing.T) {
 	}
 
 	// An occurrence from before the window can be moved into it.
-	days = map[string]*CalendarDayDbo{"2026-10-08": dayWith(&SlotAdjustment{Adjustment: moveTo("2026-10-31", "12:00")})}
+	days = map[string]*CalendarDayDbo{"2026-10-31": destination("2026-10-08", "2026-10-31", "12:00", "13:00")}
 	from = time.Date(2026, time.October, 30, 0, 0, 0, 0, time.UTC)
 	got = expandOrFail(t, slots, nil, days, from, from.AddDate(0, 0, 2), nil)
 	if len(got) != 1 || got[0].LocalDate != "2026-10-08" || !got[0].Rescheduled {
@@ -205,7 +214,7 @@ func TestExpandRecurring_LegacySlotsAndFilters(t *testing.T) {
 		t.Fatalf("SlotLocation = %v, %v", loc, err)
 	}
 	dates, err := RecurringCandidateDates(slots, from, from.AddDate(0, 0, 1), berlin)
-	if err != nil || len(dates) == 0 || dates[0] != "2026-06-08" {
+	if err != nil || len(dates) != 1 || dates[0] != "2026-07-06" {
 		t.Fatalf("candidate dates = %v, %v", dates, err)
 	}
 	if _, ok := WeeklyOccurrenceStart(slots["legacy"], "bad", berlin); ok {

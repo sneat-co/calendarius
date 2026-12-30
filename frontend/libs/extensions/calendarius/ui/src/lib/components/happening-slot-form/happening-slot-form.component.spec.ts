@@ -1,9 +1,10 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController, PopoverController } from '@ionic/angular';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
-import { EMPTY } from 'rxjs';
+import { EMPTY, throwError } from 'rxjs';
 import { HappeningService } from '../../services/happening.service';
 
 import { StartEndDatetimeFormComponent } from '../start-end-datetime-form/start-end-datetime-form.component';
@@ -109,6 +110,30 @@ describe('HappeningSlotFormComponent', () => {
       expect(service.adjustSlot).not.toHaveBeenCalled();
     },
   );
+  it('explains why a cross-day move requires the Space time zone', () => {
+    const service = fixture.debugElement.injector.get(HappeningService);
+    const saveSlotTiming = vi.fn(() => throwError(() => new HttpErrorResponse({
+      status: 422, error: 'slot_move_timezone_required\n',
+    })));
+    Object.assign(service, { saveSlotTiming });
+    fixture.componentRef.setInput('$happening', {
+      id: 'h1', space: { id: 'space1' }, brief: { type: 'recurring' },
+    });
+    fixture.componentRef.setInput('slot', { id: 's1', repeats: 'weekly' });
+    fixture.componentRef.setInput('date', '2026-10-04');
+    fixture.componentRef.setInput('revision', 'reviewed');
+    fixture.detectChanges();
+    component['timing'] = {
+      start: { date: '2026-11-04', time: '11:01' },
+      end: { date: '2026-11-04', time: '13:30' },
+    };
+    component.startEndDatetimeForm = { isValid: true, isDurationValid: true } as StartEndDatetimeFormComponent;
+    component['applyChanges']();
+    expect(saveSlotTiming).toHaveBeenCalledOnce();
+    expect(component['error']()).toBe('Set the Space time zone before moving an occurrence to a different date.');
+    expect(component['stale']()).toBe(false);
+  });
+
   it.each(['monthly', 'yearly'] as const)('does not save an unsupported existing %s slot', (repeats) => {
     const service = { updateSlot: vi.fn(), adjustSlot: vi.fn() };
     Object.assign(fixture.debugElement.injector.get(HappeningService), service);

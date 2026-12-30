@@ -47,6 +47,8 @@ func returnHappeningEdit(ctx facade.ContextWithUser, w http.ResponseWriter, r *h
 		http.Error(w, facade4calendarius.ErrHappeningEditStale.Error(), http.StatusConflict)
 	case errors.Is(err, facade4calendarius.ErrHappeningEditUnavailable):
 		http.Error(w, facade4calendarius.ErrHappeningEditUnavailable.Error(), http.StatusUnprocessableEntity)
+	case errors.Is(err, facade4calendarius.ErrSlotMoveTimeZoneRequired):
+		http.Error(w, "slot_move_timezone_required", http.StatusUnprocessableEntity)
 	case record.IsNotFound(err):
 		http.Error(w, "happening not found", http.StatusNotFound)
 	default:

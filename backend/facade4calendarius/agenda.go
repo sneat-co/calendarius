@@ -19,6 +19,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -78,11 +79,7 @@ func readAgenda(
 	if err := params.AuthorizeSpaceAccess(ctx, tx); err != nil {
 		return nil, err
 	}
-	var spaceZone string
-	if params.Space.Data.Timezone != nil {
-		spaceZone = params.Space.Data.Timezone.Iana
-	}
-	a, err := newAgenda(request, spaceZone)
+	a, err := newAgenda(request, agendaSpaceZone(params.Space.Data))
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +91,13 @@ func readAgenda(
 	}
 	a.sort()
 	return a, nil
+}
+
+func agendaSpaceZone(space *dbo4spaceus.SpaceDbo) string {
+	if space.Timezone != nil {
+		return space.Timezone.Iana
+	}
+	return ""
 }
 
 // newAgenda resolves the time zones. An event without a zone of its own was
@@ -138,34 +142,79 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 		}
 		weekly = append(weekly, a.addHappening(id, &brief.HappeningBase)...)
 	}
-	if len(weekly) == 0 {
-		return nil
-	}
 	days := make(map[string]*dbo4calendarius.CalendarDayDbo)
 	happenings := make(map[string]*dbo4calendarius.HappeningDbo)
 	var records []record.Record
+	addDay := func(date string) {
+		if days[date] == nil {
+			day := dbo4calendarius.NewCalendarDayEntry(spaceID, date)
+			days[date] = day.Data
+			records = append(records, day.Record)
+		}
+	}
+	zones := make(map[*time.Location]struct{})
 	for _, s := range weekly {
+		zones[s.zone] = struct{}{}
 		for _, date := range s.dates {
-			if days[date] == nil {
-				day := dbo4calendarius.NewCalendarDayEntry(spaceID, date)
-				days[date] = day.Data
-				records = append(records, day.Record)
-			}
+			addDay(date)
 		}
 		// Only the happening's own record has the legacy cancellations.
-		if happenings[s.eventID] == nil {
+		if len(s.dates) != 0 && happenings[s.eventID] == nil {
 			happening := dbo4calendarius.NewHappeningEntry(spaceID, s.eventID)
 			happenings[s.eventID] = happening.Data
 			records = append(records, happening.Record)
 		}
+	}
+	for zone := range zones {
+		for _, date := range dbo4calendarius.MovedViewDates(previousLocalDay(a.start, zone), a.end, zone) {
+			addDay(date)
+		}
+	}
+	if len(records) == 0 {
+		return nil
 	}
 	// A record that does not exist leaves its data empty: an ordinary day, or
 	// an old series that has only a brief.
 	if err := tx.GetMulti(ctx, records); err != nil {
 		return fmt.Errorf("failed to read calendar days: %w", err)
 	}
+	movedBrief := func(moved dbo4calendarius.MovedOccurrence) *dbo4calendarius.CalendarHappeningBrief {
+		brief := space.Data.GetRecurringHappeningBrief(moved.HappeningID)
+		if brief == nil || brief.Type != dbo4calendarius.HappeningTypeRecurring ||
+			(brief.Status != dbo4calendarius.HappeningStatusActive && brief.Status != dbo4calendarius.HappeningStatusCanceled) ||
+			brief.Slots[moved.SlotID] == nil {
+			return nil
+		}
+		return brief
+	}
+	if err := loadAmbiguousMoveSources(ctx, tx, spaceID, days, a.start, a.end, true, func(moved dbo4calendarius.MovedOccurrence) bool {
+		return movedBrief(moved) != nil
+	}); err != nil {
+		return fmt.Errorf("load moved occurrence sources: %w", err)
+	}
 	for _, s := range weekly {
-		a.addWeekly(s, &happenings[s.eventID].Adjustments, days)
+		if len(s.dates) != 0 {
+			a.addWeekly(s, &happenings[s.eventID].Adjustments, days)
+		}
+	}
+	for date, day := range days {
+		for _, moved := range day.MovedHere {
+			if moved.Start.Date != date {
+				continue
+			}
+			brief := movedBrief(moved)
+			if brief == nil {
+				continue
+			}
+			start, end, ok := moved.ResolvedTimes(days[moved.OriginalDate])
+			if !ok {
+				continue
+			}
+			a.addTimed(agendaSlot{
+				eventID: moved.HappeningID, slotID: moved.SlotID, title: brief.Title,
+				cancelled: moved.Canceled || brief.Status == dbo4calendarius.HappeningStatusCanceled,
+			}, moved.OriginalDate, start, end)
+		}
 	}
 	return nil
 }

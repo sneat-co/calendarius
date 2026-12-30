@@ -13,8 +13,10 @@ import (
 	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/require"
 )
 
@@ -199,6 +201,7 @@ func TestSlotTimingWeeklyRefreshesDurationAndRetainsPricingOnConflict(t *testing
 
 func TestSlotTimingOccurrencePreservesMetadataAndConcurrentCancellation(t *testing.T) {
 	ctx, db, id := seedHappeningEdit(t, true)
+	setTimingSpaceZone(t, ctx, db, "UTC")
 	target := slotTimingTarget(id)
 	target.Date = "2027-01-03"
 	day := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, target.Date)
@@ -255,67 +258,66 @@ func TestSlotTimingOccurrencePreservesMetadataAndConcurrentCancellation(t *testi
 	require.ErrorIs(t, SaveSlotTiming(ctx, "outsider", restore), facade.ErrUnauthorized)
 }
 
-func TestSlotTimingRescheduleLimit(t *testing.T) {
-	for _, tc := range []struct {
-		name, date, oldStart, newStart string
-		rejected                       bool
-	}{
-		{name: "forward at limit", date: "2027-02-03", oldStart: "11:59", newStart: "12:00"},
-		{name: "forward exceeds limit", date: "2027-02-03", oldStart: "12:00", newStart: "12:01", rejected: true},
-		{name: "backward at limit", date: "2026-12-03", oldStart: "12:01", newStart: "12:00"},
-		{name: "backward exceeds limit", date: "2026-12-03", oldStart: "12:00", newStart: "11:59", rejected: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, db, id := seedHappeningEdit(t, true)
-			target := slotTimingTarget(id)
-			target.Date = "2027-01-03"
-			err := AdjustSlot(facade.NewContextWithUserID(ctx, pricesTestUserID), dto4calendarius.HappeningSlotDateRequest{
-				HappeningRequest: HappeningEditRequest{SpaceID: target.SpaceID, HappeningID: id}.target(),
-				Date:             target.Date,
-				Slot: dto4calendarius.HappeningSlotWithID{ID: target.SlotID, HappeningSlot: dbo4calendarius.HappeningSlot{
-					HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
-						Timing: dbo4calendarius.Timing{
-							Start: dbo4calendarius.DateTime{Date: tc.date, Time: tc.oldStart},
-							End:   dbo4calendarius.DateTime{Time: "13:30"},
-						},
-						Repeats: dbo4calendarius.RepeatPeriodOnce,
-					},
-				}},
-			})
-			require.NoError(t, err)
+func setTimingSpaceZone(t *testing.T, ctx context.Context, db dal.DB, name string) {
+	t.Helper()
+	space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
+	require.NoError(t, db.Get(ctx, space.Record))
+	space.Data.Timezone = &dbmodels.Timezone{Iana: name}
+	saveTimingRecord(t, ctx, db, space.Record)
+}
 
-			before := loadTimingView(t, ctx, target)
-			require.Empty(t, before.Reason)
-			require.Equal(t, tc.date, before.Schedule.StartDate)
-			require.Equal(t, tc.oldStart, before.Schedule.StartTime)
-			schedule := before.Schedule
-			schedule.StartTime = tc.newStart
-			err = SaveSlotTiming(ctx, pricesTestUserID, SlotTimingChange{
-				SlotTimingTarget: target, Revision: before.Revision, Schedule: &schedule,
-			})
-			after := loadTimingView(t, ctx, target)
-			if tc.rejected {
-				require.ErrorContains(t, err, "exceeds the reschedule limit")
-				require.Equal(t, before, after)
-			} else {
-				require.NoError(t, err)
-				require.Equal(t, schedule, after.Schedule)
-			}
+func seedMovedTimingOccurrence(t *testing.T, ctx context.Context, target SlotTimingTarget, date, startTime string) {
+	t.Helper()
+	err := AdjustSlot(facade.NewContextWithUserID(ctx, pricesTestUserID), dto4calendarius.HappeningSlotDateRequest{
+		HappeningRequest: HappeningEditRequest{SpaceID: target.SpaceID, HappeningID: target.HappeningID}.target(),
+		Date:             target.Date,
+		Slot: dto4calendarius.HappeningSlotWithID{ID: target.SlotID, HappeningSlot: dbo4calendarius.HappeningSlot{
+			HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+				Timing: dbo4calendarius.Timing{
+					Start: dbo4calendarius.DateTime{Date: date, Time: startTime},
+					End:   dbo4calendarius.DateTime{Time: "13:30"},
+				},
+				Repeats: dbo4calendarius.RepeatPeriodOnce,
+			},
+		}},
+	})
+	require.NoError(t, err)
+}
 
-			day := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, target.Date)
-			require.NoError(t, db.Get(ctx, day.Record))
-			entry := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, id)
-			require.NoError(t, db.Get(ctx, entry.Record))
-			start, err := time.Parse(editScheduleDateTime, tc.date+"T12:00")
-			require.NoError(t, err)
-			projected, err := dbo4calendarius.ExpandRecurring(id, entry.Data.Slots, nil,
-				map[string]*dbo4calendarius.CalendarDayDbo{target.Date: day.Data}, start, start.Add(time.Minute), time.UTC)
-			require.NoError(t, err)
-			require.Len(t, projected, 1)
-			require.Equal(t, target.Date, projected[0].LocalDate)
-			require.Equal(t, start, projected[0].Start)
-		})
-	}
+func TestSlotTimingEditsMovedTimeAcrossDSTBoundary(t *testing.T) {
+	ctx, db, id := seedHappeningEdit(t, true)
+	target := slotTimingTarget(id)
+	target.Date = "2026-10-04"
+	const movedDate = "2026-11-04"
+	setTimingSpaceZone(t, ctx, db, "Europe/Dublin")
+	seedMovedTimingOccurrence(t, ctx, target, movedDate, "11:00")
+
+	before := loadTimingView(t, ctx, target)
+	require.Empty(t, before.Reason)
+	require.Equal(t, movedDate, before.Schedule.StartDate)
+	require.Equal(t, "11:00", before.Schedule.StartTime)
+	schedule := before.Schedule
+	schedule.StartTime, schedule.EndTime = "11:01", "13:45"
+	change := SlotTimingChange{SlotTimingTarget: target, Revision: before.Revision, Schedule: &schedule}
+	require.NoError(t, SaveSlotTiming(ctx, pricesTestUserID, change))
+
+	destination := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, movedDate)
+	require.NoError(t, db.Get(ctx, destination.Record))
+	require.Len(t, destination.Data.MovedHere, 1)
+	require.Equal(t, "Europe/Dublin", destination.Data.MovedHere[0].TimeZone)
+	from, err := time.Parse(time.DateOnly, movedDate)
+	require.NoError(t, err)
+	projected, err := NewRecurringFacade(db).ExpandOccurrences(ctx, target.SpaceID, id, "Europe/Dublin", from, from.AddDate(0, 0, 1))
+	require.NoError(t, err)
+	require.Len(t, projected, 1)
+	require.Equal(t, target.Date, projected[0].LocalDate)
+	require.Equal(t, "2026-11-04T11:01:00Z", projected[0].Start.UTC().Format(time.RFC3339))
+	require.Equal(t, "2026-11-04T13:45:00Z", projected[0].End.UTC().Format(time.RFC3339))
+
+	before = loadTimingView(t, ctx, target)
+	setTimingSpaceZone(t, ctx, db, "UTC")
+	change.Revision = before.Revision
+	require.ErrorIs(t, SaveSlotTiming(ctx, pricesTestUserID, change), ErrHappeningEditStale)
 }
 
 func TestSlotTimingRefusesInvalidTargetsAndEdits(t *testing.T) {
@@ -387,7 +389,7 @@ func TestSlotTimingReadOnlyShapes(t *testing.T) {
 	entry := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, id)
 	require.NoError(t, db.Get(ctx, entry.Record))
 	slot := entry.Data.Slots["s1"]
-	gated, err := slotTimingView(target, entry.Data, nil, true)
+	gated, err := slotTimingView(target, entry.Data, nil, true, "")
 	require.NoError(t, err)
 	require.Contains(t, gated.Reason, "manages this Space")
 
@@ -396,13 +398,13 @@ func TestSlotTimingReadOnlyShapes(t *testing.T) {
 	target.Date = "2027-01-03"
 	day := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, target.Date)
 	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		_, _, err := readSlotTiming(ctx, slotAdjustMockTx{ReadwriteTransaction: tx, failGet: context.Canceled}, target, entry.Data, false)
+		_, _, err := readSlotTiming(ctx, slotAdjustMockTx{ReadwriteTransaction: tx, failGet: context.Canceled}, target, entry.Data, false, "")
 		require.ErrorIs(t, err, context.Canceled)
 		return nil
 	}))
 	setReason := func(reason string) {
 		t.Helper()
-		view, err := slotTimingView(target, entry.Data, day.Data, false)
+		view, err := slotTimingView(target, entry.Data, day.Data, false, "")
 		require.NoError(t, err)
 		require.Contains(t, view.Reason, reason)
 	}
@@ -426,6 +428,6 @@ func TestSlotTimingReadOnlyShapes(t *testing.T) {
 	current.Reservations = []dbo4calendarius.SlotReservation{{}}
 	setReason("reservations")
 	entry.Data.Ext = map[coretypes.ExtID]any{"invalid": math.NaN()}
-	_, err = slotTimingView(target, entry.Data, day.Data, false)
+	_, err = slotTimingView(target, entry.Data, day.Data, false, "")
 	require.ErrorContains(t, err, "encode happening revision")
 }

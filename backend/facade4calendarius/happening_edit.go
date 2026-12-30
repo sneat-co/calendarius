@@ -17,6 +17,7 @@ import (
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/entityreferences"
@@ -92,8 +93,8 @@ func readHappeningEdit(ctx context.Context, userID, spaceID, happeningID string,
 		return view, err
 	}
 	err := readHappeningForEdit(ctx, userID, spaceID, happeningID,
-		func(_ context.Context, _ dal.ReadTransaction, h *dbo4calendarius.HappeningDbo, gated bool) error {
-			before, err := happeningEditView(spaceID, happeningID, h, gated)
+		func(_ context.Context, _ dal.ReadTransaction, h *dbo4calendarius.HappeningDbo, space *dbo4spaceus.SpaceDbo) error {
+			before, err := happeningEditView(spaceID, happeningID, h, space.InviteGate != "")
 			view = before
 			if err != nil || patch == nil {
 				return err
@@ -109,7 +110,7 @@ func readHappeningEdit(ctx context.Context, userID, spaceID, happeningID string,
 }
 
 func readHappeningForEdit(ctx context.Context, userID, spaceID, happeningID string,
-	read func(context.Context, dal.ReadTransaction, *dbo4calendarius.HappeningDbo, bool) error,
+	read func(context.Context, dal.ReadTransaction, *dbo4calendarius.HappeningDbo, *dbo4spaceus.SpaceDbo) error,
 ) error {
 	if strings.TrimSpace(userID) == "" {
 		return facade.ErrUnauthorized
@@ -131,7 +132,7 @@ func readHappeningForEdit(ctx context.Context, userID, spaceID, happeningID stri
 		if err := tx.Get(ctx, entry.Record); err != nil {
 			return err
 		}
-		return read(ctx, tx, entry.Data, worker.Space.Data.InviteGate != "")
+		return read(ctx, tx, entry.Data, worker.Space.Data)
 	})
 }
 
@@ -260,6 +261,7 @@ func happeningEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendariu
 
 const pricedTimingReason = "Schedule editing for priced happenings is unavailable here."
 const zonedTimingReason = "This editor does not support schedules with a time zone or UTC offset."
+const invalidRangeReason = "Enter a complete date and time range with the end after the start."
 const excessSpanReason = "This editor supports a single day or two consecutive dates."
 
 func oneOffEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot, allowIncomplete bool) (*HappeningEditSchedule, string) {
@@ -295,10 +297,10 @@ func oneOffEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.H
 		// requires valid dates, ordered times and an indexable span.
 		return schedule, ""
 	}
-	if schedule.EndTime == "" {
-		return schedule, "Open Change date or time for this slot to enter an end time."
+	if reason := schedule.restriction(); reason != invalidRangeReason {
+		return schedule, reason
 	}
-	return schedule, schedule.restriction()
+	return schedule, "Open Change date or time for this slot to correct the time range."
 }
 
 func ordinaryEditSlot(h *dbo4calendarius.HappeningDbo) (string, *dbo4calendarius.HappeningSlot) {
@@ -378,7 +380,7 @@ func (s HappeningEditSchedule) span() (int, string) {
 	start, startErr := time.Parse(editScheduleDateTime, s.StartDate+"T"+s.StartTime)
 	end, endErr := time.Parse(editScheduleDateTime, s.EndDate+"T"+s.EndTime)
 	if startErr != nil || endErr != nil || !end.After(start) {
-		return 0, "Enter a complete date and time range with the end after the start."
+		return 0, invalidRangeReason
 	}
 	// The date index stores the start and end dates.
 	if s.EndDate > start.AddDate(0, 0, 1).Format(time.DateOnly) {

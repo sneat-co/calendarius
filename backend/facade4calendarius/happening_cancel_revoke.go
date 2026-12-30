@@ -58,6 +58,16 @@ func RevokeHappeningCancellation(ctx facade.ContextWithUser, request dto4calenda
 				}
 			}
 			if request.Date != "" {
+				_, adjusted := calendarDay.Data.GetAdjustment(params.Happening.ID, request.SlotID)
+				if destination := moveDestination(adjusted, request.Date); destination != "" && adjusted.Cancellation != nil {
+					restored := *adjusted
+					restored.Cancellation = nil
+					if err = syncMovedOccurrence(ctx, tx, request.SpaceID, params.Happening.ID, request.SlotID,
+						request.Date, destination, params.Happening.Data.GetSlot(request.SlotID), &restored,
+						moveFallback(agendaSpaceZone(params.Space.Data))); err != nil {
+						return err
+					}
+				}
 				if err = removeCancellationFromCalendarDay(ctx, tx, params.Happening.ID, request.SlotID, calendarDay); err != nil {
 					return fmt.Errorf("failed to remove cancellation from calendar day record: %w", err)
 				}
@@ -113,7 +123,7 @@ func removeCancellationFromCalendarDay(ctx context.Context, tx dal.ReadwriteTran
 	if !changed {
 		return nil
 	}
-	if len(calendarDay.Data.HappeningAdjustments) == 0 {
+	if len(calendarDay.Data.HappeningAdjustments) == 0 && len(calendarDay.Data.HappeningIDs) == 0 && len(calendarDay.Data.MovedHere) == 0 {
 		if err := tx.Delete(ctx, calendarDay.Key); err != nil {
 			return fmt.Errorf("failed to delete calendar day record: %w", err)
 		}

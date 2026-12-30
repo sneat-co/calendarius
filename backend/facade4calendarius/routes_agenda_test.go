@@ -79,6 +79,32 @@ func (env *apiEnv) setDay(date, happeningID string, change dbo4calendarius.SlotA
 	})
 }
 
+func movedAgendaFixture(id, origin, destination, start, end, zone string) dbo4calendarius.MovedOccurrence {
+	return dbo4calendarius.MovedOccurrence{
+		HappeningID: id, SlotID: "s1", OriginalDate: origin, TimeZone: zone,
+		Start: dbo4calendarius.DateTime{Date: destination, Time: start},
+		End:   dbo4calendarius.DateTime{Date: destination, Time: end},
+	}
+}
+
+// Store both sides of fixtures that represent moves produced by the writer.
+func (env *apiEnv) setIndexedAgendaMoves(moves ...dbo4calendarius.MovedOccurrence) {
+	days := make(map[string]*dbo4calendarius.CalendarDayDbo)
+	for _, move := range moves {
+		days[move.Start.Date] = &dbo4calendarius.CalendarDayDbo{}
+	}
+	for _, move := range moves {
+		day := days[move.Start.Date]
+		day.MovedHere = append(day.MovedHere, move)
+		source := slotFor(move.Start.Date, move.Start.Time, move.End.Date, move.End.Time)
+		source.TimeZone = move.TimeZone
+		env.setDay(move.OriginalDate, move.HappeningID, dbo4calendarius.SlotAdjustment{Adjustment: source})
+	}
+	for date, day := range days {
+		env.set(dbo4calendarius.NewCalendarDayKey(envSpace, date), day)
+	}
+}
+
 func TestAgendaPlacesEvents(t *testing.T) {
 	const (
 		dublin = "Europe/Dublin"      // 2027: +01:00 from 28 March to 31 October
@@ -99,6 +125,7 @@ func TestAgendaPlacesEvents(t *testing.T) {
 		from, to, zone string
 		happenings     happenings
 		days           map[string]dbo4calendarius.SlotAdjustment // of "a"
+		moves          []dbo4calendarius.MovedOccurrence
 		want           []string
 	}{
 		{
@@ -186,16 +213,16 @@ func TestAgendaPlacesEvents(t *testing.T) {
 		{
 			name: "an occurrence that is moved out of the range", from: "2027-01-11", to: "2027-01-11", zone: dublin,
 			happenings: happenings{"a": weekly("A", "16:00", "17:00", mo)},
-			days:       map[string]dbo4calendarius.SlotAdjustment{"2027-01-11": moved("2027-01-12", "16:00", "17:00")},
+			moves:      []dbo4calendarius.MovedOccurrence{movedAgendaFixture("a", "2027-01-11", "2027-01-12", "16:00", "17:00", dublin)},
 			want:       []string{},
 		},
 		{
 			name: "occurrences that are moved into the range", from: "2027-01-13", to: "2027-01-13", zone: dublin,
 			happenings: happenings{"a": weekly("A", "16:00", "17:00", mo)},
-			days: map[string]dbo4calendarius.SlotAdjustment{
-				"2027-01-11": moved("2027-01-13", "18:00", "20:30"), // another length
-				"2027-01-18": moved("2027-01-13", "", ""),
-				"2027-01-25": moved("2027-01-13", "09:00", ""), // keeps its length
+			moves: []dbo4calendarius.MovedOccurrence{
+				movedAgendaFixture("a", "2027-01-11", "2027-01-13", "18:00", "20:30", dublin),
+				movedAgendaFixture("a", "2027-01-18", "2027-01-13", "16:00", "17:00", dublin),
+				movedAgendaFixture("a", "2027-01-25", "2027-01-13", "09:00", "10:00", dublin),
 			},
 			want: []string{
 				"a 2027-01-13T09:00:00+00:00 2027-01-13T10:00:00+00:00",
@@ -317,7 +344,7 @@ func TestAgendaPlacesEvents(t *testing.T) {
 				}),
 			},
 			// The last date itself was moved to a later one.
-			days: map[string]dbo4calendarius.SlotAdjustment{"2027-01-18": moved("2027-01-20", "10:00", "11:00")},
+			moves: []dbo4calendarius.MovedOccurrence{movedAgendaFixture("a", "2027-01-18", "2027-01-20", "10:00", "11:00", dublin)},
 			want: []string{
 				"a 2027-01-11T10:00:00+00:00 2027-01-11T11:00:00+00:00",
 				"b 2027-01-11T12:00:00+00:00 2027-01-11T13:00:00+00:00",
@@ -325,7 +352,7 @@ func TestAgendaPlacesEvents(t *testing.T) {
 			},
 		},
 		{
-			name: "a move too far away keeps its date, as in other readers", from: "2027-01-11", to: "2027-01-11", zone: dublin,
+			name: "a legacy source-only adjustment keeps its original date", from: "2027-01-11", to: "2027-01-11", zone: dublin,
 			happenings: happenings{"a": weekly("A", "10:00", "11:00", mo)},
 			days:       map[string]dbo4calendarius.SlotAdjustment{"2027-01-11": moved("2026-09-07", "12:00", "13:00")},
 			want:       []string{"a 2027-01-11T12:00:00+00:00 2027-01-11T13:00:00+00:00"},
@@ -376,6 +403,7 @@ func TestAgendaPlacesEvents(t *testing.T) {
 			for date, change := range tt.days {
 				env.setDay(date, "a", change)
 			}
+			env.setIndexedAgendaMoves(tt.moves...)
 			response := env.agenda(agendaQuery(tt.from, tt.to, tt.zone))
 			assert.Equal(t, tt.want, lines(response.Events))
 			assert.Empty(t, response.Unreadable)
@@ -631,7 +659,7 @@ func TestAgendaPages(t *testing.T) {
 		// One series that is on twice at the same time, after a move.
 		all["w"] = weekly("W", "10:00", "11:00", dbo4calendarius.Monday2)
 		env.setHappenings(all)
-		env.setDay("2027-01-18", "w", dbo4calendarius.SlotAdjustment{Adjustment: slotFor(day, "10:00", "", "11:00")})
+		env.setIndexedAgendaMoves(movedAgendaFixture("w", "2027-01-18", day, "10:00", "11:00", "Europe/Dublin"))
 		return env, all
 	}
 	query := func(cursor string) url.Values {
@@ -760,4 +788,29 @@ func TestAgendaWithoutADatabase(t *testing.T) {
 	request.SpaceID = envSpace
 	_, err := facade4calendarius.GetAgenda(facade.NewContextWithUserID(ctx, envMember), request)
 	assert.ErrorIs(t, err, unavailable)
+}
+
+func TestAgendaOmitsStaleAndMalformedIncomingRows(t *testing.T) {
+	env := newAPIEnv(t)
+	const date = "2027-02-03" // Wednesday
+	env.setHappenings(happenings{"a": weekly("A", "12:00", "13:00", dbo4calendarius.Sunday2)})
+	missing := movedAgendaFixture("a", "2027-01-03", date, "11:00", "12:00", "UTC")
+	missing.SlotID = "removed"
+	wrongDay := movedAgendaFixture("a", "2027-01-10", "2027-02-04", "11:00", "12:00", "UTC")
+	badZone := movedAgendaFixture("a", "2027-01-17", date, "11:00", "12:00", "Mars/Olympus")
+	env.set(dbo4calendarius.NewCalendarDayKey(envSpace, date), &dbo4calendarius.CalendarDayDbo{
+		MovedHere: []dbo4calendarius.MovedOccurrence{missing, wrongDay, badZone},
+	})
+	response := env.agenda(agendaQuery(date, date, "UTC"))
+	require.Empty(t, response.Events)
+}
+
+func TestAgendaReportsMalformedLegacyAdjustmentClock(t *testing.T) {
+	env := newAPIEnv(t)
+	const date = "2027-02-07"
+	env.setHappenings(happenings{"a": weekly("A", "12:00", "13:00", dbo4calendarius.Sunday2)})
+	env.setDay(date, "a", dbo4calendarius.SlotAdjustment{Adjustment: slotFor(date, "invalid", "", "13:00")})
+	response := env.agenda(agendaQuery(date, date, "UTC"))
+	require.Len(t, response.Unreadable, 1)
+	require.Empty(t, response.Events)
 }

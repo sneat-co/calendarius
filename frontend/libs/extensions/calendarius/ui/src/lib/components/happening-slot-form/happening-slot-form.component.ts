@@ -535,6 +535,9 @@ export class HappeningSlotFormComponent
         if (err instanceof HttpErrorResponse && err.status === 409) {
           this.stale.set(true);
           this.error.set('This schedule changed while you were editing. Reload the latest schedule.');
+        } else if (err instanceof HttpErrorResponse && err.status === 422 &&
+          typeof err.error === 'string' && err.error.trim() === 'slot_move_timezone_required') {
+          this.error.set('Set the Space time zone before moving an occurrence to a different date.');
         } else {
           this.error.set('Could not save this schedule. Check the times or reload the latest schedule.');
           this.errorLogger.logError(err, 'failed to update happening slot');

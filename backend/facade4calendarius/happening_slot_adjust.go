@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -60,6 +61,12 @@ func cancelAdjustment(
 		}
 		return nil // nothing to cancel
 	}
+	if destination := moveDestination(slotAdjustment, request.Date); destination != "" {
+		if err = syncMovedOccurrence(ctx, tx, request.SpaceID, request.HappeningID, request.SlotID,
+			request.Date, destination, nil, nil, nil); err != nil {
+			return err
+		}
+	}
 	if len(slotAdjustment.Reservations) > 0 || len(slotAdjustment.RequestIDs) > 0 {
 		// Reservations are consumers' holds and the applied request IDs keep
 		// retries idempotent; neither is part of the change: keep them and
@@ -79,7 +86,7 @@ func cancelAdjustment(
 		return storeCalendarDay(ctx, tx, calendarDay)
 	}
 	if happeningAdjustment.IsEmpty() {
-		if len(calendarDay.Data.HappeningAdjustments) == 0 {
+		if len(calendarDay.Data.HappeningAdjustments) == 0 && len(calendarDay.Data.HappeningIDs) == 0 && len(calendarDay.Data.MovedHere) == 0 {
 			if err = tx.Delete(ctx, calendarDay.Key); err != nil {
 				return fmt.Errorf("failed to delete calendar day record: %w", err)
 			}
@@ -130,7 +137,7 @@ func AdjustSlot(ctx facade.ContextWithUser, request dto4calendarius.HappeningSlo
 
 func adjustSlotInCalendarDay(
 	ctx context.Context, tx dal.ReadwriteTransaction,
-	_ *dal4calendarius.HappeningWorkerParams,
+	params *dal4calendarius.HappeningWorkerParams,
 	request dto4calendarius.HappeningSlotDateRequest,
 ) error {
 	calendarDay := dbo4calendarius.NewCalendarDayEntry(request.SpaceID, request.Date)
@@ -140,15 +147,28 @@ func adjustSlotInCalendarDay(
 		}
 	}
 
-	return saveSlotAdjustment(ctx, tx, request, calendarDay)
+	var base *dbo4calendarius.HappeningSlot
+	var zone *time.Location
+	if params != nil {
+		base = params.Happening.Data.GetSlot(request.Slot.ID)
+		// Older weekly forms sent the series start date with every edit.
+		// A copied date does not move the selected occurrence.
+		if base != nil && request.Slot.Repeats == dbo4calendarius.RepeatPeriodWeekly &&
+			request.Slot.Start.Date == base.Start.Date {
+			request.Slot.Start.Date = ""
+		}
+		zone = moveFallback(agendaSpaceZone(params.Space.Data))
+	}
+	return saveSlotAdjustment(ctx, tx, request, calendarDay, base, zone)
 }
 
-func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, request dto4calendarius.HappeningSlotDateRequest, calendarDay dbo4calendarius.CalendarDayEntry) error {
+func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, request dto4calendarius.HappeningSlotDateRequest, calendarDay dbo4calendarius.CalendarDayEntry, base *dbo4calendarius.HappeningSlot, zone *time.Location) error {
 	// TODO: We should cancel/delete adjustment if it matches original timing
 
 	// Prune the day's expired leases first (pruning can drop adjustments).
 	pruned := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
+	oldDestination := moveDestination(slotAdjustment, request.Date)
 	if slotAdjustment == nil {
 		if happeningAdjustment == nil {
 			happeningAdjustment = &dbo4calendarius.HappeningAdjustment{}
@@ -171,6 +191,16 @@ func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, reques
 
 	if err := calendarDay.Data.Validate(); err != nil {
 		return fmt.Errorf("calednar day record is not valid: %w", err)
+	}
+
+	if oldDestination != "" || moveDestination(slotAdjustment, request.Date) != "" {
+		if err := syncMovedOccurrence(ctx, tx, request.SpaceID, request.HappeningID, request.Slot.ID,
+			request.Date, oldDestination, base, slotAdjustment, zone); err != nil {
+			return err
+		}
+		if err := checkMoveDayCapacity(calendarDay.Data); err != nil {
+			return err
+		}
 	}
 
 	if calendarDay.Record.Exists() {
