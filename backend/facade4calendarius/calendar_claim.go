@@ -213,7 +213,7 @@ func (c CalendarConnections) matchExternal(ctx context.Context, tx dal.ReadTrans
 				if row.ID != "" && (owned || g.Matches[personalKey(account, sid, d.Target)] == matchProof(identity, d)) {
 					display.Recognized = true
 					display.Scope = d.Scope
-					if owned && d.Scope == "future" {
+					if d.Scope == "future" {
 						anchor = d.Original
 					}
 					if owned && d.Authority == auth && d.Mode == "link" && d.Epoch == g.Sources.TitleAccess[row.key] {

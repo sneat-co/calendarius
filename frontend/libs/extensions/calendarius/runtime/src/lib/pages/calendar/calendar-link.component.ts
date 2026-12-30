@@ -51,7 +51,7 @@ interface Review {
   },
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./calendar-link.component.html",
-  styleUrl: "./calendar-connections.component.scss",
+  styleUrl: "./calendar-link.component.scss",
 })
 export class CalendarLinkComponent implements OnDestroy {
   readonly reference = input.required<string>();
