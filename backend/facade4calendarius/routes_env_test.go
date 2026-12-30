@@ -388,3 +388,20 @@ func (tx *envTx) DeleteMulti(ctx context.Context, keys []*dalrecord.Key) error {
 	tx.writes++
 	return tx.ReadwriteTransaction.DeleteMulti(ctx, keys)
 }
+
+// Exercise multi-reads and queries inside a transaction with the same
+// read failures as the read-only fixtures.
+func (tx *envTx) GetMulti(ctx context.Context, records []dalrecord.Record) error {
+	if err := tx.db.checkRead(records...); err != nil {
+		return err
+	}
+	return tx.ReadwriteTransaction.GetMulti(ctx, records)
+}
+func (tx *envTx) ExecuteQueryToRecordsReader(ctx context.Context, q dal.Query) (dal.RecordsReader, error) {
+	if tx.db.failRead != nil {
+		if err := tx.db.failRead("query"); err != nil {
+			return nil, err
+		}
+	}
+	return tx.ReadwriteTransaction.ExecuteQueryToRecordsReader(ctx, q)
+}

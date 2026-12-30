@@ -2,8 +2,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   signal,
+  viewChild,
   inject,
 } from '@angular/core';
+import { CalendarConnectionsComponent } from './calendar-connections.component';
 import { ParamMap } from '@angular/router';
 import {
   IonBackButton,
@@ -49,6 +51,7 @@ import { ClassName } from '@sneat/ui';
     IonMenuButton,
     SpaceServiceModule,
     CalendarComponent,
+    CalendarConnectionsComponent,
   ],
   providers: [
     { provide: ClassName, useValue: 'CalendarPageComponent' },
@@ -66,6 +69,12 @@ export class CalendarPageComponent extends SpaceBaseComponent {
   protected readonly $tab = signal<CalendarTab>('day');
   protected readonly $date = signal('');
   protected readonly $member = signal<IMemberContext | undefined>(undefined);
+
+  private readonly connections = viewChild(CalendarConnectionsComponent);
+
+  public ionViewWillLeave(): void {
+    this.connections()?.clear();
+  }
 
   public constructor() {
     super();

@@ -47,7 +47,7 @@ func CalendarFileForHappening(ctx facade.ContextWithUser, r exportRequest) (resu
 	params := dal4spaceus.NewSpaceWorkerParams(ctx.User(), r.SpaceID)
 	now := time.Now()
 	err = db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		if err := params.AuthorizeSpaceAccess(ctx, tx); err != nil {
+		if err := params.RequireSpaceMember(ctx, tx); err != nil {
 			return err
 		}
 		h := dbo4calendarius.NewHappeningEntry(r.SpaceID, r.HappeningID)
