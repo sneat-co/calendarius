@@ -8,14 +8,15 @@ import (
 
 type CalendarCommand struct {
 	dto4spaceus.SpaceRequest
-	Action       string `json:"action"`
-	ConnectionID string `json:"connectionID,omitempty"`
-	OtherID      string `json:"otherID,omitempty"`
-	AllowOverlap bool   `json:"allowOverlap,omitempty"`
-	Offset       int    `json:"offset,omitempty"`
-	Preview      bool   `json:"preview,omitempty"`
-	Discover     bool   `json:"discover,omitempty"`
-	EntireSpace  bool   `json:"entireSpace,omitempty"`
+	Action          string `json:"action"`
+	ConnectionID    string `json:"connectionID,omitempty"`
+	OtherID         string `json:"otherID,omitempty"`
+	AllowOverlap    bool   `json:"allowOverlap,omitempty"`
+	Offset          int    `json:"offset,omitempty"`
+	GoogleSelection bool   `json:"googleSelection,omitempty"`
+	Preview         bool   `json:"preview,omitempty"`
+	Discover        bool   `json:"discover,omitempty"`
+	EntireSpace     bool   `json:"entireSpace,omitempty"`
 	// The default is Busy. Details requires an explicit confirmation.
 	ShowTitle    bool     `json:"showTitle,omitempty"`
 	HappeningIDs []string `json:"happeningIDs,omitempty"`
@@ -47,6 +48,7 @@ func (r CalendarCommand) Validate() error {
 // CalendarConnections contains no provider grants or reusable subscription
 // links. A fresh Apple URL is disclosed once on issue or rotation.
 type CalendarConnections struct {
+	ExcludedCopies int                   `json:"excludedCopies,omitempty"`
 	PausedGoogleID string                `json:"pausedGoogleID,omitempty"`
 	Google         *GoogleCalendarStatus `json:"google,omitempty"`
 	Offset         int                   `json:"offset,omitempty"`

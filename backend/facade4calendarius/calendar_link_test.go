@@ -279,7 +279,12 @@ func TestManageWithoutGoogle(t *testing.T) {
 	p.r.ConnectionID = "other"
 	require.NotEmpty(t, p.link("manage").Problem)
 	p.cmd.ConnectionID = p.status().ID
-	p.must("stop_read")
+	_, err := p.send("stop_read")
+	require.ErrorIs(t, err, facade.ErrConflict)
+	require.True(t, p.status().Reading)
+	p.must("disconnect")
+	require.NoError(t, p.deliver())
+	require.Equal(t, 1, p.revokes)
 	p.r.ConnectionID = ""
 	p.r.Target = created.Target
 	require.True(t, p.link("manage").Suppressed)
@@ -522,7 +527,7 @@ func TestCalendarLinkRefusals(t *testing.T) {
 	p.setSpace(envSpace, func(s *dbo4spaceus.SpaceDbo) { calendarZone(s); s.InviteGate = "gate" })
 	check()
 	p.c.Google = nil
-	check()
+	require.Contains(t, p.link("preview").Problem, "unavailable")
 	p.r.Action = "bad"
 	check()
 }
@@ -541,13 +546,40 @@ func TestLinkedDeliverySuppressesSource(t *testing.T) {
 	p.item.Id = "source"
 	p.begin("begin_publish")
 	p.must("finish")
-	p.cmd.EntireSpace = true
+	p.cmd.HappeningIDs = []string{result.Target}
 	p.must("publish")
+	cmd := dto4calendarius.CalendarCommand{SpaceRequest: p.cmd.SpaceRequest, Action: "status", GoogleSelection: true, Discover: true}
+	show := func() dto4calendarius.CalendarConnections {
+		t.Helper()
+		out, err := p.c.Command(p.user, cmd)
+		require.NoError(t, err)
+		return out
+	}
+	writes := p.db.writes
+	require.Equal(t, result.Target, show().Choices[0].ID)
+	cmd.Discover, cmd.Preview, cmd.EntireSpace = false, true, true
+	out := show()
+	require.Empty(t, out.Choices)
+	require.Equal(t, 1, out.ExcludedCopies)
+	cmd.GoogleSelection = false
+	require.Len(t, show().Choices, 1)
+	cmd.GoogleSelection = true
+	cmd.EntireSpace, cmd.HappeningIDs = false, p.cmd.HappeningIDs
+	p.db.failRead = func(col string) error {
+		if col == "query" {
+			return errors.New("unavailable")
+		}
+		return nil
+	}
+	require.Contains(t, show().Problem, "duplicate")
+	p.db.failRead = nil
+	require.Equal(t, writes, p.db.writes)
 	require.NoError(t, p.deliver())
 	require.Zero(t, p.posts)
 	p.r.ConnectionID = p.status().ID
 	p.link("preview")
 	require.True(t, p.link("publish").Saved)
+	require.Len(t, show().Choices, 1)
 	p.must("retry")
 	require.NoError(t, p.deliver())
 	require.Equal(t, 1, p.posts, p.status().Problem)
