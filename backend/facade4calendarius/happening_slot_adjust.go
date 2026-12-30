@@ -173,7 +173,9 @@ func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, reques
 	oldDestination := moveDestination(slotAdjustment, request.Date)
 	newDestination := requestedMoveDestination(&dbo4calendarius.SlotAdjustment{Adjustment: &request.Slot.HappeningSlot}, request.Date)
 	// Never freeze a floating wall time in an inferred UTC zone.
-	if newDestination != "" && zone == nil && (base == nil || base.TimeZone == "") && request.Slot.TimeZone == "" && request.Slot.UTCOffset == "" {
+	floatingEnd := request.Slot.End.Time != "" && request.Slot.EndUTCOffset == ""
+	if newDestination != "" && zone == nil && (base == nil || base.TimeZone == "") &&
+		request.Slot.TimeZone == "" && (request.Slot.UTCOffset == "" || floatingEnd) {
 		return ErrSlotMoveTimeZoneRequired
 	}
 	// First moves and returns to the ordinary schedule both need a real

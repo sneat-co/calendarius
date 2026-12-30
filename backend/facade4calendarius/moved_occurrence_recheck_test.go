@@ -149,6 +149,9 @@ func TestNewLegacyMoveCannotExceedSevenElapsedDays(t *testing.T) {
 	}
 	user := facade.NewContextWithUserID(ctx, pricesTestUserID)
 	require.ErrorIs(t, AdjustSlot(user, request), ErrSlotMoveTimeZoneRequired)
+	request.Slot.UTCOffset = "+02:00"
+	require.ErrorIs(t, AdjustSlot(user, request), ErrSlotMoveTimeZoneRequired)
+	request.Slot.UTCOffset = ""
 	require.ErrorIs(t, db.Get(ctx, dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, destination).Record), record.ErrRecordNotFound)
 	setTimingSpaceZone(t, ctx, db, "UTC")
 	require.ErrorContains(t, AdjustSlot(user, request), "within seven days")

@@ -106,6 +106,11 @@ func TestFirstSameDayEditKeepsDublinEndAcrossSpringGap(t *testing.T) {
 	target := slotTimingTarget(id)
 	target.Date = "2027-03-28"
 	before := loadTimingView(t, ctx, target)
+	// The missing hour maps both of these clocks to the same instant.
+	// Keep the existing event and let the user choose a different time.
+	gap := HappeningEditSchedule{StartDate: target.Date, StartTime: "01:30", EndDate: target.Date, EndTime: "02:30"}
+	require.ErrorContains(t, SaveSlotTiming(ctx, pricesTestUserID, SlotTimingChange{SlotTimingTarget: target, Revision: before.Revision, Schedule: &gap}), "clock change")
+	require.Equal(t, before, loadTimingView(t, ctx, target))
 	edit := HappeningEditSchedule{StartDate: target.Date, StartTime: "00:30", EndDate: target.Date, EndTime: "02:30"}
 	require.NoError(t, SaveSlotTiming(ctx, pricesTestUserID, SlotTimingChange{SlotTimingTarget: target, Revision: before.Revision, Schedule: &edit}))
 	start := time.Date(2027, 3, 28, 0, 30, 0, 0, time.UTC)

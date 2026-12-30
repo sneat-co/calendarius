@@ -607,6 +607,11 @@ func TestSlotTimingNormalizesSpringGapAndKeepsLocalEnd(t *testing.T) {
 		StartDate: destination, StartTime: "01:30", EndDate: destination, EndTime: "03:00",
 	}
 	view := loadTimingView(t, ctx, target)
+	gap := schedule
+	gap.EndTime = "02:30"
+	require.ErrorContains(t, SaveSlotTiming(ctx, pricesTestUserID, SlotTimingChange{SlotTimingTarget: target, Revision: view.Revision, Schedule: &gap}), "clock change")
+	require.Equal(t, view, loadTimingView(t, ctx, target))
+	require.ErrorIs(t, db.Get(ctx, dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, destination).Record), record.ErrRecordNotFound)
 	require.NoError(t, SaveSlotTiming(ctx, pricesTestUserID, SlotTimingChange{
 		SlotTimingTarget: target, Revision: view.Revision, Schedule: &schedule,
 	}))

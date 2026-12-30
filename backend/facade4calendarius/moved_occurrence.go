@@ -138,6 +138,11 @@ func normalizeOccurrenceTiming(base, adjustment *dbo4calendarius.HappeningSlot, 
 			return validation.NewErrBadRequestFieldValue("schedule", fmt.Sprintf("cannot place the moved end: %s", reason))
 		}
 	}
+	// A skipped clock hour can normalize two distinct inputs to the
+	// same instant. Never turn a positive schedule into an empty one.
+	if end.Equal(start) && timing.Start.Time != timing.End.Time && timing.End.Time != "" {
+		return validation.NewErrBadRequestFieldValue("schedule", "these times coincide after the clock change, choose another start or end")
+	}
 	if newMove && end.Sub(start) > agendaMaxOccurrence {
 		return validation.NewErrBadRequestFieldValue("schedule", "a moved occurrence must end within seven days of its start")
 	}
