@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -8,24 +9,23 @@ import {
   SimpleChanges,
   OnInit,
   inject,
-  input,
-  model,
+  Input,
 } from '@angular/core';
 import {
   IonButton,
   IonButtons,
   IonContent,
   IonHeader,
-  IonIcon,
   IonTitle,
   IonToolbar,
   ModalController,
 } from '@ionic/angular';
-import { emptyHappeningSlot, IHappeningAdjustment, ITiming, IHappeningContext, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
+import { emptyHappeningSlot, ITiming, IHappeningContext, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
 import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import { ISpaceContext } from '@sneat/space-models';
 // import { HappeningService } from '../../services/happening.service';
 import { Subject } from 'rxjs';
+import { civilDate } from '../calendar-core';
 import {
   HappeningSlotFormComponent,
 } from './happening-slot-form.component';
@@ -34,15 +34,21 @@ import {
   selector: 'sneat-slot-modal',
   templateUrl: './happening-slot-modal.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // providers: [HappeningService],
+  styles: `
+    .scope {
+      margin: .75rem 1rem .25rem;
+      color: var(--ion-color-medium);
+    }
+    ion-buttons ion-button { min-height: 44px; }
+  `,
   imports: [
+    DatePipe,
     HappeningSlotFormComponent,
     IonHeader,
     IonToolbar,
     IonTitle,
     IonButtons,
     IonButton,
-    IonIcon,
     IonContent,
   ],
 })
@@ -54,21 +60,12 @@ export class HappeningSlotModalComponent
 
   private readonly destroyed = new Subject<void>();
 
-  // TODO: Skipped for migration because:
-  //  Your application code writes to the input. This prevents migration.
-  readonly space = input.required<ISpaceContext | undefined>();
-  // TODO: Skipped for migration because:
-  //  Your application code writes to the input. This prevents migration.
-  readonly happening = model.required<IHappeningContext>();
-  // TODO: Skipped for migration because:
-  //  Your application code writes to the input. This prevents migration.
-  readonly slot = model<IHappeningSlotWithID>(emptyHappeningSlot);
-  readonly adjustment = input<IHappeningAdjustment | undefined>(undefined);
+  @Input() space?: ISpaceContext;
+  @Input({ required: true }) happening!: IHappeningContext;
+  @Input() slot = emptyHappeningSlot;
+  @Input() dateID?: string;
 
-  // TODO: Skipped for migration because:
-  //  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
-  //  and migrating would break narrowing currently.
-  readonly dateID = input<string | undefined>(undefined); // For re-scheduling recurring event for a specific day
+  protected readonly civilDate = civilDate;
 
   @Output() readonly happeningSlotChange =
     new EventEmitter<IHappeningSlotWithID>();
@@ -85,17 +82,17 @@ export class HappeningSlotModalComponent
     // 	this.errorLogger.logError('timing has no durationMinutes');
     // 	return;
     // }
-    this.slot.set({ ...this.slot(), ...timing });
+    this.slot = { ...this.slot, ...timing };
     this.emitHappeningSlotChange();
   }
 
   protected onHappeningChanged(happening: IHappeningContext): void {
-    this.happening.set(happening);
+    this.happening = happening;
     this.emitHappeningSlotChange();
   }
 
   private emitHappeningSlotChange(): void {
-    this.happeningSlotChange.emit(this.slot());
+    this.happeningSlotChange.emit(this.slot);
   }
 
   async close(event: Event): Promise<void> {

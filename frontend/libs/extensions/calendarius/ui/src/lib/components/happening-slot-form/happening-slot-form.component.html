@@ -27,7 +27,10 @@
 <!--	</ion-segment>-->
 <!--</ion-item-divider>-->
 
-@if ($happeningType() === "recurring") {
+@if (unsupportedSlotEdit()) {
+  <p class="ion-padding-horizontal" role="status">Editing this repeat pattern is unavailable here.</p>
+} @else {
+@if ($happeningType() === "recurring" && !date()) {
   @if (repeats()) {
     <ion-grid class="ion-grid-layout">
       <ion-row>
@@ -37,6 +40,7 @@
               label="Repeats"
               interface="popover"
               [value]="repeats()"
+              [disabled]="!!slot()?.id"
               (ionChange)="onRepeatsChanged($event.detail.value)"
             >
               @for (repeatOption of repeatsOptions; track repeatOption.id) {
@@ -257,9 +261,9 @@
   <sneat-start-end-datetime-form
     #startEndDatetimeForm
     [date]="date()"
-    [mode]="$happeningType()"
+    [mode]="date() ? 'single' : $happeningType()"
     [timing]="timing"
-    addSlotLabel="Add slot"
+    [addSlotLabel]="slot()?.id ? 'Save changes' : 'Add slot'"
     (timingChange)="onTimingChanged($event)"
     (addClick)="addSlot($event)"
   />
@@ -284,7 +288,7 @@
 
 <!--happeningType: {{happeningType}}, happens: {{happens}};-->
 
-@if (error() || showAddSlotButton()) {
+@if (error() || (!date() && showAddSlotButton())) {
   <ion-list lines="none">
     @if (error()) {
       <ion-item>
@@ -292,7 +296,7 @@
       </ion-item>
     }
 
-    @if (showAddSlotButton()) {
+    @if (!date() && showAddSlotButton()) {
       <ion-item>
         <ion-button
           slot="end"
@@ -315,4 +319,6 @@
       </ion-item>
     }
   </ion-list>
+}
+
 }

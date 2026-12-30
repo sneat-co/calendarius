@@ -1,25 +1,27 @@
 <ion-header>
-  <ion-toolbar color="primary">
+  <ion-toolbar color="light">
     <ion-title>
-      {{ happening().brief?.title || "Happening Slot Modal" }}
-      @if (dateID()) {
-        on {{ dateID() }}
-      }
+      {{ happening.brief?.title || "Edit schedule" }}
     </ion-title>
     <ion-buttons slot="end">
-      <ion-button (click)="close($event)" title="Close">
-        <ion-icon name="close-outline" />
-      </ion-button>
+      <ion-button (click)="close($event)" title="Close">Close</ion-button>
     </ion-buttons>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
+  @if (dateID) {
+    <p class="scope">
+      This occurrence · {{ civilDate(dateID) | date: "EEE, d MMM y" : "UTC" }}
+    </p>
+  } @else if ((happening.dbo?.type ?? happening.brief?.type) === "recurring" && slot.id) {
+    <p class="scope">Recurring schedule</p>
+  }
   <sneat-happening-slot-form
     mode="modal"
-    [$happening]="happening()"
-    [slot]="slot()"
-    [date]="dateID()"
+    [$happening]="happening"
+    [slot]="slot"
+    [date]="dateID"
     (happeningChange)="onHappeningChanged($event)"
   />
 

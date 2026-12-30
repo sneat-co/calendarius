@@ -68,4 +68,74 @@ describe('SlotContextMenuComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it('opens the Splitus draft with only the explicitly selected occurrence identifiers', async () => {
+    const space = { id: 'space1', type: 'family' };
+    fixture.componentRef.setInput('$space', space);
+    fixture.componentRef.setInput('dateID', '2027-01-03');
+    fixture.componentRef.setInput('slotContext', {
+      slot: { id: 'slot1' },
+      happening: { id: 'happening1', space, dbo: { title: 'Private title' } },
+      title: 'Private text',
+    });
+    const nav = TestBed.inject(SpaceNavService);
+    expect(nav.navigateForwardToSpacePage).not.toHaveBeenCalled();
+    await (component as unknown as { splitExpense(event: Event): Promise<void> }).splitExpense(new Event('click'));
+    expect(nav.navigateForwardToSpacePage).toHaveBeenCalledWith(space, 'new-bill', {
+      queryParams: {
+        source: 'calendarius', happeningID: 'happening1', occurrenceDate: '2027-01-03', slotID: 'slot1',
+      },
+    });
+  });
+
+  it('does not open a draft for an occurrence from another Space', async () => {
+    fixture.componentRef.setInput('$space', { id: 'space1', type: 'family' });
+    fixture.componentRef.setInput('dateID', '2027-01-03');
+    fixture.componentRef.setInput('slotContext', {
+      slot: { id: 'slot1' }, happening: { id: 'happening2', space: { id: 'space2', type: 'family' } },
+    });
+    await (component as unknown as { splitExpense(event: Event): Promise<void> }).splitExpense(new Event('click'));
+    expect(TestBed.inject(SpaceNavService).navigateForwardToSpacePage).not.toHaveBeenCalled();
+  });
+
+  it('does not open a draft for a canceled brief-only happening', async () => {
+    const space = { id: 'space1', type: 'family' };
+    fixture.componentRef.setInput('$space', space);
+    fixture.componentRef.setInput('dateID', '2027-01-03');
+    fixture.componentRef.setInput('slotContext', {
+      slot: { id: 'slot1' }, happening: { id: 'happening1', space, brief: { status: 'canceled' } },
+    });
+    await (component as unknown as { splitExpense(event: Event): Promise<void> }).splitExpense(new Event('click'));
+    expect(TestBed.inject(SpaceNavService).navigateForwardToSpacePage).not.toHaveBeenCalled();
+  });
+  it('refuses all occurrence mutations when the selected happening is in a different Space', async () => {
+    fixture.componentRef.setInput('$space', { id: 'space1', type: 'family' });
+    fixture.componentRef.setInput('dateID', '2027-07-04');
+    fixture.componentRef.setInput('slotContext', {
+      slot: { id: 'slot1', repeats: 'weekly' },
+      happening: {
+        id: 'happening2', space: { id: 'space2', type: 'family' },
+        brief: { type: 'recurring', kind: 'activity', status: 'active' },
+      },
+    });
+    const event = new Event('click');
+    await component['edit'](event, 'single');
+    await component.delete(event);
+    await component.markCanceled(event, 'slot');
+    component.revokeCancellation(event);
+    component['cancelAdjustment'](event);
+    component['assign'](event);
+    const contact = { id: 'contact1', brief: { title: 'Pat' }, space: { id: 'space1' } };
+    component['onContactAdded'](contact);
+    component['onContactRemoved'](contact);
+    const mutation = TestBed.inject(HappeningService);
+    for (const method of [
+      mutation.deleteSlot, mutation.cancelHappening, mutation.revokeHappeningCancellation,
+      mutation.cancelAdjustment, mutation.addParticipant, mutation.removeParticipant,
+    ]) {
+      expect(method).not.toHaveBeenCalled();
+    }
+    expect(TestBed.inject(HappeningSlotModalService).editSingleHappeningSlot).not.toHaveBeenCalled();
+    expect(TestBed.inject(ContactsSelectorService).selectMultipleContacts).not.toHaveBeenCalled();
+  });
 });
