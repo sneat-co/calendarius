@@ -10,6 +10,8 @@ type CalendarCommand struct {
 	dto4spaceus.SpaceRequest
 	Action       string `json:"action"`
 	ConnectionID string `json:"connectionID,omitempty"`
+	OtherID      string `json:"otherID,omitempty"`
+	AllowOverlap bool   `json:"allowOverlap,omitempty"`
 	Offset       int    `json:"offset,omitempty"`
 	Preview      bool   `json:"preview,omitempty"`
 	Discover     bool   `json:"discover,omitempty"`

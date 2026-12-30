@@ -157,6 +157,11 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 			p.Feeds = slices.Delete(p.Feeds, i, i+1)
 			return c.save(ctx, tx, p)
 		}
+		if r.Action != "status" {
+			if r.OtherID != p.Google.ID || p.Google.selection(r.SpaceID) >= 0 && !r.AllowOverlap {
+				return facade.ErrConflict
+			}
+		}
 		var sel = feedSelection{SpaceID: r.SpaceID, HappeningIDs: r.HappeningIDs, ShowTitle: r.ShowTitle}
 		if r.Action == "status" {
 			for j, f := range p.Feeds {

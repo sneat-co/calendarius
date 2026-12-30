@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,8 +28,23 @@ var (
 )
 
 const marker = "sneatCalendar"
-const maxPages = 100
-const maxWrites = 100
+const maxWrites = 10
+
+// Retain the deadline alone. API error bodies can include private details.
+type RetryAfter struct{ Until time.Time }
+
+func (RetryAfter) Error() string { return ErrRetry.Error() }
+func (RetryAfter) Unwrap() error { return ErrRetry }
+func transient(api *googleapi.Error) error {
+	value := api.Header.Get("Retry-After")
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		return RetryAfter{time.Now().Add(time.Duration(seconds) * time.Second)}
+	}
+	if deadline, err := http.ParseTime(value); err == nil {
+		return RetryAfter{deadline}
+	}
+	return ErrRetry
+}
 
 // Destination is sealed with the signed-in user's credentials. Marker is
 // generated once before calendars.insert. Never discover a calendar by name.
@@ -87,11 +103,12 @@ func classify(err error) error {
 		case 403:
 			for _, detail := range api.Errors {
 				if strings.HasSuffix(detail.Reason, "LimitExceeded") {
-					return ErrRetry
+					return transient(api)
 				}
 			}
 			return ErrUnsafe
 		}
+		return transient(api)
 	}
 	return ErrRetry
 }
@@ -108,7 +125,13 @@ func (d Destination) inventory(ctx context.Context, s *cal.Service) (inventory, 
 	seen := map[string]bool{}
 	tokens := map[string]bool{}
 	token := ""
-	for range maxPages {
+	// Do not impose a page count ceiling. Tombstones and unrelated entries
+	// must never exhaust the space available for cleanup. The caller bounds
+	// this read by time, and expired reads cannot authorize any mutation.
+	for {
+		if ctx.Err() != nil {
+			return zero, ErrIncomplete
+		}
 		tokens[token] = true
 		page, err := s.Events.List(d.CalendarID).ShowDeleted(true).MaxResults(100).PageToken(token).Context(ctx).Do()
 		if err != nil {
@@ -143,7 +166,6 @@ func (d Destination) inventory(ctx context.Context, s *cal.Service) (inventory, 
 			return zero, ErrIncomplete
 		}
 	}
-	return zero, ErrIncomplete
 }
 
 func instant(t time.Time, allDay bool) *cal.EventDateTime {
@@ -214,8 +236,17 @@ func (d Destination) Reconcile(ctx context.Context, s *cal.Service, events []ica
 	if err = authorize(ctx); err != nil {
 		return false, err
 	}
-	for _, op := range changes[:min(len(changes), maxWrites)] {
+	for index, op := range changes[:min(len(changes), maxWrites)] {
+		if until, ok := ctx.Deadline(); ok && time.Until(until) < 3*time.Second {
+			if index > 0 {
+				return true, nil
+			}
+			return false, ErrRetry
+		}
 		if err = d.apply(ctx, s, inv, op); err != nil {
+			if index > 0 && ctx.Err() != nil {
+				return true, nil
+			}
 			return false, err
 		}
 	}
@@ -234,6 +265,13 @@ func (d Destination) apply(ctx context.Context, s *cal.Service, inv inventory, o
 			return classify(err)
 		}
 		return nil
+	}
+	for _, value := range []*cal.EventDateTime{op.want.Start, op.want.End} {
+		if value.Date != "" {
+			value.NullFields = []string{"DateTime", "TimeZone"}
+		} else {
+			value.NullFields = []string{"Date"}
+		}
 	}
 	call := s.Events.Patch(d.CalendarID, op.old.Id, op.want).SendUpdates("none").Context(ctx)
 	call.Header().Set("If-Match", op.old.Etag)
@@ -257,7 +295,7 @@ func (d Destination) insert(ctx context.Context, s *cal.Service, inv inventory, 
 			if existing.Id != id {
 				return ErrUnsafe
 			}
-			if existing.Status == "cancelled" && inv.deleted[id] {
+			if existing.Status == "cancelled" {
 				// A tombstone is not proof of permanent deletion. Restore
 				// only the proven, guest-free original with If-Match.
 				existing.Status = "confirmed"

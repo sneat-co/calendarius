@@ -16,8 +16,9 @@ func TestCheckpoint(t *testing.T) {
 	g.checkpoint(0, now, false, publicationProblem("ambiguous"))
 	require.Equal(t, "ambiguous", g.Selections[0].Problem)
 	c := CalendarConnections{}
-	c.runBatch(t.Context(), nil, "u", &g, now.Add(24*time.Hour))
-	require.Empty(t, g.Delivery.Generation)
+	g.checkpoint(0, now.Add(24*time.Hour), false, googlecal.ErrRetry)
+	require.Equal(t, "ambiguous", g.Selections[0].Problem)
+	require.NotEmpty(t, g.Delivery.Generation)
 	g.Selections[0].Failed = time.Time{}
 	g.Selections[0].Stopping = now
 	g.Delivery.Generation = "next"
@@ -31,4 +32,20 @@ func TestCheckpoint(t *testing.T) {
 	g.Reader = googlecal.Grant{}
 	c.revoke(t.Context(), &g, now)
 	require.Empty(t, g.Delivery.Problem)
+}
+
+func TestPausedAndCleanup(t *testing.T) {
+	now := time.Now()
+	g := googleSettings{Delivery: deliveryState{Generation: "g"}, Selections: []googleSelection{{Selection: feedSelection{SpaceID: "family"}}}}
+	target := &g.Selections[0]
+	g.checkpoint(0, now, false, googlecal.RetryAfter{Until: now.Add(time.Hour)})
+	require.GreaterOrEqual(t, g.Delivery.Due, now.Add(time.Hour).Unix())
+	later := now.Add(25 * time.Hour)
+	require.Error(t, target.checkActive(later))
+	target.stop(later)
+	require.NoError(t, target.checkActive(later))
+	c := CalendarConnections{}
+	c.runBatch(t.Context(), nil, "u", &g, later.Add(24*time.Hour))
+	require.Empty(t, g.Delivery.Generation)
+	require.Equal(t, residualWarning, g.Delivery.Problem)
 }

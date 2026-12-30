@@ -23,7 +23,7 @@ func (r GoogleCalendarCommand) Validate() error {
 		return validation.NewErrBadRequestFieldValue("connectionID", "invalid calendar request")
 	}
 	switch r.Action {
-	case "begin_publish", "begin_read", "stop_publish", "stop_read", "retry", "disconnect", "revoke_now":
+	case "forget", "begin_publish", "begin_read", "stop_publish", "stop_read", "retry", "disconnect", "revoke_now":
 		return nil
 	case "finish":
 		if r.Code != "" && r.State != "" {

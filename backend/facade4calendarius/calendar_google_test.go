@@ -249,7 +249,12 @@ func TestGoogleFailures(t *testing.T) {
 	g.status()
 	g.begin("begin_publish")
 	g.fail = "refresh"
-	require.True(t, g.must("finish").Status.Pending)
+	_, err = g.send("finish")
+	require.Error(t, err)
+	require.False(t, g.status().Pending)
+	g.fail = ""
+	g.begin("begin_publish")
+	require.True(t, g.must("finish").Status.Connected)
 	g.fail = ""
 	g.status()
 	g.must("disconnect")
@@ -319,4 +324,48 @@ func TestGoogleAuthorityLoss(t *testing.T) {
 	g.must("revoke_now")
 	require.NoError(t, g.deliver())
 	require.Contains(t, g.status().Problem, "permissions")
+}
+
+func TestConcurrentDestinationsAndReplacement(t *testing.T) {
+	g := newGoogleEnv(t)
+	g.begin("begin_publish")
+	g.must("finish")
+	_, err := g.send("forget")
+	require.ErrorIs(t, err, facade.ErrConflict)
+	apple := dto4calendarius.CalendarCommand{SpaceRequest: g.cmd.SpaceRequest, Action: "apple_create", EntireSpace: true, OtherID: g.cmd.ConnectionID}
+	g.cmd.EntireSpace = true
+	g.must("publish")
+	_, err = g.c.Command(g.user, apple)
+	require.ErrorIs(t, err, facade.ErrConflict)
+	apple.OtherID = g.cmd.ConnectionID
+	_, err = g.c.Command(g.user, apple)
+	require.ErrorIs(t, err, facade.ErrConflict)
+	apple.AllowOverlap = true
+	result, err := g.c.Command(g.user, apple)
+	require.NoError(t, err)
+	require.NotNil(t, result.Apple)
+	_, err = g.send("publish")
+	require.ErrorIs(t, err, facade.ErrConflict)
+	g.cmd.AllowOverlap = true
+	g.cmd.OtherID = result.Apple.ID
+	g.must("publish")
+	previous := g.generation
+	g.begin("begin_publish")
+	g.must("finish")
+	require.NotEqual(t, previous, g.generation)
+	require.Equal(t, 1, g.creates)
+	prev := g.cmd.ConnectionID
+	g.fail = "seed"
+	_, err = g.send("disconnect")
+	require.Error(t, err)
+	require.Equal(t, prev, g.status().ID)
+	g.fail = ""
+	g.must("revoke_now")
+	require.NoError(t, g.deliver())
+	g.status()
+	require.Empty(t, g.must("forget").Status.Email)
+	g.subject = "new"
+	g.begin("begin_publish")
+	require.True(t, g.must("finish").Status.Connected)
+	require.Equal(t, 2, g.creates)
 }

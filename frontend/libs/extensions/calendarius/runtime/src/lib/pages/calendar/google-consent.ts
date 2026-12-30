@@ -26,6 +26,7 @@ export type GoogleAction =
   | "stop_publish"
   | "stop_read"
   | "retry"
+  | "forget"
   | "disconnect"
   | "revoke_now";
 

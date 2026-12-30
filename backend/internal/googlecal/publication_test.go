@@ -64,10 +64,10 @@ func TestDeliveryConverges(t *testing.T) {
 			require.Equal(t, "true", q.Get("showDeleted"))
 			require.Equal(t, "100", q.Get("maxResults"))
 			if q.Get("pageToken") == "" {
-				return response(200, cal.Events{AccessRole: "owner", NextPageToken: "2", Items: []*cal.Event{other}})
+				return response(200, cal.Events{AccessRole: "owner", NextPageToken: "2", Items: []*cal.Event{other, {Id: "gone", Status: "cancelled"}}})
 			}
 			page := cal.Events{AccessRole: "owner", NextSyncToken: "complete"}
-			if current != nil {
+			if current != nil && current.Status != "cancelled" {
 				page.Items = []*cal.Event{current}
 			}
 			return response(200, page)
@@ -94,7 +94,15 @@ func TestDeliveryConverges(t *testing.T) {
 		require.Equal(t, "current", r.Header.Get("If-Match"))
 		if r.Method == "PATCH" {
 			var patch cal.Event
-			require.NoError(t, json.NewDecoder(r.Body).Decode(&patch))
+			body, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal(body, &patch))
+			if patch.Start.Date != "" {
+				require.Contains(t, string(body), "\"dateTime\":null")
+				require.Contains(t, string(body), "\"timeZone\":null")
+			} else {
+				require.Contains(t, string(body), "\"date\":null")
+			}
 			require.Nil(t, patch.Attendees)
 			require.Nil(t, patch.Reminders)
 			require.Empty(t, patch.Description)
@@ -161,6 +169,11 @@ func TestDeliveryConverges(t *testing.T) {
 	require.Equal(t, 1, inserts)
 	require.Equal(t, 2, patches)
 	require.Equal(t, "confirmed", current.Status)
+	e.AllDay = true
+	e.End = e.Start.AddDate(0, 0, 1)
+	run(nil)
+	e.AllDay = false
+	run(nil)
 	_, err = d.Reconcile(ctx, s, []icalendar.Event{e, e}, ok)
 	require.ErrorIs(t, err, ErrIncomplete)
 }
@@ -193,8 +206,12 @@ func TestUnsafeInventories(t *testing.T) {
 		})
 	}
 	i := 0
-	_, err := d.inventory(t.Context(), service(t, func(r *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(t.Context())
+	_, err := d.inventory(ctx, service(t, func(r *http.Request) (*http.Response, error) {
 		i++
+		if i == 103 {
+			cancel()
+		}
 		return response(200, cal.Events{AccessRole: "owner", NextPageToken: fmt.Sprint(i)})
 	}))
 	require.ErrorIs(t, err, ErrIncomplete)
@@ -266,5 +283,65 @@ func TestGenerationRecovery(t *testing.T) {
 				require.ErrorIs(t, err, ErrUnsafe)
 			}
 		})
+	}
+}
+
+type batchContext struct {
+	context.Context
+	remaining time.Duration
+}
+
+func (c *batchContext) Deadline() (time.Time, bool) { return time.Now().Add(c.remaining), true }
+
+func TestDeliveryBudget(t *testing.T) {
+	require.ErrorIs(t, classify(errors.New("offline")), ErrRetry)
+	for _, v := range []string{"15", time.Now().UTC().Add(time.Hour).Format(http.TimeFormat)} {
+		e := classify(&googleapi.Error{Code: 429, Header: http.Header{"Retry-After": []string{v}}})
+		require.Equal(t, ErrRetry.Error(), e.Error())
+		require.ErrorIs(t, e, ErrRetry)
+		var r RetryAfter
+		require.ErrorAs(t, e, &r)
+		require.True(t, r.Until.After(time.Now()))
+	}
+	require.NoError(t, Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		return response(400, map[string]string{"error": "invalid_token"})
+	})}.Revoke(t.Context(), Grant{}))
+	d := destination()
+	for _, mode := range []string{"budget", "initial", "cancel"} {
+		base, cancel := context.WithCancel(t.Context())
+		ctx := &batchContext{base, time.Minute}
+		if mode == "initial" {
+			ctx.remaining = time.Second
+		}
+		deleted := 0
+		s := service(t, func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/secondary") {
+				return response(200, cal.Calendar{Id: d.CalendarID, Description: d.description()})
+			}
+			if r.Method == "DELETE" {
+				deleted++
+				if mode == "budget" {
+					ctx.remaining = time.Second
+				}
+				if mode == "cancel" && deleted == 2 {
+					cancel()
+					return nil, context.Canceled
+				}
+				return response(204, nil)
+			}
+			second := managed(d)
+			second.Id = d.key("b") + "0"
+			second.ExtendedProperties.Private[marker] = d.key("b")
+			return response(200, cal.Events{Items: []*cal.Event{managed(d), second}, AccessRole: "owner", NextSyncToken: "done"})
+		})
+		more, err := d.Reconcile(ctx, s, nil, ok)
+		cancel()
+		if mode == "initial" {
+			require.ErrorIs(t, err, ErrRetry)
+			require.Zero(t, deleted)
+		} else {
+			require.True(t, more)
+			require.NoError(t, err)
+		}
 	}
 }

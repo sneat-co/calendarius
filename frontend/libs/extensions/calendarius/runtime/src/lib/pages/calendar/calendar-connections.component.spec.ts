@@ -275,6 +275,24 @@ describe("Private subscriptions", () => {
     expect(page.textContent).toContain("Show in Google");
     expect(post.mock.calls.every((c) => c[1].action === "status")).toBe(true);
   });
+  it("warns before forgetting the disconnected destination", () => {
+    const { post, click, page } = render();
+    post.mockReturnValueOnce(
+      of({ ...status, google: { id: "old", email: "a@example.com" } }),
+    );
+    click("Calendars");
+    click("Set up a new");
+    expect(page.textContent).toContain("remove earlier copies");
+    click("Cancel");
+    expect(post).toHaveBeenCalledTimes(1);
+    click("Set up a new");
+    post.mockReturnValueOnce(of({ status: { id: "new" } }));
+    click("Confirm");
+    expect(post.mock.calls.at(-1)?.[1]).toMatchObject({
+      action: "forget",
+      connectionID: "old",
+    });
+  });
   it("cleans up cancelled and blocked sign-in", () => {
     const { post, click, page } = render();
     post.mockReturnValue(of({ ...status, google: { id: "" } }));

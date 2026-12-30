@@ -2,7 +2,9 @@ package googlecal
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -98,7 +100,14 @@ func (c Client) Revoke(ctx context.Context, g Grant) error {
 	if err != nil {
 		return ErrRetry
 	}
-	if resp.Body.Close() != nil || resp.StatusCode != http.StatusOK {
+	revoked := resp.StatusCode == http.StatusOK
+	if resp.StatusCode == http.StatusBadRequest {
+		var result struct{ Error string }
+		if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&result) == nil && result.Error == "invalid_token" {
+			revoked = true
+		}
+	}
+	if resp.Body.Close() != nil || !revoked {
 		return ErrRetry
 	}
 	return nil

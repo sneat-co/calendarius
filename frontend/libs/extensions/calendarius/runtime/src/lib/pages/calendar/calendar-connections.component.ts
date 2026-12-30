@@ -106,15 +106,32 @@ export class CalendarConnectionsComponent implements OnDestroy {
   private readonly consent = new CalendarConsent();
   protected readonly publishingGoogle = signal(false);
   protected readonly stop = signal<
-    "disconnect" | "revoke_now" | "stop_publish" | "stop_read" | undefined
+    | "forget"
+    | "disconnect"
+    | "revoke_now"
+    | "stop_publish"
+    | "stop_read"
+    | undefined
   >(undefined);
+  private readonly warning = viewChild<ElementRef<HTMLElement>>("warning");
+  protected confirmStop(
+    action?:
+      "forget" | "disconnect" | "revoke_now" | "stop_publish" | "stop_read",
+  ) {
+    this.stop.set(action);
+    requestAnimationFrame(() =>
+      (this.warning() ?? this.heading())?.nativeElement.focus(),
+    );
+  }
   protected readonly recovery = signal("");
   protected readonly waiting = signal(false);
   protected readonly overlap = signal(false);
   protected readonly secondRoute = computed(() =>
     this.publishingGoogle()
       ? !!this.status()?.apple
-      : !!this.status()?.google?.publishing,
+      : !!(
+          this.status()?.google?.publishing || this.status()?.google?.cleaning
+        ),
   );
 
   constructor() {
@@ -226,6 +243,9 @@ export class CalendarConnectionsComponent implements OnDestroy {
       spaceID: removing?.spaceID ?? spaceID,
       action,
       connectionID: removing?.id ?? current?.id,
+      ...(action === "apple_create" || action === "apple_rotate"
+        ? { otherID: googleID, allowOverlap: this.overlap() }
+        : {}),
       ...(discover ? { discover: true, offset } : {}),
       ...(preview ? { preview: true } : {}),
       ...(preview || action === "apple_create" || action === "apple_rotate"
@@ -337,6 +357,8 @@ export class CalendarConnectionsComponent implements OnDestroy {
       ...(action === "recover" ? { calendarID: this.recovery().trim() } : {}),
       ...(action === "publish"
         ? {
+            otherID: this.status()?.apple?.id,
+            allowOverlap: this.overlap(),
             entireSpace: this.all(),
             showTitle: this.titles(),
             happeningIDs: this.all() ? [] : this.selected(),

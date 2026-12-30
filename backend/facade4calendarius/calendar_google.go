@@ -16,6 +16,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"golang.org/x/oauth2"
+	cal "google.golang.org/api/calendar/v3"
 )
 
 type GoogleOptions struct {
@@ -121,8 +122,23 @@ func (c CalendarConnections) changeGoogle(ctx facade.ContextWithUser, r googleCo
 		if r.ConnectionID != p.Google.ID {
 			return facade.ErrConflict
 		}
+		if r.Action == "publish" {
+			i := p.feed(r.SpaceID)
+			if (i >= 0 && (!r.AllowOverlap || p.Feeds[i].ID != r.OtherID)) || i < 0 && r.OtherID != "" {
+				return facade.ErrConflict
+			}
+		}
+		previous := p.Google.Delivery.Generation
 		if err = mutate(ctx, tx, &p.Google); err != nil {
 			return err
+		}
+		// Enqueue the named seed under the settings lock before commit.
+		// Failure aborts the change, leaving the previous generation active.
+		// A task for a failed commit has a unique, uncommitted generation.
+		if next := p.Google.Delivery; next.Generation != "" && next.Generation != previous {
+			if err = c.enqueue(ctx, uid, next); err != nil {
+				return errPrivateCalendar
+			}
 		}
 		p.Google.ID = rand.Text()
 		result.Status = p.Google.status(r.SpaceID, time.Now())
@@ -178,6 +194,7 @@ func (c CalendarConnections) finishGoogle(ctx facade.ContextWithUser, r googleCo
 	var destination googlecal.Destination
 	claimed, err := c.changeGoogle(ctx, r, func(_ context.Context, _ dal.ReadwriteTransaction, g *googleSettings) error {
 		attempt = g.Attempt
+		destination = g.Destination
 		if attempt.State != r.State || attempt.Claimed || attempt.SpaceID != r.SpaceID || attempt.Callback != c.Google.RedirectURL || !time.Now().Before(attempt.Expires) || g.Delivery.Stopping != "" {
 			return facade.ErrConflict
 		}
@@ -193,8 +210,18 @@ func (c CalendarConnections) finishGoogle(ctx facade.ContextWithUser, r googleCo
 	if err != nil {
 		return zero, err
 	}
+	// Confirm token refresh before committing any new creation marker.
+	var service *cal.Service
+	if !attempt.Read && destination.Marker == "" {
+		service, err = client.Service(ctx, grant)
+		if err != nil {
+			return zero, err
+		}
+	}
+	creating := false
 	r.ConnectionID = claimed.Status.ID
 	saved, err := c.changeGoogle(ctx, r, func(_ context.Context, _ dal.ReadwriteTransaction, g *googleSettings) error {
+		creating = false
 		if g.Destination.Subject != "" && g.Destination.Subject != grant.Subject {
 			return errors.New("reconnect the original Google account")
 		}
@@ -206,9 +233,14 @@ func (c CalendarConnections) finishGoogle(ctx facade.ContextWithUser, r googleCo
 		} else {
 			g.Writer = grant
 			if g.Destination.Marker == "" {
+				creating = true
+				g.Delivery.Problem = ""
 				g.Destination.Marker = rand.Text()
 			} else if g.Destination.CalendarID == "" {
 				g.Delivery.Problem = "Check Google Calendar settings for the calendar ID to finish setup."
+			} else if len(g.Selections) > 0 {
+				g.resume()
+				g.startDelivery(time.Now(), 0)
 			}
 		}
 		destination = g.Destination
@@ -217,14 +249,10 @@ func (c CalendarConnections) finishGoogle(ctx facade.ContextWithUser, r googleCo
 	if err != nil {
 		return zero, err
 	}
-	if attempt.Read || destination.CalendarID != "" || saved.Status.Problem != "" {
+	if !creating {
 		return saved, nil
 	}
-	s, err := client.Service(ctx, grant)
-	if err != nil {
-		return saved, nil
-	}
-	id, err := destination.Create(ctx, s)
+	id, err := destination.Create(ctx, service)
 	if err != nil {
 		return saved, nil
 	}

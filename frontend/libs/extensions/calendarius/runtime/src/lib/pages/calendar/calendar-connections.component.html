@@ -53,35 +53,44 @@
                 <p role="alert">{{ g.problem }}</p>
               }
               @if (stop(); as action) {
-                @if (action === "stop_publish") {
-                  <p>
-                    Stop sharing this Space and remove managed entries from
-                    Google? Other Spaces and private calendars stay connected.
-                  </p>
-                } @else if (action === "stop_read") {
-                  <p>
-                    Hide all private Google events and end their manual links?
-                    Imported happenings and outgoing updates will stay.
-                  </p>
-                } @else {
-                  <p>
-                    Disconnect this Google account across all Spaces and end
-                    manual links? Google may remove permissions for other apps
-                    in this project. Previously downloaded files and cached
-                    entries may remain.
-                  </p>
-                  @if (action === "revoke_now") {
+                <div #warning tabindex="-1">
+                  @if (action === "forget") {
                     <p>
-                      Revoke immediately skips cleanup. Remove any remaining
-                      managed copies in Google Calendar yourself.
+                      Start again with a new calendar? This clears the saved
+                      Google account and calendar ID. Check Google first and
+                      remove earlier copies to avoid duplicates. Your previous
+                      calendar will stay in Google.
+                    </p>
+                  } @else if (action === "stop_publish") {
+                    <p>
+                      Stop sharing this Space and remove managed entries from
+                      Google? Other Spaces and private calendars stay connected.
+                    </p>
+                  } @else if (action === "stop_read") {
+                    <p>
+                      Hide all private Google events and end their manual links?
+                      Imported happenings and outgoing updates will stay.
                     </p>
                   } @else {
                     <p>
-                      Managed entries will be removed first. Cleanup can take up
-                      to 24 hours. Unrelated events and the calendar stay.
+                      Disconnect this Google account across all Spaces and end
+                      manual links? Google may remove permissions for other apps
+                      in this project. Previously downloaded files and cached
+                      entries may remain.
                     </p>
+                    @if (action === "revoke_now") {
+                      <p>
+                        Revoke immediately skips cleanup. Remove any remaining
+                        managed copies in Google Calendar yourself.
+                      </p>
+                    } @else {
+                      <p>
+                        Managed entries will be removed first. Cleanup can take
+                        up to 24 hours. Unrelated events and the calendar stay.
+                      </p>
+                    }
                   }
-                }
+                </div>
                 <button
                   type="button"
                   class="danger"
@@ -93,7 +102,7 @@
                 <button
                   type="button"
                   [disabled]="busy()"
-                  (click)="stop.set(undefined)"
+                  (click)="confirmStop(undefined)"
                 >
                   Cancel
                 </button>
@@ -170,10 +179,32 @@
                       }}
                     </button>
                     @if (g.publishing) {
-                      <button type="button" (click)="stop.set('stop_publish')">
+                      <button
+                        type="button"
+                        (click)="confirmStop('stop_publish')"
+                      >
                         Stop sharing this Space…
                       </button>
                     }
+                  }
+                  @if (
+                    g.email &&
+                    !g.connected &&
+                    !g.pending &&
+                    !g.reading &&
+                    !g.cleaning
+                  ) {
+                    <button type="button" (click)="confirmStop('forget')">
+                      Set up a new calendar or account…
+                    </button>
+                  } @else if (
+                    g.pending || (g.problem && g.connected && !g.cleaning)
+                  ) {
+                    <p>
+                      If the calendar is missing, disconnect first. After
+                      cleanup you can set up a new calendar. Remove any
+                      remaining copies in Google before sharing again.
+                    </p>
                   }
                   @if (g.problem && g.connected && !g.cleaning) {
                     <button type="button" (click)="google('begin_publish')">
@@ -186,7 +217,7 @@
                     </button>
                   }
                   @if (g.reading) {
-                    <button type="button" (click)="stop.set('stop_read')">
+                    <button type="button" (click)="confirmStop('stop_read')">
                       Stop reading Google…
                     </button>
                   }
@@ -195,14 +226,14 @@
                       <p>Also sharing {{ g.otherSpaces }} other Space(s).</p>
                     }
                     @if (!g.cleaning) {
-                      <button type="button" (click)="stop.set('disconnect')">
+                      <button type="button" (click)="confirmStop('disconnect')">
                         Disconnect Google…
                       </button>
                     }
                     <button
                       type="button"
                       class="danger"
-                      (click)="stop.set('revoke_now')"
+                      (click)="confirmStop('revoke_now')"
                     >
                       Revoke immediately…
                     </button>
