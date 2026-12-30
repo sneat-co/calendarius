@@ -1,0 +1,101 @@
+<h4>My private Google calendars</h4>
+<p>
+  Only you can see these events. They stay out of shared calendars. If Apple
+  Calendar already shows Google, choose one source to avoid duplicates.
+</p>
+@if (issue()) {
+  <p role="alert">{{ issue() }}</p>
+}
+@if (loading()) {
+  <p role="status">Checking your calendars…</p>
+}
+@if (edit()) {
+  @if (catalog(); as list) {
+    <p>
+      Choose up to 50 calendars. Busy shows times only. Hiding a calendar or
+      switching off titles ends its manual links. Saved happenings stay.
+    </p>
+    @if (list.missing) {
+      <p role="alert">
+        {{ list.missing }} previously selected calendar(s) are unavailable.
+        Saving removes them.
+      </p>
+    }
+    <fieldset [disabled]="disabled() || loading()">
+      <legend>Visible only to me</legend>
+      @for (source of list.calendars; track source.key) {
+        <label
+          >{{ source.label }}
+          <select
+            [value]="mode(source.key)"
+            (change)="choose(source.key, $any($event.target).value)"
+          >
+            <option value="off">Hidden</option>
+            <option value="busy">Busy only</option>
+            <option value="titles">Titles and times</option>
+          </select>
+        </label>
+      } @empty {
+        <p>
+          No eligible Google calendars found. Managed calendars and
+          subscriptions are excluded.
+        </p>
+      }
+      <button
+        type="button"
+        class="primary"
+        [disabled]="selection().length > 50"
+        (click)="save()"
+      >
+        Save private view ({{ selection().length }})
+      </button>
+    </fieldset>
+  }
+  <button type="button" (click)="close()">Cancel</button>
+} @else {
+  <button type="button" [disabled]="disabled()" (click)="options()">
+    Choose private calendars
+  </button>
+  @if (days()) {
+    <button
+      type="button"
+      [disabled]="disabled()"
+      [attr.aria-expanded]="visible()"
+      (click)="toggle()"
+    >
+      {{ visible() ? "Hide private events" : "Show private events" }}
+    </button>
+    @if (visible()) {
+      <button
+        type="button"
+        [disabled]="disabled() || loading()"
+        (click)="refresh()"
+      >
+        Refresh events
+      </button>
+      @if (schedule(); as view) {
+        <h4>
+          {{ days() === 7 ? "Week of" : "Day of" }} {{ view.date }} ·
+          {{ view.zone }}
+        </h4>
+        <ol>
+          @for (entry of view.events; track $index) {
+            <li>
+              <strong>{{ entry.title }}</strong>
+              <small
+                >{{ clock(entry.start) }} – {{ clock(entry.end)
+                }}{{
+                  entry.start.length === 10 ? " (end date excluded)" : ""
+                }}</small
+              >
+            </li>
+          } @empty {
+            <li>No events returned for these dates.</li>
+          }
+        </ol>
+      }
+    }
+  } @else {
+    <p>Open Day or Week to see private events.</p>
+  }
+}

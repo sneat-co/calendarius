@@ -216,7 +216,33 @@
                       Retry delivery
                     </button>
                   }
+                  @if (!g.cleaning && !g.reading) {
+                    <h4>My private Google calendars</h4>
+                    <p>
+                      Allow read access to your Google calendar list and events.
+                      Choose which calendars appear here. Only you can see them.
+                      No changes will be made in Google.
+                    </p>
+                    <button
+                      type="button"
+                      [disabled]="!!state.problem"
+                      (click)="google('begin_read')"
+                    >
+                      Connect for private viewing
+                    </button>
+                  }
                   @if (g.reading) {
+                    <sneat-calendar-external
+                      [date]="date()"
+                      [tab]="tab()"
+                      [connectionID]="g.id"
+                      [spaceID]="spaceID()"
+                      [disabled]="busy()"
+                      (revised)="revised($event)"
+                    />
+                    <button type="button" (click)="google('begin_read')">
+                      Reconnect for viewing and reset selections
+                    </button>
                     <button type="button" (click)="confirmStop('stop_read')">
                       Stop reading Google…
                     </button>

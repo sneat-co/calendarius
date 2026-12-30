@@ -11,6 +11,7 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
+import { CalendarExternalComponent } from "./calendar-external.component";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { SneatApiService } from "@sneat/api";
 import { SneatAuthStateService } from "@sneat/auth-core";
@@ -60,6 +61,7 @@ interface Status {
 
 @Component({
   selector: "sneat-calendar-connections",
+  imports: [CalendarExternalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./calendar-connections.component.html",
   styleUrl: "./calendar-connections.component.scss",
@@ -67,6 +69,13 @@ interface Status {
 export class CalendarConnectionsComponent implements OnDestroy {
   readonly spaceID = input.required<string>();
   readonly spaceTitle = input<string>();
+  readonly date = input("");
+  readonly tab = input("day");
+  protected revised(id: string) {
+    this.status.update((s) =>
+      s?.google ? { ...s, google: { ...s.google, id } } : s,
+    );
+  }
   private readonly api = inject(SneatApiService);
   private readonly auth = inject(SneatAuthStateService);
   private readonly owner = toSignal(

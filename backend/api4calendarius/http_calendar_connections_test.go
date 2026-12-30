@@ -44,6 +44,10 @@ func TestCalendarControlAndSubscription(t *testing.T) {
 		w = httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v0/calendar/google", nil))
 		require.GreaterOrEqual(t, w.Code, 400)
+		w = httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v0/calendar/external", nil))
+		require.GreaterOrEqual(t, w.Code, 400)
+		require.Contains(t, w.Header().Get("Cache-Control"), "no-store")
 	}
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v0/calendar/google/callback?code=private", nil))
