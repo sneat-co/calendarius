@@ -122,6 +122,11 @@ export class CalendarConnectionsComponent implements OnDestroy {
   private request?: Subscription;
   private readonly consent = new CalendarConsent();
   protected readonly publishingGoogle = signal(false);
+  protected readonly pauseMessage = computed(() =>
+    this.phase() === "choose" && this.publishingGoogle()
+      ? undefined
+      : (this.previewData() ?? this.status())?.paused,
+  );
   protected readonly stop = signal<
     | "forget"
     | "disconnect"

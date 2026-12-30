@@ -210,6 +210,23 @@ describe("Private subscriptions", () => {
     expect(page.querySelector("blockquote")).toBeNull();
     expect(page.textContent).not.toContain("Nothing scheduled");
   });
+  it("keeps the Apple access warning out of the Google editor and restores it on cancel", () => {
+    const { post, page, click } = render();
+    post.mockReturnValue(
+      of({
+        ...status,
+        apple,
+        paused: "Replace this Apple link",
+        google: { id: "g", connected: true },
+      }),
+    );
+    click("Calendars");
+    expect(page.textContent).toContain("Replace this Apple link");
+    click("Show in Google");
+    expect(page.textContent).not.toContain("Replace this Apple link");
+    click("Cancel");
+    expect(page.textContent).toContain("Replace this Apple link");
+  });
   it("offers a full disconnect when reading is the only Google grant", () => {
     const { post, page, click, button } = render();
     post.mockReturnValue(of({ ...status, google: { id: "g", reading: true } }));

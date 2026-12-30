@@ -36,7 +36,7 @@
         @if (state.problem) {
           <p role="alert">{{ state.problem }}</p>
         }
-        @if ((previewData() || state).paused; as pause) {
+        @if (pauseMessage(); as pause) {
           <p role="alert">{{ pause }}</p>
         }
         @for (warning of (previewData() || state).warnings; track $index) {
