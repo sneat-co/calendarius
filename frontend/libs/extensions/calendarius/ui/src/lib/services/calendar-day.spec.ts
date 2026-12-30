@@ -3,6 +3,7 @@ import { TestBed } from "@angular/core/testing";
 import { IErrorLogger } from "@sneat/core";
 import { CalendarDay, ICalendarDayInput } from "./calendar-day";
 import { HappeningService } from "./happening.service";
+import { CalendarSingleRef, CalendarSingleSummary, DatedSinglesSnapshot } from "./calendar-single-slots";
 import { CalendarDayService } from "./calendar-day.service";
 import { CalendarSpace } from "./calendar-space";
 import { CalendariusSpaceService } from "./calendarius-space.service";
@@ -10,6 +11,7 @@ import { BehaviorSubject, NEVER, of, Subject } from "rxjs";
 import {
   HappeningStatus,
   IHappeningBrief,
+  IHappeningContext,
   IHappeningSlot,
   ISlotAdjustment,
   ISlotUIContext,
@@ -31,9 +33,6 @@ describe("CalendarDay", () => {
       logError: vi.fn(),
       logErrorHandler: () => vi.fn(),
     } as unknown as IErrorLogger;
-    const mockHappeningService = {
-      watchSinglesOnSpecificDay: vi.fn(() => of([])),
-    } as unknown as HappeningService;
     const mockCalendarDayService = {
       watchSpaceDay: vi.fn(() => of({ id: "test", dbo: null })),
     } as unknown as CalendarDayService;
@@ -43,7 +42,6 @@ describe("CalendarDay", () => {
       injector,
       $inputs,
       mockErrorLogger,
-      mockHappeningService,
       mockCalendarDayService,
     );
     expect(day).toBeTruthy();
@@ -54,22 +52,20 @@ describe("CalendarDay", () => {
   it("unsubscribes Firestore listeners when the space inputs are cleared", () => {
     const date = new Date(2024, 5, 15);
     const injector = TestBed.inject(Injector);
-    const singles$ = new Subject<never[]>();
+    const singles$ = new Subject<DatedSinglesSnapshot>();
     const spaceDay$ = new Subject<{ id: string; dbo: null }>();
     const $inputs = signal<readonly ICalendarDayInput[]>([
       {
         spaceID: "space-1",
         $recurringSlots: signal(undefined),
         recurringSlots$: NEVER,
+        watchDatedSingles: () => singles$,
       },
     ]);
     const mockErrorLogger = {
       logError: vi.fn(),
       logErrorHandler: () => vi.fn(),
     } as unknown as IErrorLogger;
-    const mockHappeningService = {
-      watchSinglesOnSpecificDay: vi.fn(() => singles$),
-    } as unknown as HappeningService;
     const mockCalendarDayService = {
       watchSpaceDay: vi.fn(() => spaceDay$),
     } as unknown as CalendarDayService;
@@ -79,7 +75,6 @@ describe("CalendarDay", () => {
       injector,
       $inputs,
       mockErrorLogger,
-      mockHappeningService,
       mockCalendarDayService,
     );
     TestBed.flushEffects();
@@ -134,9 +129,6 @@ describe("CalendarDay", () => {
         logError: vi.fn(),
         logErrorHandler: () => vi.fn(),
       } as unknown as IErrorLogger;
-      const mockHappeningService = {
-        watchSinglesOnSpecificDay: vi.fn(() => of([])),
-      } as unknown as HappeningService;
       const mockCalendarDayService = {
         watchSpaceDay: vi.fn(() => of({ id: "day", dbo: null })),
       } as unknown as CalendarDayService;
@@ -145,7 +137,6 @@ describe("CalendarDay", () => {
         injector,
         $inputs,
         mockErrorLogger,
-        mockHappeningService,
         mockCalendarDayService,
       );
       TestBed.flushEffects();
@@ -220,9 +211,6 @@ describe("CalendarDay", () => {
           logErrorHandler: () => vi.fn(),
         } as unknown as IErrorLogger,
         {
-          watchSinglesOnSpecificDay: vi.fn(() => of([])),
-        } as unknown as HappeningService,
-        {
           watchSpaceDay: vi.fn(() => of({ id: "2026-10-22", dbo })),
         } as unknown as CalendarDayService,
       );
@@ -282,9 +270,6 @@ describe("CalendarDay", () => {
           logError: vi.fn(),
           logErrorHandler: () => vi.fn(),
         } as unknown as IErrorLogger,
-        {
-          watchSinglesOnSpecificDay: vi.fn(() => of([])),
-        } as unknown as HappeningService,
         {
           watchSpaceDay: vi.fn(() => days$),
         } as unknown as CalendarDayService,
@@ -348,13 +333,14 @@ describe("CalendarDay", () => {
     function seriesSnapshot(
       slot?: IHappeningSlot,
       status: HappeningStatus = "active",
+      singleRefs?: Readonly<Record<string, CalendarSingleRef>>,
     ) {
       const lesson: IHappeningBrief = {
         type: "recurring", kind: "activity", title: "Piano lesson", status,
         slots: slot ? { weekly: slot } : {},
       };
       return {
-        id: "calendarius", space, dbo: { recurringHappenings: { lesson } },
+        id: "calendarius", space, dbo: { recurringHappenings: { lesson }, singleRefs },
       };
     }
 
@@ -370,6 +356,7 @@ describe("CalendarDay", () => {
       snapshots: Record<string, CalendarDayDboWithMoves>,
       initialSlots: RecurringSlotsWithMonthly,
       watchSeries?: () => Subject<ReturnType<typeof seriesSnapshot>>,
+      watchHappeningByID = vi.fn<HappeningService["watchHappeningByID"]>(() => NEVER),
     ) {
       const errorLogger = { logError: vi.fn(), logErrorHandler: () => vi.fn() } as unknown as IErrorLogger;
       const series = watchSeries && new CalendarSpace(
@@ -379,6 +366,7 @@ describe("CalendarDay", () => {
       );
       const $recurringSlots = signal(initialSlots);
       const recurringSlots$ = new BehaviorSubject(initialSlots);
+      const happeningService = { watchHappeningByID } as unknown as HappeningService;
       const inputs = signal<readonly ICalendarDayInput[]>([
         series ? {
           spaceID: space.id,
@@ -387,9 +375,10 @@ describe("CalendarDay", () => {
           $seriesWatchFailed: series.$seriesWatchFailed,
           $accessDenied: series.$accessDenied,
           retrySeries: () => series.retrySeries(),
+          watchDatedSingles: (dateID) => series.watchDatedSingles(dateID, happeningService),
+          retryDatedSingles: (dateID) => series.retryDatedSingles(dateID),
         } : { spaceID: space.id, $recurringSlots, recurringSlots$ },
       ]);
-      const watchSinglesOnSpecificDay = vi.fn(() => of([]));
       const bySpaceAndDay = new Map<string, BehaviorSubject<{ id: string; dbo: CalendarDayDboWithMoves | null }>>();
       const daySnapshot = (spaceID: string, id: string) => {
         const key = spaceID + ":" + id;
@@ -409,7 +398,6 @@ describe("CalendarDay", () => {
           TestBed.inject(Injector),
           inputs,
           errorLogger,
-          { watchSinglesOnSpecificDay } as unknown as HappeningService,
           { watchSpaceDay } as unknown as CalendarDayService,
         );
         days.push(day);
@@ -419,7 +407,7 @@ describe("CalendarDay", () => {
       return {
         open,
         watchSpaceDay,
-        watchSinglesOnSpecificDay,
+        watchHappeningByID,
         daySnapshot,
         leaveSpace: (spaceID?: string) => {
           inputs.set(spaceID ? [{
@@ -438,6 +426,73 @@ describe("CalendarDay", () => {
         },
       };
     }
+
+    it("renders a hundred compact singles and an incoming move using one keyed day listener", () => {
+      const singles = Object.fromEntries(Array.from({ length: 100 }, (_, index) => {
+        const brief: CalendarSingleSummary = {
+          type: "single", kind: "event", title: `Event ${index}`, status: index === 0 ? "canceled" : "active",
+          contactIDs: [], slots: { only: { repeats: "once", start: { date: destinationDate, time: "09:00" } } },
+        };
+        return [`event-${index}`, brief];
+      }));
+      const calendar = createCalendar({
+        [destinationDate]: { happeningAdjustments: {}, movedHere: [moved], singles },
+      }, group(), () => new BehaviorSubject(seriesSnapshot(weekly)));
+      const day = calendar.open(destinationDate);
+      expect(day.slots).toHaveLength(101);
+      expect(day.slots?.find(({ happening }) => happening.id === "event-0")?.singleSummary?.status).toBe("canceled");
+      expect(day.slots?.at(-1)?.movedHere).toEqual(moved);
+      expect(day.$isLoading()).toBe(false);
+      expect(calendar.watchSpaceDay.mock.calls).toEqual([[space, destinationDate]]);
+      expect(calendar.watchHappeningByID).not.toHaveBeenCalled();
+      calendar.destroy();
+    });
+
+    it("shares one live long-event lookup across relevant days and retains it through a failed retry until denial", () => {
+      const firstRead = new Subject<IHappeningContext>();
+      const retryRead = new Subject<IHappeningContext>();
+      const watch = vi.fn<HappeningService["watchHappeningByID"]>(() => NEVER)
+        .mockReturnValueOnce(firstRead).mockReturnValueOnce(retryRead);
+      const calendar = createCalendar({}, group(), () => new BehaviorSubject(seriesSnapshot(undefined, "active", {
+        tour: { dateMin: "2027-01-03", dateMax: "2027-01-22" },
+        undated: {},
+        partial: { dateMin: "2027-01-01" },
+      })), watch);
+      const first = calendar.open("2027-01-03");
+      const second = calendar.open("2027-01-10");
+      const outside = calendar.open("2027-02-01");
+      expect(first.$isLoading()).toBe(true);
+      expect(outside.slots).toEqual([]);
+      expect(watch.mock.calls).toEqual([[space, "tour"]]);
+      firstRead.next({
+        id: "tour", space, dbo: {
+          type: "single", kind: "event", status: "active", title: "Gallery tour",
+          slots: {
+            long: { repeats: "once", start: { date: "2027-01-03" }, end: { date: "2027-01-20" } },
+            separate: { repeats: "once", start: { date: "2027-01-22", time: "13:00" } },
+          },
+        },
+      });
+      expect(first.$isLoading()).toBe(false);
+      expect(first.slots?.map(({ slot }) => slot.id)).toEqual(["long"]);
+      expect(second.slots?.map(({ slot }) => slot.id)).toEqual(["long"]);
+      firstRead.error({ code: "unavailable" });
+      expect(first.$scheduleState()).toBe("stale");
+      expect(second.slots).toHaveLength(1);
+      first.retrySchedule();
+      expect(first.$scheduleState()).toBe("retrying");
+      expect(second.slots).toHaveLength(1);
+      expect(watch.mock.calls).toEqual([[space, "tour"], [space, "tour"]]);
+      expect(calendar.watchSpaceDay).toHaveBeenCalledTimes(3);
+
+      retryRead.error({ code: "permission-denied" });
+      TestBed.tick();
+      expect(first.slots).toBeUndefined();
+      expect(second.slots).toBeUndefined();
+      expect(first.$scheduleState()).toBe("unavailable");
+      expect(second.$scheduleState()).toBe("unavailable");
+      calendar.destroy();
+    });
 
     it.each(["2027-02-03", "2027-03-03"])(
       "projects the January 3 lesson once on %s and stays at noon after changing the series",
@@ -460,7 +515,6 @@ describe("CalendarDay", () => {
         expect(source.slots).toEqual([]);
         expect(destination.slots?.map(({ timing }) => timing.start?.time)).toEqual(["12:00"]);
         expect(calendar.watchSpaceDay.mock.calls).toEqual([[space, date], [space, sourceDate]]);
-        expect(calendar.watchSinglesOnSpecificDay.mock.calls).toEqual([[space, date], [space, sourceDate]]);
         calendar.destroy();
       },
     );

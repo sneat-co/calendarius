@@ -5,8 +5,12 @@ import {
   computed,
   ChangeDetectionStrategy,
   DestroyRef,
+  Injector,
+  signal,
   inject
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { firstValueFrom } from 'rxjs';
 import {
   PopoverController,
   PopoverOptions,
@@ -25,6 +29,7 @@ import { ClassName } from '@sneat/ui';
 import {
   CalendarNavService,
   CalendarNavServicesModule,
+  HappeningService,
   HappeningServiceModule,
 } from '../../../../services';
 import {
@@ -64,6 +69,8 @@ export class DaySlotItemComponent extends WithSpaceInput {
   private readonly popoverController = inject(PopoverController);
   private readonly calendarNavService = inject(CalendarNavService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  protected readonly $loadingSingle = signal(false);
   private focusAfterRemoval?: () => void;
   private readonly sourceTaskNavigator = inject(
     SOURCE_LINKED_DATE_TASK_NAVIGATOR,
@@ -81,16 +88,17 @@ export class DaySlotItemComponent extends WithSpaceInput {
   readonly contactusSpace = input<IContactusSpaceDboAndID | undefined>(undefined);
 
   protected readonly $isCanceled = computed(() => {
-    const { happening, adjustment, movedHere } = this.$slotContext();
-    return (happening.dbo?.status ?? happening.brief?.status) === 'canceled'
+    const { happening, adjustment, movedHere, singleSummary } = this.$slotContext();
+    return (singleSummary?.status ?? happening.dbo?.status ?? happening.brief?.status) === 'canceled'
       || !!adjustment?.canceled || !!movedHere?.canceled;
   });
   protected readonly $movedFrom = computed(() => civilDate(this.$slotContext().movedHere?.originalDate));
   protected readonly $isDateOnlyTask = computed(() => {
     const context = this.$slotContext();
     return (
-      context.happening.dbo?.kind === 'task' &&
-      !!context.happening.dbo.sourceLinkedDateTask &&
+      (context.singleSummary?.kind === 'task' || (
+        context.happening.dbo?.kind === 'task' && !!context.happening.dbo.sourceLinkedDateTask
+      )) &&
       !!context.timing.start?.date &&
       !context.timing.start?.time
     );
@@ -109,9 +117,18 @@ export class DaySlotItemComponent extends WithSpaceInput {
 
   protected async onSlotClicked(event: Event): Promise<void> {
     event.stopPropagation();
-    const slot = this.$slotContext();
-    if (!slot) {
-      return;
+    let slot = this.$slotContext();
+    if (slot.singleSummary && (!slot.singleSummary.kind || slot.singleSummary.kind === 'task')) {
+      try {
+        const full = await this.loadSingleForAction(slot);
+        if (!full) {
+          return;
+        }
+        slot = full;
+      } catch (error) {
+        this.errorLogger.logError(error, 'Could not open this calendar item');
+        return;
+      }
     }
     const task = slot.happening.dbo?.sourceLinkedDateTask;
     const related = slot.happening.dbo?.related;
@@ -132,6 +149,45 @@ export class DaySlotItemComponent extends WithSpaceInput {
       { slot, event },
       this.$space(),
     );
+  }
+
+  private async loadSingleForAction(slot: CalendarDaySlot): Promise<CalendarDaySlot | undefined> {
+    if (!slot.singleSummary) {
+      return slot;
+    }
+    if (this.$loadingSingle()) {
+      return undefined;
+    }
+    const space = this.$space();
+    if (space?.id !== slot.happening.space.id) {
+      return undefined;
+    }
+    this.$loadingSingle.set(true);
+    try {
+      const happening = await firstValueFrom(
+        this.injector.get(HappeningService).watchHappeningByID(space, slot.happening.id)
+          .pipe(takeUntilDestroyed(this.destroyRef)),
+        { defaultValue: undefined },
+      );
+      if (this.destroyRef.destroyed || this.$space()?.id !== space.id) {
+        return undefined;
+      }
+      const selectedSlot = happening?.dbo?.slots?.[slot.slot.id];
+      if (!happening || !selectedSlot) {
+        throw new Error('This calendar item is no longer available.');
+      }
+      const { start, end, durationMinutes } = selectedSlot;
+      return {
+        ...slot,
+        happening,
+        slot: { ...selectedSlot, id: slot.slot.id },
+        timing: { start, end, durationMinutes },
+        title: happening.dbo?.title || slot.title,
+        singleSummary: undefined,
+      };
+    } finally {
+      this.$loadingSingle.set(false);
+    }
   }
 
   protected async showContextMenu(
@@ -171,6 +227,10 @@ export class DaySlotItemComponent extends WithSpaceInput {
       }
     };
     try {
+      const selected = slot.singleSummary ? await this.loadSingleForAction(slot) : slot;
+      if (!selected || (slot.singleSummary && selected.happening.dbo?.sourceLinkedDateTask)) {
+        return;
+      }
       // Load the occurrence actions only when opened.
       const { SlotContextPopoverComponent } = await import('./slot-context-menu.component');
       const popoverOptions: PopoverOptions = {
@@ -178,7 +238,7 @@ export class DaySlotItemComponent extends WithSpaceInput {
         componentProps: {
           space: this.$space(),
           contactusSpace: this.contactusSpace(),
-          slotContext: slot,
+          slotContext: selected,
           dateID,
           editorClosed: (role?: string) => {
             if (role === 'occurrence-moved') {

@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { PopoverController } from '@ionic/angular';
-import { CalendarNavService } from '../../../../services';
+import { CalendarNavService, HappeningService } from '../../../../services';
 import { CONTACTUS_SPACE_SERVICE } from '@sneat/extension-contactus-contract';
 import { SOURCE_LINKED_DATE_TASK_NAVIGATOR } from '@sneat/extension-calendarius-contract';
 import { of } from 'rxjs';
@@ -16,8 +16,10 @@ describe('ActivityItemComponent', () => {
   const navigateToSourceLinkedDateTask = vi.fn().mockResolvedValue(true);
   const navigateToHappeningPage = vi.fn();
   const navigateForwardToSpacePage = vi.fn().mockResolvedValue(true);
+  const watchHappeningByID = vi.fn();
 
   beforeEach(async () => {
+    watchHappeningByID.mockReset();
     await TestBed.configureTestingModule({
       imports: [DaySlotItemComponent],
       providers: [
@@ -41,6 +43,7 @@ describe('ActivityItemComponent', () => {
         set: {
           providers: [
             { provide: ClassName, useValue: 'DaySlotItemComponent' },
+            { provide: HappeningService, useValue: { watchHappeningByID } },
             {
               provide: CONTACTUS_SPACE_SERVICE,
               useValue: { watchContactBriefs: () => of([]) },
@@ -67,6 +70,43 @@ describe('ActivityItemComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('only reads the full record on opening actions for a compact one-off', async () => {
+    const space = { id: 'test-space', type: 'family' };
+    const slot = { id: 'entry', repeats: 'once', start: { date: '2027-01-03', time: '10:00' } };
+    const full = {
+      id: 'library', space,
+      dbo: { type: 'single', kind: 'appointment', status: 'active', title: 'Library',
+        slots: { entry: slot, anotherDay: { ...slot, start: { date: '2027-01-04', time: '10:00' } } } },
+    };
+    watchHappeningByID.mockReturnValue(of(full));
+    const compactFixture = TestBed.createComponent(DaySlotItemComponent);
+    compactFixture.componentRef.setInput('$space', space);
+    compactFixture.componentRef.setInput('$slotContext', {
+      slot, timing: { start: slot.start }, happening: { id: 'library', space: { id: space.id } },
+      title: 'Library', repeats: 'once', singleSummary: { kind: 'appointment', status: 'active', contactIDs: [] },
+    });
+    compactFixture.detectChanges();
+    expect(watchHappeningByID).not.toHaveBeenCalled();
+    expect(compactFixture.nativeElement.querySelector('sneat-happening-slot-participants')).toBeNull();
+
+    compactFixture.nativeElement.querySelector('ion-item').click();
+    expect(navigateForwardToSpacePage).toHaveBeenLastCalledWith(space, 'happening/library', {});
+    expect(watchHappeningByID).not.toHaveBeenCalled();
+
+    const create = vi.fn().mockResolvedValue({
+      style: { setProperty: vi.fn() },
+      present: async () => undefined,
+      onDidDismiss: async () => ({}),
+    });
+    Object.assign(TestBed.inject(PopoverController), { create });
+    const event = new MouseEvent('click');
+    await compactFixture.componentInstance['showContextMenu'](event);
+    expect(watchHappeningByID).toHaveBeenCalledOnce();
+    expect(watchHappeningByID).toHaveBeenCalledWith(space, 'library');
+    expect(create.mock.calls[0][0].componentProps.slotContext.happening).toEqual(full);
+    expect(create.mock.calls[0][0].componentProps.slotContext.singleSummary).toBeUndefined();
   });
 
   it.each([

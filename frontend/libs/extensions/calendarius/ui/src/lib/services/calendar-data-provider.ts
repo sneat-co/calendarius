@@ -173,6 +173,8 @@ export class CalendarDataProvider {
         $seriesWatchFailed: space.$seriesWatchFailed,
         $seriesRetryState: space.$seriesRetryState,
         retrySeries: () => space.retrySeries(),
+        watchDatedSingles: (dateID) => space.watchDatedSingles(dateID, this.happeningService),
+        retryDatedSingles: (dateID) => space.retryDatedSingles(dateID),
         $recurringSlots: space.$recurringSlots.asReadonly(),
         recurringSlots$: space.recurringSlots$,
       }),
@@ -188,7 +190,6 @@ export class CalendarDataProvider {
         this.injector,
         this.$inputs,
         this.errorLogger,
-        this.happeningService,
         this.calendarDayService,
       );
       this.days[id] = day;

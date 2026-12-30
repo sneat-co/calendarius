@@ -3,6 +3,7 @@ import { ErrorLogger, ISpaceRef } from '@sneat/core';
 import { ISlotUIEvent } from '@sneat/extension-calendarius-contract';
 import { IHappeningContext } from '@sneat/extension-calendarius-contract';
 import { SpaceNavService } from '@sneat/space-services';
+import { CalendarDaySlot } from './calendar-types';
 
 @Injectable()
 export class CalendarNavService {
@@ -16,7 +17,7 @@ export class CalendarNavService {
    * from the shown space when it is the slot's space.
    */
   public navigateToHappeningPage(
-    args: ISlotUIEvent,
+    args: ISlotUIEvent & { slot: CalendarDaySlot },
     shownSpace?: ISpaceRef,
   ): void {
     const happening: IHappeningContext = args.slot.happening;
@@ -28,7 +29,7 @@ export class CalendarNavService {
         ? { ...happening.space, type: shownSpace.type }
         : happening.space;
     this.spaceNavService
-      .navigateForwardToSpacePage(space, page, {
+      .navigateForwardToSpacePage(space, page, args.slot.singleSummary ? {} : {
         // The page reads the happening from history state before its space
         // loads, so the state carries the same space as the URL.
         state: {

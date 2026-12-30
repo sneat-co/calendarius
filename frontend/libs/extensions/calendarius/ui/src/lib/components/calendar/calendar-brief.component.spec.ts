@@ -188,7 +188,7 @@ describe('CalendarBriefComponent', () => {
 
     expect(watchCalendariusSpace).toHaveBeenCalledWith('test-space');
     expect(watchCalendarDay).toHaveBeenCalledTimes(2);
-    expect(watchSingles).toHaveBeenCalledTimes(2);
+    expect(watchSingles).not.toHaveBeenCalled();
     expect(watchContactusSpace).toHaveBeenCalledWith('test-space');
   });
 

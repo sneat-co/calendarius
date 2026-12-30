@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { IErrorLogger } from '@sneat/core';
 import { hasRelated } from '@sneat/dto';
 import { CalendariusSpaceService } from '../services/calendarius-space.service';
-import { ICalendariusSpaceDbo, IHappeningBrief, IHappeningDbo, ICalendariusSpaceContext, ISlotUIContext, RecurringSlots } from '@sneat/extension-calendarius-contract';
+import { ICalendariusSpaceDbo, IHappeningBrief, IHappeningContext, IHappeningDbo, ICalendariusSpaceContext, ISlotUIContext, RecurringSlots } from '@sneat/extension-calendarius-contract';
 import {
   ISpaceItemNavContext,
   ISpaceItemWithOptionalDbo,
@@ -10,12 +10,20 @@ import {
 } from '@sneat/space-models';
 import {
   BehaviorSubject,
+  catchError,
+  combineLatest,
+  defer,
+  distinctUntilChanged,
   filter,
   map,
+  merge,
   Observable,
+  of,
   shareReplay,
   Subject,
   Subscription,
+  startWith,
+  switchMap,
   takeUntil,
 } from 'rxjs';
 import { tap } from 'rxjs/operators';
@@ -28,12 +36,25 @@ import {
   isCalendarAccessDenied,
   CalendarRetryState,
 } from './calendar-types';
+import { CalendarSingleRef, DatedSinglesSnapshot, singleRefIncludesDate } from './calendar-single-slots';
+import { HappeningService } from './happening.service';
+
+type DatedSingleRead = Omit<DatedSinglesSnapshot, 'happenings'> & { readonly happening?: IHappeningContext };
+
+interface DatedSingleReader {
+  readonly value$: Observable<DatedSingleRead>;
+  retry(): void;
+  stop(): void;
+}
 
 export class CalendarSpace {
   private readonly destroyed = new Subject<void>();
   private seriesSubscription?: Subscription;
+  private readonly datedSingleReaders = new Map<string, DatedSingleReader>();
 
   public destroy(): void {
+    this.datedSingleReaders.forEach((reader) => reader.stop());
+    this.datedSingleReaders.clear();
     this.destroyed.next();
     this.destroyed.complete();
   }
@@ -123,10 +144,7 @@ export class CalendarSpace {
         },
         error: (error) => {
           if (isCalendarAccessDenied(error)) {
-            this._accessDenied.set(true);
-            this.$recurrings.set(undefined);
-            this.$recurringByWd.set(emptyRecurringsByWeekday());
-            this.setCalendariusSpace({ id: "calendarius", space: { id: spaceID }, dbo: null });
+            this.clearDeniedSpace();
           } else {
             this._seriesWatchFailed.set(true);
             if (this._seriesRetryState() === "retrying") {
@@ -141,12 +159,113 @@ export class CalendarSpace {
       });
   }
 
+  private clearDeniedSpace(): void {
+    this._accessDenied.set(true);
+    this.$recurrings.set(undefined);
+    this.$recurringByWd.set(emptyRecurringsByWeekday());
+    this.setCalendariusSpace({ id: "calendarius", space: { id: this.spaceID }, dbo: null });
+  }
+
   public setCalendariusSpace(
     calendariusSpace: ISpaceItemWithOptionalDbo<ICalendariusSpaceDbo>,
   ): void {
     this.$calendariusSpace.set(calendariusSpace);
+    const refs = this.singleRefs(calendariusSpace.dbo);
+    this.datedSingleReaders.forEach((reader, id) => {
+      if (!Object.hasOwn(refs, id)) {
+        reader.stop();
+        this.datedSingleReaders.delete(id);
+      }
+    });
     this.calendariusSpace$.next(calendariusSpace);
     this.processRecurringBriefs();
+  }
+
+  private singleRefs(dbo?: ICalendariusSpaceDbo | null): Readonly<Record<string, CalendarSingleRef>> {
+    const snapshot = dbo as (ICalendariusSpaceDbo & {
+      readonly singleRefs?: Readonly<Record<string, CalendarSingleRef>>;
+    }) | undefined;
+    return snapshot?.singleRefs ?? {};
+  }
+
+  private longSingleIDs(dbo: ICalendariusSpaceDbo | null | undefined, dateID: string): string[] {
+    return Object.entries(this.singleRefs(dbo))
+      .filter(([, ref]) => singleRefIncludesDate(ref, dateID))
+      .map(([id]) => id)
+      .sort();
+  }
+
+  public watchDatedSingles(dateID: string, happenings: HappeningService): Observable<DatedSinglesSnapshot> {
+    return this.calendariusSpace$.pipe(
+      filter((snapshot) => snapshot !== undefined),
+      map((snapshot) => this.longSingleIDs(snapshot.dbo, dateID)),
+      distinctUntilChanged((before, after) => before.length === after.length && before.every((id, i) => id === after[i])),
+      switchMap((ids) => ids.length
+        ? combineLatest(ids.map((id) => this.datedSingleReader(id, happenings).value$))
+        : of([])),
+      map((reads): DatedSinglesSnapshot => ({
+        happenings: reads.flatMap(({ happening }) => happening ? [happening] : []),
+        pending: reads.some((value) => value.pending) || undefined,
+        failed: reads.some((value) => value.failed) || undefined,
+        accessDenied: reads.some((value) => value.accessDenied) || undefined,
+      })),
+      takeUntil(this.destroyed),
+    );
+  }
+
+  public retryDatedSingles(dateID: string): void {
+    for (const id of this.longSingleIDs(this.calendariusSpace$.value?.dbo, dateID)) {
+      this.datedSingleReaders.get(id)?.retry();
+    }
+  }
+
+  private datedSingleReader(id: string, happenings: HappeningService): DatedSingleReader {
+    const existing = this.datedSingleReaders.get(id);
+    if (existing) {
+      return existing;
+    }
+
+    const retry$ = new Subject<void>();
+    const stop$ = new Subject<void>();
+    let failed = false;
+    let lastGood: IHappeningContext | undefined;
+    const value$ = retry$.pipe(
+      startWith(undefined),
+      switchMap(() => {
+        failed = false;
+        return defer(() => happenings.watchHappeningByID({ id: this.spaceID }, id)).pipe(
+          map((record): DatedSingleRead => {
+            lastGood = record.dbo ? record : undefined;
+            return { happening: lastGood };
+          }),
+          startWith<DatedSingleRead>({ happening: lastGood, pending: true }),
+          catchError((error) => {
+            if (isCalendarAccessDenied(error)) {
+              this.clearDeniedSpace();
+              return of<DatedSingleRead>({ accessDenied: true });
+            }
+            failed = true;
+            this.errorLogger.logError(error, 'Failed to load a long one-off happening', {
+              show: false, feedback: false,
+            });
+            return of<DatedSingleRead>({ happening: lastGood, failed: true });
+          }),
+        );
+      }),
+      takeUntil(merge(this.destroyed, stop$)),
+      shareReplay(1),
+    );
+    const reader = {
+      value$,
+      retry: () => { if (failed) retry$.next(); },
+      stop: () => {
+        lastGood = undefined;
+        stop$.next();
+        stop$.complete();
+      },
+    };
+    this.datedSingleReaders.set(id, reader);
+    return reader;
   }
 
   // private watchRecurringsBySpaceID(

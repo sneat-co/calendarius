@@ -19,6 +19,7 @@
   (click)="onSlotClicked($event)"
   class="sneat-tiny-end-padding"
   [color]="color()"
+  [attr.aria-busy]="$loadingSingle() ? 'true' : null"
   [attr.aria-label]="$isDateOnlyTask() ? 'To do: ' + slotContext.title : null"
 >
   <ion-icon
@@ -43,6 +44,8 @@
     <!-- We use ion-badge here trying to workaround issue with ion-buttons slot=end not rendering on 1st paint -->
     @if ($isDateOnlyTask()) {
       To do
+    } @else if (slotContext.timing.start?.date && !slotContext.timing.start?.time) {
+      All day
     } @else {
       <sneat-timing-badge
         [$isCanceled]="$isCanceled()"
@@ -95,9 +98,11 @@
       }
     }
 
-    <p>
-      <sneat-happening-slot-participants [$happeningSlot]="slotContext" />
-    </p>
+    @if (!slotContext.singleSummary) {
+      <p>
+        <sneat-happening-slot-participants [$happeningSlot]="slotContext" />
+      </p>
+    }
   </ion-label>
   @if (!$isDateOnlyTask()) {
     <ion-buttons slot="end">
@@ -107,7 +112,9 @@
         (focusout)="onActionsFocusOut($event)"
         color="medium"
         title="Actions"
-        [attr.aria-label]="'Actions for ' + slotContext.title + (movedFrom ? ', moved from ' + movedFrom : '')"
+        [attr.aria-label]="'Actions for ' + slotContext.title
+          + (movedFrom ? ', moved from ' + movedFrom : '')
+          + (slotContext.singleSummary && slotContext.timing.start?.time ? ', ' + slotContext.timing.start?.time : '')"
       >
         <ion-icon name="ellipsis-vertical-outline"></ion-icon>
       </ion-button>

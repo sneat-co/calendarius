@@ -100,7 +100,7 @@ describe('SlotContextMenuComponent', () => {
     const brief = { title: 'Sunday lunch', status: 'active', kind: 'activity', type };
     const slot = {
       repeats: type === 'single' ? 'once' : 'weekly',
-      start: { time: '12:00' }, end: { time: '13:00' },
+      start: { time: '12:00', ...(type === 'single' ? { date: '2027-07-04' } : {}) }, end: { time: '13:00' },
       ...(type === 'recurring' ? { weekdays: ['su'] } : {}),
     };
     const recurring = groupRecurringSlotsByWeekday({
@@ -109,12 +109,13 @@ describe('SlotContextMenuComponent', () => {
     } as Parameters<typeof groupRecurringSlotsByWeekday>[0]);
     const inputs = signal<readonly ICalendarDayInput[]>([{
       spaceID: space.id, $recurringSlots: signal(recurring), recurringSlots$: of(recurring),
+      watchDatedSingles: () => of({ happenings: type === 'single'
+        ? [{ id: 'h1', space: source, dbo: { ...brief, kind: 'activity', status: 'active', slots: { s1: { ...slot, repeats: 'once' } } } }]
+        : [] }),
     }]);
     const day = new CalendarDay(
       new Date(2027, 6, 4), TestBed.inject(Injector), inputs,
       TestBed.inject<IErrorLogger>(ErrorLogger),
-      { watchSinglesOnSpecificDay: (spaceRef: unknown) => of(type === 'single'
-        ? [{ id: 'h1', space: spaceRef, dbo: { ...brief, slots: { s1: slot } } }] : []) } as unknown as HappeningService,
       { watchSpaceDay: () => of({ id: 'day', dbo: null }) } as unknown as CalendarDayService,
     );
     TestBed.tick();

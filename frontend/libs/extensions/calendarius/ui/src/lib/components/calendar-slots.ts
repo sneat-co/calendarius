@@ -1,5 +1,5 @@
 import { getRelatedItemIDs, IRelatedModules } from '@sneat/dto';
-import { ISlotUIContext } from '@sneat/extension-calendarius-contract';
+import { CalendarDaySlot } from '../services/calendar-types';
 import { ICalendarFilter } from './calendar/components/calendar-filter/calendar-filter';
 
 export function hasContact(
@@ -29,9 +29,22 @@ export function hasContact(
 // }
 
 export function isSlotVisible(
-  slot: ISlotUIContext,
+  slot: CalendarDaySlot,
   filter: ICalendarFilter,
 ): boolean {
+  const single = slot.singleSummary || (slot.happening.dbo?.type ?? slot.happening.brief?.type) === 'single';
+  if (single && !filter.showSingles) {
+    return false;
+  }
+  if (slot.singleSummary) {
+    const ids = slot.singleSummary.contactIDs;
+    const matchesContacts = !filter.contactIDs.length || !!ids && (
+      (!ids.length && filter.contactIDs.includes('')) ||
+      ids.some((id) => filter.contactIDs.includes(id) || filter.contactIDs.includes(id + '@' + slot.happening.space.id))
+    );
+    return matchesContacts && slot.title.toLowerCase().includes(filter.text) &&
+      (!filter.repeats?.length || filter.repeats.includes(slot.repeats));
+  }
   if (
     !hasContact(
       slot.happening.space.id,

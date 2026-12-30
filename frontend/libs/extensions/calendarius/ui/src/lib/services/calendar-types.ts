@@ -9,6 +9,7 @@ import {
   ICalendarDayDbo,
 } from "@sneat/extension-calendarius-contract";
 import { zipMapBriefsWithIDs } from "@sneat/space-models";
+import type { CalendarSingleSummary } from "./calendar-single-slots";
 
 export type ISpaceRecurrings = {
   readonly spaceID: string;
@@ -56,10 +57,12 @@ export interface IMovedHere {
 
 export type CalendarDayDboWithMoves = ICalendarDayDbo & {
   readonly movedHere?: readonly IMovedHere[];
+  readonly singles?: Readonly<Record<string, CalendarSingleSummary>>;
 };
 
 export interface CalendarDaySlot extends ISlotUIContext {
   readonly movedHere?: IMovedHere;
+  readonly singleSummary?: Pick<CalendarSingleSummary, "kind" | "status" | "contactIDs">;
 }
 
 export type CalendarRetryState = "retrying" | "retry-failed";
