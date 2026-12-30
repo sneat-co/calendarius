@@ -374,3 +374,19 @@ func TestInventoryReserve(t *testing.T) {
 	_, err = d.Reconcile(ctx, s, []icalendar.Event{item}, ok)
 	require.ErrorIs(t, err, ErrIncomplete)
 }
+
+func TestExistingCorrectionsBeforeInsertReserve(t *testing.T) {
+	d := destination()
+	old := managed(d)
+	current := sample()
+	current.Title = "Moved"
+	fresh := sample()
+	for i := 0; d.key(fresh.UID) >= d.key(current.UID); i++ {
+		fresh.UID = fmt.Sprint(i)
+	}
+	changes, err := d.plan([]icalendar.Event{fresh, current}, inventory{live: map[string]*cal.Event{markerOf(old): old}})
+	require.NoError(t, err)
+	require.Len(t, changes, 2)
+	require.Same(t, old, changes[0].old)
+	require.Nil(t, changes[1].old)
+}

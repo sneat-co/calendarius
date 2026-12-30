@@ -322,7 +322,8 @@ func (c CalendarConnections) revoke(ctx context.Context, g *googleSettings, now 
 	}
 	if grant.Refresh != "" && c.Google.client().Revoke(ctx, grant) != nil {
 		if g.Delivery.Stopping != "revoke_now" && now.Sub(g.Delivery.Started) < 24*time.Hour {
-			g.Delivery.Due = minWake(now.Add(time.Minute), g.Delivery.Started).Unix()
+			wake := minWake(now.Add(time.Minute), g.Delivery.Started)
+			g.Delivery.Due = max(now.Unix()+1, wake.Add(time.Second-time.Nanosecond).Unix())
 			g.Delivery.Problem = disconnectedWarning
 			return
 		}

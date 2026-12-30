@@ -211,13 +211,16 @@ func (d Destination) plan(events []icalendar.Event, inv inventory) ([]change, er
 			changes = append(changes, change{key, inv.live[key], nil})
 		}
 	}
+	var additions []change
 	for _, key := range slices.Sorted(maps.Keys(desired)) {
 		e, want := inv.live[key], desired[key]
-		if e == nil || !same(e, want) {
+		if e == nil {
+			additions = append(additions, change{key, nil, want})
+		} else if !same(e, want) {
 			changes = append(changes, change{key, e, want})
 		}
 	}
-	return changes, nil
+	return append(changes, additions...), nil
 }
 
 // Reconcile never interprets a missing page as a deletion. Every fresh

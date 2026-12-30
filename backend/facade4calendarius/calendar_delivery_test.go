@@ -1,6 +1,8 @@
 package facade4calendarius
 
 import (
+	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -64,4 +66,21 @@ func TestRetryCannotDelayRevocation(t *testing.T) {
 		g.checkpoint(0, now, false, googlecal.RetryAfter{Until: now.Add(24 * time.Hour)})
 		require.Equal(t, start.Add(24*time.Hour).Unix(), g.Delivery.Due)
 	}
+}
+
+type revokeOffline struct{}
+
+func (revokeOffline) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("offline")
+}
+func TestFinalRevocationAttempt(t *testing.T) {
+	c := CalendarConnections{Google: &GoogleOptions{Transport: revokeOffline{}}}
+	deadline := time.Unix(1_810_000_000, 900_000_000)
+	g := googleSettings{Writer: googlecal.Grant{Refresh: "fake"}, Delivery: deliveryState{Stopping: "disconnect", Generation: "g", Due: deadline.Unix(), Started: deadline.Add(-24 * time.Hour)}}
+	c.revoke(t.Context(), &g, deadline.Add(-800*time.Millisecond))
+	require.Equal(t, deadline.Unix()+1, g.Delivery.Due)
+	c.revoke(t.Context(), &g, time.Unix(g.Delivery.Due, 0))
+	require.Empty(t, g.Writer.Refresh)
+	require.Empty(t, g.Delivery.Generation)
+	require.Equal(t, disconnectedWarning, g.Delivery.Problem)
 }
