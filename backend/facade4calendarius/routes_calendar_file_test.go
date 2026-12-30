@@ -70,7 +70,7 @@ func TestCalendarFileWeekly(t *testing.T) {
 	slot.End.Date = "2026-11-15"
 	env.setHappenings(happenings{"swim": h})
 	env.setDay("2026-03-08", "swim", dbo4calendarius.SlotAdjustment{Cancellation: &dbo4calendarius.Cancellation{At: time.Now()}})
-	env.setDay("2026-03-15", "swim", dbo4calendarius.SlotAdjustment{Adjustment: slotFor("2026-03-16", "10:00", "", "11:30")})
+	env.setIndexedAgendaMoves(movedAgendaFixture("swim", "2026-03-15", "2026-03-16", "10:00", "11:30", "America/New_York"))
 	env.setDay("2026-03-22", "swim", dbo4calendarius.SlotAdjustment{})
 	full := env.download("swim", "", "")
 	require.Empty(t, full.Problem)
