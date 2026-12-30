@@ -132,21 +132,33 @@ func personalKey(account string, sid coretypes.SpaceID, id string) string {
 	return digest(account, sid, id)
 }
 func (g googleSettings) filterCopies(ctx context.Context, tx dal.ReadTransaction, uid string, sid coretypes.SpaceID, a *agenda) error {
+	ids := make([]string, len(a.items))
+	for i, item := range a.items {
+		ids[i] = item.EventID
+	}
+	omit, err := g.suppressedIDs(ctx, tx, uid, sid, ids)
+	if err != nil {
+		return err
+	}
+	a.items = slices.DeleteFunc(a.items, func(item agendaItem) bool { return omit[item.EventID] })
+	return nil
+}
+
+// Preview and delivery must agree about which copies to hide. Preview
+// supplies only the distinct choices on the visible page, never all links.
+func (g googleSettings) suppressedIDs(ctx context.Context, tx dal.ReadTransaction, uid string, sid coretypes.SpaceID, ids []string) (map[string]bool, error) {
 	account := digest(g.Destination.Subject)
-	ids := make([]string, 0, len(a.items))
 	omit := map[string]bool{}
-	for _, item := range a.items {
-		id := item.EventID
+	for _, id := range ids {
 		if g.Matches[personalKey(account, sid, id)] != "" {
 			omit[id] = true
 		}
-		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	for page := range slices.Chunk(slices.Compact(ids), 30) {
 		claims, err := claimsFor(ctx, tx, sid, page)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, claim := range claims {
 			if claim.Owner != uid || claim.Account != account {
@@ -159,8 +171,7 @@ func (g googleSettings) filterCopies(ctx context.Context, tx dal.ReadTransaction
 			}
 		}
 	}
-	a.items = slices.DeleteFunc(a.items, func(item agendaItem) bool { return omit[item.EventID] })
-	return nil
+	return omit, nil
 }
 
 // References are short-lived, authenticated and bound to this session's
