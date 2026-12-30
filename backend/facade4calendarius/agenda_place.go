@@ -246,6 +246,7 @@ func (s agendaSlot) occurrence(date string, change *dbo4calendarius.HappeningSlo
 	// The stored dates are those of the series, not of this occurrence.
 	timing.Start.Date, timing.End.Date, timing.EndUTCOffset = date, "", ""
 	start, _ = agendaInstant(date, timing.Start.Time, "", zone)
+	var recordedEnd bool
 	if change != nil {
 		timing = changedTiming(timing, change.Timing)
 		if change.Start != (dbo4calendarius.DateTime{}) {
@@ -263,8 +264,12 @@ func (s agendaSlot) occurrence(date string, change *dbo4calendarius.HappeningSlo
 				return start, end, agendaBadChange
 			}
 		}
+		end, recordedEnd = change.SnapshotEnd(start)
 	}
-	if end, reason = agendaEnd(start, timing, zone); reason == agendaPlaced && end.Sub(start) > agendaMaxOccurrence {
+	if !recordedEnd {
+		end, reason = agendaEnd(start, timing, zone)
+	}
+	if reason == agendaPlaced && end.Sub(start) > agendaMaxOccurrence {
 		reason = agendaBadLength
 	}
 	return start, end, reason

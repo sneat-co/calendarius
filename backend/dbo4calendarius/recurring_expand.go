@@ -174,11 +174,14 @@ func adjustedStart(slot *HappeningSlot, date string, original time.Time, loc *ti
 
 // adjustedDuration keeps the base duration for a start-only edit and applies
 // an explicit duration or end on an ordinary date adjustment.
-func adjustedDuration(slot, change *HappeningSlot) time.Duration {
+func adjustedDuration(slot, change *HappeningSlot, start time.Time) time.Duration {
 	if change == nil || (change.DurationInMinutes == 0 && change.End.Time == "") {
 		return SlotDuration(slot)
 	}
 	timing := change.Timing
+	if end, ok := timing.SnapshotEnd(start); ok {
+		return end.Sub(start)
+	}
 	if timing.Start.Time == "" {
 		timing.Start.Time = slot.Start.Time
 	}
@@ -275,7 +278,7 @@ func ExpandRecurring(
 			if occurrence.Start.Before(from) || !occurrence.Start.Before(to) {
 				continue
 			}
-			occurrence.End = occurrence.Start.Add(adjustedDuration(slot, change))
+			occurrence.End = occurrence.Start.Add(adjustedDuration(slot, change, occurrence.Start))
 			result = append(result, occurrence)
 		}
 	}

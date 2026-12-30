@@ -385,6 +385,11 @@ func saveOccurrenceTiming(ctx context.Context, tx dal.ReadwriteTransaction, day 
 		TimeZone:          movedZone,
 		DurationInMinutes: minutes,
 	}
+	if movedEndDate != "" && schedule.StartDate == change.Date {
+		if err := normalizeOccurrenceTiming(base, &slot, zone, false); err != nil {
+			return err
+		}
+	}
 	request := dto4calendarius.HappeningSlotDateRequest{
 		HappeningRequest: HappeningEditRequest{SpaceID: change.SpaceID, HappeningID: change.HappeningID}.target(),
 		Date:             change.Date,

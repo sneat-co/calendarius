@@ -199,3 +199,41 @@ func TestOrdinaryAdjustmentUsesItsEndAndFallsBackToBaseStart(t *testing.T) {
 	require.Len(t, items, 1)
 	require.Equal(t, "2027-02-03T13:00:00Z", items[0].End.Format(time.RFC3339))
 }
+
+func TestTimingSnapshotEndUsesExactElapsedFoldAndRejectsLegacyMismatches(t *testing.T) {
+	zone := mustLoadLoc(t, "Europe/Dublin")
+	start := time.Date(2026, time.October, 25, 0, 30, 0, 0, time.UTC).In(zone)
+	snapshot := Timing{
+		Start:             DateTime{Date: "2026-10-25", Time: "01:30"},
+		End:               DateTime{Date: "2026-10-25", Time: "01:30"},
+		DurationInMinutes: 60, TimeZone: zone.String(),
+	}
+	end, ok := snapshot.SnapshotEnd(start)
+	require.True(t, ok)
+	require.Equal(t, time.Hour, end.Sub(start))
+	slot := weeklySlot("12:00", "13:30", Sunday2)
+	const date = "2026-10-25"
+	days := map[string]*CalendarDayDbo{date: {
+		HappeningAdjustments: map[string]*HappeningAdjustment{"h": {Slots: map[string]*SlotAdjustment{"s": {
+			Adjustment: &HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{Timing: snapshot}},
+		}}}},
+	}}
+	items, err := ExpandRecurring("h", map[string]*HappeningSlot{"s": slot}, nil, days, start, start.Add(time.Minute), time.UTC)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, end.UTC(), items[0].End.UTC())
+
+	for label, edit := range map[string]func(*Timing){
+		"different end clock": func(s *Timing) { s.End.Time = "02:30" },
+		"missing end date":    func(s *Timing) { s.End.Date = "" },
+		"offset-bearing":      func(s *Timing) { s.EndUTCOffset = "+00:00" },
+		"legacy zone":         func(s *Timing) { s.TimeZone = "" },
+	} {
+		t.Run(label, func(t *testing.T) {
+			changed := snapshot
+			edit(&changed)
+			_, ok := changed.SnapshotEnd(start)
+			require.False(t, ok)
+		})
+	}
+}

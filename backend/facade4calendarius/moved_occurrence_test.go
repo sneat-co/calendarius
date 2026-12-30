@@ -537,7 +537,7 @@ func TestMoveSnapshotRejectsInvalidClockAndZone(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
-	_, err := snapshotMovedOccurrence("h", "s", "2027-01-03", nil, nil, time.UTC, true)
+	err := normalizeOccurrenceTiming(nil, nil, time.UTC, true)
 	require.ErrorContains(t, err, "selected slot is unavailable")
 }
 
