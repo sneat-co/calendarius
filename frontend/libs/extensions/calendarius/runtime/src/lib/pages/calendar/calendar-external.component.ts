@@ -10,6 +10,7 @@ import {
   signal,
   untracked,
 } from "@angular/core";
+import { CalendarLinkComponent, LinkTarget } from "./calendar-link.component";
 import { SneatApiService } from "@sneat/api";
 import { Observable, Subscription, take, timeout } from "rxjs";
 
@@ -27,6 +28,8 @@ interface Entry {
   start: string;
   end: string;
   reference?: string;
+  recognized?: boolean;
+  repeated?: boolean;
 }
 interface View {
   next?: string;
@@ -43,6 +46,7 @@ interface View {
 
 @Component({
   selector: "sneat-calendar-external",
+  imports: [CalendarLinkComponent],
   host: {
     "(document:visibilitychange)": "visibility()",
     "(window:pagehide)": "invalidate()",
@@ -58,7 +62,10 @@ export class CalendarExternalComponent {
   readonly date = input("");
   readonly tab = input("day");
   readonly revised = output<string>();
-  readonly reload = output<void>();
+  readonly reload = output<boolean>();
+  readonly spaceTitle = input<string>();
+  readonly targets = input<LinkTarget[]>([]);
+  readonly created = output<string>();
   protected readonly saving = signal(false);
   private needsReload = false;
   private channel?: BroadcastChannel;
@@ -73,7 +80,7 @@ export class CalendarExternalComponent {
     if (document.hidden) this.invalidate();
     else if (this.needsReload) {
       this.needsReload = false;
-      this.reload.emit();
+      this.reload.emit(true);
     }
   }
   readonly disabled = input(false);
@@ -177,7 +184,7 @@ export class CalendarExternalComponent {
   }
   protected recover() {
     this.close();
-    this.reload.emit();
+    this.reload.emit(false);
   }
   protected options() {
     this.close();

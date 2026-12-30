@@ -6,6 +6,7 @@ import {
   ElementRef,
   inject,
   input,
+  output,
   OnDestroy,
   signal,
   untracked,
@@ -72,6 +73,8 @@ interface Status {
 export class CalendarConnectionsComponent implements OnDestroy {
   readonly spaceID = input.required<string>();
   readonly spaceTitle = input<string>();
+  readonly created = output<string>();
+  private readonly pendingReload = signal(false);
   readonly date = input("");
   readonly tab = input("day");
   protected revised(id: string) {
@@ -151,6 +154,15 @@ export class CalendarConnectionsComponent implements OnDestroy {
 
   constructor() {
     effect(() => {
+      if (!this.busy() && this.pendingReload()) {
+        untracked(() => {
+          this.pendingReload.set(false);
+          if (this.expanded() && this.phase() === "status")
+            this.send("status", false, false, 0, true);
+        });
+      }
+    });
+    effect(() => {
       this.spaceID();
       this.owner();
       untracked(() => this.clear());
@@ -159,7 +171,11 @@ export class CalendarConnectionsComponent implements OnDestroy {
   ngOnDestroy() {
     this.clear();
   }
+  public showSaved() {
+    this.notice.set("Happening saved. Open it from the Space calendar.");
+  }
   public clear() {
+    this.pendingReload.set(false);
     this.problemBeforeReload = undefined;
     this.other.set(undefined);
     this.request?.unsubscribe();
@@ -243,6 +259,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
       owner = this.owner(),
       current = this.status()?.apple,
       googleID = this.status()?.google?.id ?? this.status()?.pausedGoogleID;
+    if (quiet && this.busy()) this.pendingReload.set(true);
     if (this.busy() || !spaceID || !owner) return;
     if (
       (action === "apple_create" || action === "apple_rotate") &&

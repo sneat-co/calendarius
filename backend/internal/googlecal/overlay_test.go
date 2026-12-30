@@ -71,7 +71,7 @@ func TestPrivateOverlay(t *testing.T) {
 				}
 				page := cal.Events{AccessRole: "reader", NextPageToken: "p", Items: []*cal.Event{
 					{Id: "unavailable", Status: "cancelled"}, {Id: "managed", ICalUID: "test@sneat.app"},
-					{Id: "private", Summary: "Do not share", Start: instant(from.Add(time.Hour), false), End: instant(from.Add(2*time.Hour), false)},
+					{Id: "private", RecurringEventId: "series", OriginalStartTime: instant(from, false), Summary: "Do not share", Start: instant(from.Add(time.Hour), false), End: instant(from.Add(2*time.Hour), false)},
 				}}
 				if q.Get("pageToken") != "" {
 					allDay := &cal.Event{Id: "day", Start: instant(from, true), End: instant(to, true)}
@@ -126,7 +126,7 @@ func TestDateOnlyAndOpenEvents(t *testing.T) {
 		return response(200, cal.Events{AccessRole: "reader", Items: []*cal.Event{
 			{Id: "y", Start: instant(start.AddDate(0, 0, -1), true), End: instant(start, true)},
 			{Id: "z", Start: instant(start, false), End: instant(start, false), Transparency: "transparent"},
-			{Id: "u", Start: instant(start, false), EndTimeUnspecified: true},
+			{Id: "u", RecurringEventId: "s", Start: instant(start, false), EndTimeUnspecified: true},
 		}})
 	})
 	events, err := src.Visible(t.Context(), s, start, start.AddDate(0, 0, 1), false, &Page{Limit: 100})

@@ -14,7 +14,11 @@
 }
 @if (edit()) {
   @if (catalog(); as list) {
-    <p>Choose up to 50 calendars. Busy shows only time and availability.</p>
+    <p>
+      Choose up to 50 calendars. Busy shows only time and availability. Hiding a
+      calendar or switching off titles ends its manual links. Saved happenings
+      stay.
+    </p>
     @if (list.missing) {
       <p role="alert">
         {{ list.missing }} previously selected calendar(s) are unavailable.
@@ -56,6 +60,16 @@
   <button type="button" [disabled]="disabled()" (click)="options()">
     Choose private calendars
   </button>
+  @if (targets().length && !disabled()) {
+    <sneat-calendar-link
+      reference=""
+      [spaceID]="spaceID()"
+      [spaceTitle]="spaceTitle()"
+      [targets]="targets()"
+      [connectionID]="connectionID()"
+      (changed)="close()"
+    />
+  }
   @if (days()) {
     <button
       type="button"
@@ -90,16 +104,32 @@
                   ><span role="img" aria-label="Private">🔒</span> Google
                   Calendar · Only me</small
                 >
-                <strong>{{ entry.title }}</strong>
-                <small
-                  >{{ clock(entry.start) }}
-                  @if (entry.end && entry.end !== entry.start) {
-                    – {{ clock(entry.end) }}
-                  }
-                  {{
-                    entry.start.length === 10 ? " (end date excluded)" : ""
-                  }}</small
-                >
+                @if (entry.recognized) {
+                  <strong>Already in this Space</strong>
+                } @else {
+                  <strong>{{ entry.title }}</strong>
+                  <small
+                    >{{ clock(entry.start) }}
+                    @if (entry.end && entry.end !== entry.start) {
+                      – {{ clock(entry.end) }}
+                    }
+                    {{
+                      entry.start.length === 10 ? " (end date excluded)" : ""
+                    }}</small
+                  >
+                }
+                @if (entry.reference; as reference) {
+                  <sneat-calendar-link
+                    [reference]="reference"
+                    [repeated]="!!entry.repeated"
+                    [spaceTitle]="spaceTitle()"
+                    [targets]="targets()"
+                    [spaceID]="spaceID()"
+                    [connectionID]="connectionID()"
+                    (created)="created.emit($event)"
+                    (changed)="refresh()"
+                  />
+                }
               </li>
             } @empty {
               @if (!view.next) {

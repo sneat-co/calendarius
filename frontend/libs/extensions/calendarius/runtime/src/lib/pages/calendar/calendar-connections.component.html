@@ -239,7 +239,10 @@
                       [spaceID]="spaceID()"
                       [disabled]="busy()"
                       (revised)="revised($event)"
-                      (reload)="send('status', false, false, 0, true)"
+                      [spaceTitle]="spaceTitle()"
+                      [targets]="state.choices ?? []"
+                      (created)="created.emit($event)"
+                      (reload)="send('status', false, false, 0, $event)"
                     />
                     <button type="button" (click)="google('begin_read')">
                       Reconnect for viewing and reset selections

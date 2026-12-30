@@ -24,10 +24,12 @@ type ExternalCalendar struct {
 	Label string `json:"label"`
 }
 type ExternalEvent struct {
-	Title     string `json:"title"`
-	Start     string `json:"start"`
-	End       string `json:"end"`
-	Reference string `json:"reference,omitempty"`
+	Repeated   bool   `json:"repeated,omitempty"`
+	Recognized bool   `json:"recognized,omitempty"`
+	Title      string `json:"title"`
+	Start      string `json:"start"`
+	End        string `json:"end"`
+	Reference  string `json:"reference,omitempty"`
 }
 type ExternalView struct {
 	Problem        string             `json:"problem,omitempty"`
