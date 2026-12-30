@@ -688,9 +688,19 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			if err = change(o.slot, o.loc, o.original, o.adjustment, params.UserID()); err != nil {
 				return err
 			}
+			explicitMove := action == RecurringWriteRescheduleOccurrence
+			newDestination := moveDestination(o.adjustment, localDate)
+			if explicitMove {
+				newDestination = requestedMoveDestination(o.adjustment, localDate)
+				if oldDestination != "" && newDestination == "" {
+					if _, scheduled := dbo4calendarius.WeeklyOccurrenceStart(o.slot, localDate, o.loc); !scheduled {
+						return contract4calendarius.ErrOccurrenceNotFound
+					}
+				}
+			}
 			o.adjustment.RequestIDs = calendariusmodels.AppendRequestID(o.adjustment.RequestIDs, requestID)
-			if oldDestination != "" || moveDestination(o.adjustment, localDate) != "" {
-				if err = syncMovedOccurrence(txCtx, tx, params.Space.ID, happeningID, slotID, localDate, oldDestination, o.slot, o.adjustment, o.loc); err != nil {
+			if oldDestination != "" || newDestination != "" {
+				if err = syncMovedOccurrence(txCtx, tx, params.Space.ID, happeningID, slotID, localDate, oldDestination, o.slot, o.adjustment, o.loc, explicitMove); err != nil {
 					return err
 				}
 				if !slices.Contains(o.day.Data.HappeningIDs, happeningID) {

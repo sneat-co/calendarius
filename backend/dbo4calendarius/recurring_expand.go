@@ -172,6 +172,19 @@ func adjustedStart(slot *HappeningSlot, date string, original time.Time, loc *ti
 	return start, nil
 }
 
+// adjustedDuration keeps the base duration for a start-only edit and applies
+// an explicit duration or end on an ordinary date adjustment.
+func adjustedDuration(slot, change *HappeningSlot) time.Duration {
+	if change == nil || (change.DurationInMinutes == 0 && change.End.Time == "") {
+		return SlotDuration(slot)
+	}
+	timing := change.Timing
+	if timing.Start.Time == "" {
+		timing.Start.Time = slot.Start.Time
+	}
+	return SlotDuration(&HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{Timing: timing}})
+}
+
 // LegacyCancelledDate is the date of slotID that the legacy happening-level
 // adjustments (HappeningDbo.Adjustments) cancel, or "" when none: such an
 // occurrence is left out of the expansion altogether.
@@ -228,20 +241,31 @@ func ExpandRecurring(
 		}
 		zones[slotID] = loc
 		legacyCancelled := LegacyCancelledDate(legacy, slotID)
-		// A same-day adjustment can move an original clock into a partial
-		// day window. Filter the effective time only after reading that day.
+		// A same-day adjustment in a different zone can move its clock
+		// into a partial window outside the base slot's civil dates.
+		dates := make(map[string]struct{})
 		for _, date := range ordinaryViewDates(slot, from, to, loc) {
+			dates[date] = struct{}{}
+		}
+		for date, day := range days {
+			if _, adjustment := day.GetAdjustment(happeningID, slotID); adjustment != nil && adjustment.Adjustment != nil {
+				dates[date] = struct{}{}
+			}
+		}
+		for date := range dates {
 			original, scheduled := WeeklyOccurrenceStart(slot, date, loc)
 			if !scheduled || date == legacyCancelled {
 				continue
 			}
 			occurrence := ExpandedOccurrence{SlotID: slotID, LocalDate: date, OriginalStart: original, Start: original}
+			var change *HappeningSlot
 			if day := days[date]; day != nil {
 				if _, adjustment := day.GetAdjustment(happeningID, slotID); adjustment != nil {
 					if HasMovedDestination(adjustment, date) {
 						continue
 					}
-					if occurrence.Start, err = adjustedStart(slot, date, original, loc, adjustment.Adjustment); err != nil {
+					change = adjustment.Adjustment
+					if occurrence.Start, err = adjustedStart(slot, date, original, loc, change); err != nil {
 						return nil, fmt.Errorf("slot %s on %s: %w", slotID, date, err)
 					}
 					occurrence.Rescheduled = !occurrence.Start.Equal(occurrence.OriginalStart)
@@ -251,7 +275,7 @@ func ExpandRecurring(
 			if occurrence.Start.Before(from) || !occurrence.Start.Before(to) {
 				continue
 			}
-			occurrence.End = occurrence.Start.Add(SlotDuration(slot))
+			occurrence.End = occurrence.Start.Add(adjustedDuration(slot, change))
 			result = append(result, occurrence)
 		}
 	}

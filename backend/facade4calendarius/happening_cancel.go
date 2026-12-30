@@ -191,7 +191,7 @@ func addCancellationToCalendarDayAdjustments(
 	if destination != "" {
 		if err = syncMovedOccurrence(ctx, tx, request.SpaceID, params.Happening.ID, request.SlotID,
 			request.Date, destination, params.Happening.Data.GetSlot(request.SlotID), slotAdjustment,
-			moveFallback(agendaSpaceZone(params.Space.Data))); err != nil {
+			moveFallback(agendaSpaceZone(params.Space.Data)), false); err != nil {
 			return err
 		}
 		if err = checkGrowingMoveDay(before, calendarDay.Data); err != nil {

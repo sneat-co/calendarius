@@ -190,6 +190,21 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 	}); err != nil {
 		return fmt.Errorf("load moved occurrence sources: %w", err)
 	}
+	var overrideHappenings []record.Record
+	for i := range weekly {
+		s := &weekly[i]
+		a.includeWeeklyOverrides(s, days)
+		if len(s.dates) != 0 && happenings[s.eventID] == nil {
+			happening := dbo4calendarius.NewHappeningEntry(spaceID, s.eventID)
+			happenings[s.eventID] = happening.Data
+			overrideHappenings = append(overrideHappenings, happening.Record)
+		}
+	}
+	if len(overrideHappenings) != 0 {
+		if err := tx.GetMulti(ctx, overrideHappenings); err != nil {
+			return fmt.Errorf("load legacy cancellations for occurrence adjustments: %w", err)
+		}
+	}
 	for _, s := range weekly {
 		if len(s.dates) != 0 {
 			a.addWeekly(s, &happenings[s.eventID].Adjustments, days)

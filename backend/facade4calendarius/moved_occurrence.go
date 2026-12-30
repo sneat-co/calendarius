@@ -14,8 +14,16 @@ import (
 	"github.com/strongo/validation"
 )
 
-// moveDestination is also used for removal; it needs no base slot or zone.
+// moveDestination returns only an existing indexed move. Legacy source-only
+// adjustments can carry the series' start date without moving an occurrence.
 func moveDestination(adjustment *dbo4calendarius.SlotAdjustment, originalDate string) string {
+	if !dbo4calendarius.HasMovedDestination(adjustment, originalDate) {
+		return ""
+	}
+	return requestedMoveDestination(adjustment, originalDate)
+}
+
+func requestedMoveDestination(adjustment *dbo4calendarius.SlotAdjustment, originalDate string) string {
 	if dbo4calendarius.MovedFrom(adjustment, originalDate) && isAgendaDate(adjustment.Adjustment.Start.Date) {
 		return adjustment.Adjustment.Start.Date
 	}
@@ -28,13 +36,23 @@ func moveDestination(adjustment *dbo4calendarius.SlotAdjustment, originalDate st
 func syncMovedOccurrence(
 	ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID,
 	happeningID, slotID, originalDate, oldDestination string,
-	base *dbo4calendarius.HappeningSlot, adjustment *dbo4calendarius.SlotAdjustment, fallback *time.Location,
+	base *dbo4calendarius.HappeningSlot, adjustment *dbo4calendarius.SlotAdjustment, fallback *time.Location, explicit bool,
 ) error {
 	newDestination := moveDestination(adjustment, originalDate)
+	if explicit {
+		newDestination = requestedMoveDestination(adjustment, originalDate)
+	}
 	var moved dbo4calendarius.MovedOccurrence
 	if newDestination != "" {
+		timing := adjustment.Adjustment
+		if !explicit {
+			// Cancellation and reinstatement update only status. Preserve
+			// the timing already frozen on the source record.
+			existing := *timing
+			timing = &existing
+		}
 		var err error
-		moved, err = snapshotMovedOccurrence(happeningID, slotID, originalDate, base, adjustment.Adjustment, fallback)
+		moved, err = snapshotMovedOccurrence(happeningID, slotID, originalDate, base, timing, fallback, explicit)
 		if err != nil {
 			return err
 		}
@@ -50,12 +68,13 @@ func syncMovedOccurrence(
 			return err
 		}
 		original := day.Data.MovedHere
+		before := measureMoveDay(day.Data)
 		day.Data.MovedHere = slices.DeleteFunc(slices.Clone(original), func(m dbo4calendarius.MovedOccurrence) bool {
 			return m.Matches(happeningID, slotID, originalDate)
 		})
 		if date == newDestination {
 			day.Data.MovedHere = append(day.Data.MovedHere, moved)
-			if err = checkMoveDayCapacity(day.Data); err != nil {
+			if err = checkGrowingMoveDay(before, day.Data); err != nil {
 				return err
 			}
 		}
@@ -96,7 +115,7 @@ func checkGrowingMoveDay(before moveDaySize, day *dbo4calendarius.CalendarDayDbo
 	return nil
 }
 
-func snapshotMovedOccurrence(happeningID, slotID, originalDate string, base, adjustment *dbo4calendarius.HappeningSlot, fallback *time.Location) (m dbo4calendarius.MovedOccurrence, err error) {
+func snapshotMovedOccurrence(happeningID, slotID, originalDate string, base, adjustment *dbo4calendarius.HappeningSlot, fallback *time.Location, newMove bool) (m dbo4calendarius.MovedOccurrence, err error) {
 	if base == nil {
 		return m, validation.NewErrBadRequestFieldValue("slotID", "the selected slot is unavailable")
 	}
@@ -122,6 +141,9 @@ func snapshotMovedOccurrence(happeningID, slotID, originalDate string, base, adj
 		if reason != agendaPlaced {
 			return m, validation.NewErrBadRequestFieldValue("schedule", fmt.Sprintf("cannot place the moved end: %s", reason))
 		}
+	}
+	if newMove && end.Sub(start) > agendaMaxOccurrence {
+		return m, validation.NewErrBadRequestFieldValue("schedule", "a moved occurrence must end within seven days of its start")
 	}
 	m = dbo4calendarius.MovedOccurrence{
 		HappeningID: happeningID, SlotID: slotID, OriginalDate: originalDate, TimeZone: zone.String(),

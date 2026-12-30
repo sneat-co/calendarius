@@ -183,3 +183,19 @@ func TestMovedDateBoundsCoverCivilMidnightRollback(t *testing.T) {
 	historical := time.Date(1900, 7, 1, 0, 0, 0, 0, time.UTC)
 	require.Equal(t, []string{"1900-06-30", "1900-07-01", "1900-07-02"}, PossibleMovedDates(historical, historical.Add(time.Minute)))
 }
+
+func TestOrdinaryAdjustmentUsesItsEndAndFallsBackToBaseStart(t *testing.T) {
+	from := time.Date(2027, 2, 3, 0, 0, 0, 0, time.UTC)
+	slot := weeklySlot("12:00", "13:30", Wednesday2)
+	days := map[string]*CalendarDayDbo{"2027-02-03": {
+		HappeningAdjustments: map[string]*HappeningAdjustment{"h": {Slots: map[string]*SlotAdjustment{"s": {
+			Adjustment: &HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{
+				Timing: Timing{End: DateTime{Time: "13:00"}},
+			}},
+		}}}},
+	}}
+	items, err := ExpandRecurring("h", map[string]*HappeningSlot{"s": slot}, nil, days, from, from.AddDate(0, 0, 1), time.UTC)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "2027-02-03T13:00:00Z", items[0].End.Format(time.RFC3339))
+}

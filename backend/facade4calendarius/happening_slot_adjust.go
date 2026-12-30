@@ -64,7 +64,7 @@ func cancelAdjustment(
 	}
 	if destination := moveDestination(slotAdjustment, request.Date); destination != "" {
 		if err = syncMovedOccurrence(ctx, tx, request.SpaceID, request.HappeningID, request.SlotID,
-			request.Date, destination, nil, nil, nil); err != nil {
+			request.Date, destination, nil, nil, nil, false); err != nil {
 			return err
 		}
 	}
@@ -170,8 +170,11 @@ func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, reques
 	pruned := calendarDay.Data.PruneExpiredReservations(ordinaryWriteClock())
 	happeningAdjustment, slotAdjustment := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
 	oldDestination := moveDestination(slotAdjustment, request.Date)
-	if base != nil && request.Slot.Start.Date != "" && request.Slot.Start.Date != request.Date &&
-		!dbo4calendarius.HasMovedDestination(slotAdjustment, request.Date) {
+	newDestination := requestedMoveDestination(&dbo4calendarius.SlotAdjustment{Adjustment: &request.Slot.HappeningSlot}, request.Date)
+	// First moves and returns to the ordinary schedule both need a real
+	// original occurrence. Re-moving an existing one keeps its identity.
+	if base != nil && ((oldDestination == "" && newDestination != "") ||
+		(oldDestination != "" && newDestination == "")) {
 		location, err := dbo4calendarius.SlotLocation(base, zone)
 		if err != nil {
 			return err
@@ -204,9 +207,9 @@ func saveSlotAdjustment(ctx context.Context, tx dal.ReadwriteTransaction, reques
 		return fmt.Errorf("calednar day record is not valid: %w", err)
 	}
 
-	if oldDestination != "" || moveDestination(slotAdjustment, request.Date) != "" {
+	if oldDestination != "" || newDestination != "" {
 		if err := syncMovedOccurrence(ctx, tx, request.SpaceID, request.HappeningID, request.Slot.ID,
-			request.Date, oldDestination, base, slotAdjustment, zone); err != nil {
+			request.Date, oldDestination, base, slotAdjustment, zone, true); err != nil {
 			return err
 		}
 		if err := checkMoveDayCapacity(calendarDay.Data); err != nil {
