@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -15,7 +16,6 @@ import {
   IonButtons,
   IonContent,
   IonHeader,
-  IonIcon,
   IonTitle,
   IonToolbar,
   ModalController,
@@ -25,6 +25,7 @@ import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import { ISpaceContext } from '@sneat/space-models';
 // import { HappeningService } from '../../services/happening.service';
 import { Subject } from 'rxjs';
+import { civilDate } from '../calendar-core';
 import {
   HappeningSlotFormComponent,
 } from './happening-slot-form.component';
@@ -33,15 +34,21 @@ import {
   selector: 'sneat-slot-modal',
   templateUrl: './happening-slot-modal.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // providers: [HappeningService],
+  styles: `
+    .scope {
+      margin: .75rem 1rem .25rem;
+      color: var(--ion-color-medium);
+    }
+    ion-buttons ion-button { min-height: 44px; }
+  `,
   imports: [
+    DatePipe,
     HappeningSlotFormComponent,
     IonHeader,
     IonToolbar,
     IonTitle,
     IonButtons,
     IonButton,
-    IonIcon,
     IonContent,
   ],
 })
@@ -57,6 +64,8 @@ export class HappeningSlotModalComponent
   @Input({ required: true }) happening!: IHappeningContext;
   @Input() slot = emptyHappeningSlot;
   @Input() dateID?: string;
+
+  protected readonly civilDate = civilDate;
 
   @Output() readonly happeningSlotChange =
     new EventEmitter<IHappeningSlotWithID>();
