@@ -3,6 +3,7 @@ package facade4calendarius
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -42,6 +43,8 @@ type savedEventProbe struct {
 	authorizationCalls    int
 	directoryCalls        int
 	memberValidationCalls int
+	verifiedContacts      []string
+	onMemberValidation    func()
 }
 
 func (p *savedEventProbe) AuthorizeSavedEvent(_ facade.ContextWithUser, _ dal.ReadTransaction, _ dbo4spaceus.SpaceEntry, _ dto4calendarius.SavedEventKey, authority SavedEventAuthority) error {
@@ -60,7 +63,8 @@ func (p *savedEventProbe) OpenSavedEventCreateProof(_ context.Context, token str
 	return p.proof, p.proofErr
 }
 
-func (p *savedEventProbe) VerifySavedEventConfirmation(_ facade.ContextWithUser, _ dto4calendarius.SaveSavedEventSetupRequest) error {
+func (p *savedEventProbe) VerifySavedEventConfirmation(_ facade.ContextWithUser, request dto4calendarius.SaveSavedEventSetupRequest) error {
+	p.verifiedContacts = slices.Clone(request.ContactIDs)
 	return p.confirmationErr
 }
 
@@ -75,9 +79,12 @@ func (p *savedEventProbe) ValidateSavedEventMembers(_ facade.ContextWithUser, _ 
 		return facade.ErrUnauthorized
 	}
 	for _, id := range ids {
-		if id != pricesTestContactID {
+		if !slices.ContainsFunc(p.members, func(member dto4calendarius.SavedEventMember) bool { return member.ContactID == id }) {
 			return facade.ErrUnauthorized
 		}
+	}
+	if p.onMemberValidation != nil {
+		p.onMemberValidation()
 	}
 	return nil
 }
@@ -173,15 +180,15 @@ func TestSavedEventSetupAdditiveSaveAndLocalCommitment(t *testing.T) {
 
 	_, err = GetSavedEventSetupResult(f.ctx, request, f.access)
 	require.ErrorIs(t, err, ErrSavedEventNotApplied)
-	_, err = GetSavedEventCommitment(f.ctx, f.key, f.access)
-	require.ErrorIs(t, err, ErrSavedEventUnavailable)
+	_, err = GetSavedEventCommitment(f.ctx, request, f.access)
+	require.ErrorIs(t, err, ErrSavedEventNotApplied)
 	saved, err := SaveSavedEventSetup(f.ctx, request, f.access)
 	require.NoError(t, err)
 	require.Equal(t, dto4calendarius.SaveSavedEventSetupResult{EventID: f.key.EventID}, saved)
 
-	fact, err := GetSavedEventCommitment(f.ctx, f.key, f.access)
+	fact, err := GetSavedEventCommitment(f.ctx, request, f.access)
 	require.NoError(t, err)
-	require.Equal(t, SavedEventAuthority{}, f.access.lastAuthority)
+	require.Equal(t, SavedEventAuthority{ContactsRead: true}, f.access.lastAuthority)
 	require.Empty(t, fact.ContactLinks)
 	require.Empty(t, fact.AssetIDs)
 	require.Len(t, fact.Prices, 1)
@@ -272,8 +279,6 @@ func TestSavedEventSetupDoesNotInterpretWeeklySlotEndAsSeriesEnd(t *testing.T) {
 		timing.End.Date = endDate
 		f := newSavedEventFixture(t, timing, dbo4calendarius.HappeningTypeRecurring)
 		_, err := f.open(true)
-		require.ErrorIs(t, err, ErrSavedEventUnavailable)
-		_, err = GetSavedEventCommitment(f.ctx, f.key, f.access)
 		require.ErrorIs(t, err, ErrSavedEventUnavailable)
 	}
 }

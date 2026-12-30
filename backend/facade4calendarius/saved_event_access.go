@@ -23,6 +23,11 @@ type SavedEventAuthority struct {
 // VerifySavedEventConfirmation authenticates the exact reviewed input, including
 // its expiry, without rejecting solely on age. The Calendarius transaction
 // checks expiry on a receipt miss so an authorized retry can check its result.
+// ContactIDs reach the verifier in ascending order and contain no duplicates.
+// ListSavedEventMembers reads the keyed active directory without queries or
+// per-contact reads. Both member methods require an active person with the
+// IsSpaceMember role in this Space. Linked accounts must also still belong to
+// the Space. Contacts without a linked account can qualify.
 type SavedEventAccess interface {
 	AuthorizeSavedEvent(ctx facade.ContextWithUser, tx dal.ReadTransaction, space dbo4spaceus.SpaceEntry, key dto4calendarius.SavedEventKey, authority SavedEventAuthority) error
 	OpenSavedEventCreateProof(ctx context.Context, token string) (dto4calendarius.SavedEventCreateProof, error)

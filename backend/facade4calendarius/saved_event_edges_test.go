@@ -6,8 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crediterra/money"
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/dalgo/recordset"
 	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
@@ -17,7 +20,9 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/stretchr/testify/require"
+	"github.com/strongo/decimal"
 )
 
 var errSavedEventTestStorage = errors.New("synthetic storage failure")
@@ -25,7 +30,7 @@ var errSavedEventTestStorage = errors.New("synthetic storage failure")
 type savedEventAuditDB struct {
 	dal.DB
 	gets             []string
-	readwrites       int
+	writes           []string
 	failGet          string
 	failInsert       string
 	invalidCreatedAt time.Time
@@ -65,10 +70,36 @@ func (db *savedEventAuditDB) RunReadonlyTransaction(ctx context.Context, worker 
 type savedEventAuditWrite struct {
 	dal.ReadwriteTransaction
 	audit *savedEventAuditDB
+	wrote bool
 }
 
-func (tx savedEventAuditWrite) Get(ctx context.Context, item record.Record) error {
+func (tx *savedEventAuditWrite) Get(ctx context.Context, item record.Record) error {
+	if tx.wrote {
+		return sneatcoretesting.ErrReadAfterWriteInTransaction
+	}
+	tx.audit.gets = append(tx.audit.gets, item.Key().Collection())
+	if item.Key().Collection() == tx.audit.failGet {
+		return errSavedEventTestStorage
+	}
 	return tx.audit.getWithInvalidCreatedAt(ctx, tx.ReadwriteTransaction, item)
+}
+
+func (tx *savedEventAuditWrite) GetMulti(ctx context.Context, items []record.Record) error {
+	if tx.wrote {
+		return sneatcoretesting.ErrReadAfterWriteInTransaction
+	}
+	for _, item := range items {
+		tx.audit.gets = append(tx.audit.gets, item.Key().Collection())
+	}
+	return tx.ReadwriteTransaction.GetMulti(ctx, items)
+}
+
+func (tx *savedEventAuditWrite) ExecuteQueryToRecordsReader(context.Context, dal.Query) (dal.RecordsReader, error) {
+	return nil, errors.New("saved-event operations must use keyed reads")
+}
+
+func (tx *savedEventAuditWrite) ExecuteQueryToRecordsetReader(context.Context, dal.Query, ...recordset.Option) (dal.RecordsetReader, error) {
+	return nil, errors.New("saved-event operations must use keyed reads")
 }
 
 func (db *savedEventAuditDB) getWithInvalidCreatedAt(ctx context.Context, getter dal.Getter, item record.Record) error {
@@ -81,17 +112,32 @@ func (db *savedEventAuditDB) getWithInvalidCreatedAt(ctx context.Context, getter
 	return nil
 }
 
-func (tx savedEventAuditWrite) Insert(ctx context.Context, item record.Record, options ...dal.InsertOption) error {
+func (tx *savedEventAuditWrite) Insert(ctx context.Context, item record.Record, options ...dal.InsertOption) error {
+	tx.markWrite(item.Key())
 	if item.Key().Collection() == tx.audit.failInsert {
 		return errSavedEventTestStorage
 	}
 	return tx.ReadwriteTransaction.Insert(ctx, item, options...)
 }
 
+func (tx *savedEventAuditWrite) Update(ctx context.Context, key *record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
+	tx.markWrite(key)
+	return tx.ReadwriteTransaction.Update(ctx, key, updates, preconditions...)
+}
+
+func (tx *savedEventAuditWrite) Set(ctx context.Context, item record.Record) error {
+	tx.markWrite(item.Key())
+	return tx.ReadwriteTransaction.Set(ctx, item)
+}
+
+func (tx *savedEventAuditWrite) markWrite(key *record.Key) {
+	tx.wrote = true
+	tx.audit.writes = append(tx.audit.writes, key.Collection())
+}
+
 func (db *savedEventAuditDB) RunReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker, options ...dal.TransactionOption) error {
-	db.readwrites++
 	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return worker(ctx, savedEventAuditWrite{ReadwriteTransaction: tx, audit: db})
+		return worker(ctx, &savedEventAuditWrite{ReadwriteTransaction: tx, audit: db})
 	}, options...)
 }
 
@@ -105,12 +151,12 @@ func TestSavedEventSetupDisplayUsesOnlyKeyedReads(t *testing.T) {
 	_, err = f.open(true)
 	require.NoError(t, err)
 	require.Equal(t, []string{"spaces", const4calendarius.HappeningsCollection, dbo4calendarius.DaysCollection}, audit.gets)
-	require.Zero(t, audit.readwrites)
+	require.Empty(t, audit.writes)
 	audit.gets = nil
-	_, err = GetSavedEventCommitment(f.ctx, f.key, f.access)
+	_, err = GetSavedEventCommitment(f.ctx, request, f.access)
 	require.NoError(t, err)
-	require.Equal(t, []string{"spaces", const4calendarius.HappeningsCollection, dbo4calendarius.DaysCollection}, audit.gets)
-	require.Zero(t, audit.readwrites)
+	require.Equal(t, []string{"spaces", receipts4spaceus.Collection, const4calendarius.HappeningsCollection, dbo4calendarius.DaysCollection}, audit.gets)
+	require.Empty(t, audit.writes)
 
 	for _, collection := range []string{const4calendarius.HappeningsCollection, dbo4calendarius.DaysCollection} {
 		audit.failGet = collection
@@ -181,6 +227,7 @@ func TestSavedEventSetupRejectsBadSaveRequests(t *testing.T) {
 		func(r *dto4calendarius.SaveSavedEventSetupRequest) { r.RequestID = "" },
 		func(r *dto4calendarius.SaveSavedEventSetupRequest) { r.ExpectedCost, r.ContactIDs = nil, nil },
 		func(r *dto4calendarius.SaveSavedEventSetupRequest) { r.ContactIDs = []string{"dup", "dup"} },
+		func(r *dto4calendarius.SaveSavedEventSetupRequest) { r.ContactIDs = []string{"invalid-contact"} },
 		func(r *dto4calendarius.SaveSavedEventSetupRequest) { r.ExpectedCost.Currency = "JPY" },
 	} {
 		request := f.request(t)
@@ -245,17 +292,17 @@ func TestSavedEventSetupRequiresOriginalProofAndReadAccess(t *testing.T) {
 	request.CreateToken = "invalid token"
 	_, err := SaveSavedEventSetup(f.ctx, request, f.access)
 	require.ErrorIs(t, err, facade.ErrUnauthorized)
-	_, err = GetSavedEventCommitment(f.ctx, f.key, nil)
+	_, err = GetSavedEventSetup(f.ctx, dto4calendarius.SavedEventSetupRequest{SavedEventKey: f.key}, nil)
 	require.ErrorIs(t, err, facade.ErrUnauthorized)
 	invalid := f.key
 	invalid.SpaceID = ""
-	_, err = GetSavedEventCommitment(f.ctx, invalid, f.access)
+	_, err = GetSavedEventSetup(f.ctx, dto4calendarius.SavedEventSetupRequest{SavedEventKey: invalid}, f.access)
 	require.Error(t, err)
 	errDB := errors.New("synthetic database unavailable")
 	broken := facade.NewContextWithUserID(facade.WithSneatDBProvider(f.ctx, func(context.Context) (dal.DB, error) {
 		return nil, errDB
 	}), pricesTestUserID)
-	_, err = GetSavedEventCommitment(broken, f.key, f.access)
+	_, err = GetSavedEventSetup(broken, dto4calendarius.SavedEventSetupRequest{SavedEventKey: f.key}, f.access)
 	require.ErrorIs(t, err, errDB)
 
 	stored := dbo4calendarius.NewHappeningEntry(f.key.SpaceID, f.key.EventID)
@@ -274,7 +321,7 @@ func TestSavedEventSetupSupportsPeopleOnlyAndRejectsChangedPriceShape(t *testing
 	request.ExpectedCost = nil
 	_, err := SaveSavedEventSetup(f.ctx, request, f.access)
 	require.NoError(t, err)
-	_, err = GetSavedEventCommitment(f.ctx, f.key, f.access)
+	_, err = GetSavedEventCommitment(f.ctx, request, f.access)
 	require.ErrorIs(t, err, ErrSavedEventUnavailable)
 
 	request = f.request(t)
@@ -283,7 +330,7 @@ func TestSavedEventSetupSupportsPeopleOnlyAndRejectsChangedPriceShape(t *testing
 	_, err = SaveSavedEventSetup(f.ctx, request, f.access)
 	require.NoError(t, err)
 	f.edit(t, func(event *dbo4calendarius.HappeningDbo) { event.Prices[0].ExpenseQuantity = 2 })
-	_, err = GetSavedEventCommitment(f.ctx, f.key, f.access)
+	_, err = GetSavedEventCommitment(f.ctx, request, f.access)
 	require.ErrorIs(t, err, ErrSavedEventUnavailable)
 }
 
@@ -312,4 +359,114 @@ func TestSavedEventSetupScheduleValidation(t *testing.T) {
 	timing := savedEventTestTiming()
 	timing.Start.Time, timing.End.Time = "22:00", "01:00"
 	require.True(t, validSavedEventScheduleTiming(timing))
+}
+
+func TestSavedEventSetupReadsBeforeAllWritesAndNormalizesSelection(t *testing.T) {
+	f := newSavedEventFixture(t, savedEventTestTiming(), dbo4calendarius.HappeningTypeSingle)
+	const secondContactID = "another_contact"
+	f.access.members = append(f.access.members, dto4calendarius.SavedEventMember{ContactID: secondContactID, DisplayName: "Second contact"})
+	require.NoError(t, f.db.RunReadwriteTransaction(f.ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, dal4contactus.NewContactRecord(f.key.SpaceID, secondContactID))
+	}))
+	request := f.request(t)
+	request.ContactIDs = []string{pricesTestContactID, secondContactID}
+	audit := &savedEventAuditDB{DB: f.db}
+	f.ctx = facade.NewContextWithUserID(facade.WithSneatDB(f.ctx, audit), pricesTestUserID)
+	_, err := SaveSavedEventSetup(f.ctx, request, f.access)
+	require.NoError(t, err)
+	require.Equal(t, []string{secondContactID, pricesTestContactID}, f.access.verifiedContacts)
+	require.Equal(t, []string{dbo4calendarius.PriceRevisionsCollection, const4calendarius.HappeningsCollection, receipts4spaceus.Collection}, audit.writes)
+	stored := dbo4calendarius.NewHappeningEntry(f.key.SpaceID, f.key.EventID)
+	require.NoError(t, f.db.Get(f.ctx, stored.Record))
+	require.True(t, savedEventHasParticipant(stored.Data, pricesTestContactID))
+	require.True(t, savedEventHasParticipant(stored.Data, secondContactID))
+	require.True(t, savedEventHasParticipant(stored.Data, savedEventHiddenMember))
+}
+
+func TestSavedEventSetupRechecksExpiryAfterMemberReads(t *testing.T) {
+	f := newSavedEventFixture(t, savedEventTestTiming(), dbo4calendarius.HappeningTypeSingle)
+	request := f.request(t)
+	currentTime := request.Review.ExpiresAt.Add(-time.Millisecond)
+	f.access.onMemberValidation = func() { currentTime = request.Review.ExpiresAt }
+	audit := &savedEventAuditDB{DB: f.db}
+	f.ctx = facade.NewContextWithUserID(facade.WithSneatDB(f.ctx, audit), pricesTestUserID)
+	_, err := executeSavedEventSetup(f.ctx, request, f.access, true, func() time.Time { return currentTime })
+	require.ErrorIs(t, err, facade.ErrConflict)
+	require.Equal(t, 1, f.access.memberValidationCalls)
+	require.Empty(t, audit.writes)
+	_, err = GetSavedEventSetupResult(f.ctx, request, f.access)
+	require.ErrorIs(t, err, ErrSavedEventNotApplied)
+}
+
+func TestSavedEventSetupLosesAccessOnTransactionRetry(t *testing.T) {
+	f := newSavedEventFixture(t, savedEventTestTiming(), dbo4calendarius.HappeningTypeSingle)
+	request := f.request(t)
+	before := f.access.authorizationCalls
+	f.access.onMemberValidation = func() {
+		// Use the original context to commit independently after this attempt
+		// has read the event. The strict memory store retries the conflict.
+		f.edit(t, func(event *dbo4calendarius.HappeningDbo) { event.Title = "Concurrent change" })
+		f.access.contactsDenied = true
+	}
+	_, err := SaveSavedEventSetup(f.ctx, request, f.access)
+	require.ErrorIs(t, err, facade.ErrUnauthorized)
+	require.Equal(t, before+2, f.access.authorizationCalls)
+	require.Equal(t, 1, f.access.memberValidationCalls)
+	stored := dbo4calendarius.NewHappeningEntry(f.key.SpaceID, f.key.EventID)
+	require.NoError(t, f.db.Get(f.ctx, stored.Record))
+	require.Equal(t, "Concurrent change", stored.Data.Title)
+	require.Empty(t, stored.Data.Prices)
+	require.False(t, savedEventHasParticipant(stored.Data, pricesTestContactID))
+	f.access.contactsDenied = false
+	_, err = GetSavedEventSetupResult(f.ctx, request, f.access)
+	require.ErrorIs(t, err, ErrSavedEventNotApplied)
+}
+
+func TestSavedEventPreviewRequiresMatchingEstimateReceipt(t *testing.T) {
+	f := newSavedEventFixture(t, savedEventTestTiming(), dbo4calendarius.HappeningTypeSingle)
+	request := f.request(t)
+	// The ordinary editor can produce the same single1 price. Its history
+	// cannot establish that the assistant's optional estimate was saved.
+	require.NoError(t, SetHappeningPrices(f.ctx, dto4calendarius.HappeningPricesRequest{
+		HappeningRequest: dto4calendarius.HappeningRequest{SpaceRequest: f.key.SpaceRequest, HappeningID: f.key.EventID, HappeningType: dbo4calendarius.HappeningTypeSingle},
+		WithHappeningPrices: dbo4calendarius.WithHappeningPrices{Prices: []*dbo4calendarius.HappeningPrice{{
+			Term:   dbo4calendarius.Term{Unit: dbo4calendarius.TermUnitSingle, Length: 1},
+			Amount: money.NewAmount(money.CurrencyCode(request.ExpectedCost.Currency), decimal.Decimal64p2(request.ExpectedCost.AmountMinor)), ExpenseQuantity: 1,
+		}}},
+	}))
+	_, err := GetSavedEventCommitment(f.ctx, request, f.access)
+	require.ErrorIs(t, err, ErrSavedEventNotApplied)
+}
+
+func TestSavedEventPreviewWithholdsChangedSchedulePriceAndUnauthorizedReader(t *testing.T) {
+	f := newSavedEventFixture(t, savedEventTestTiming(), dbo4calendarius.HappeningTypeSingle)
+	request := f.request(t)
+	_, err := SaveSavedEventSetup(f.ctx, request, f.access)
+	require.NoError(t, err)
+	const otherUser = "another-family-user"
+	space := dbo4spaceus.NewSpaceEntry(f.key.SpaceID)
+	require.NoError(t, f.db.Get(f.ctx, space.Record))
+	space.Data.UserIDs = append(space.Data.UserIDs, otherUser)
+	require.NoError(t, f.db.RunReadwriteTransaction(f.ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, space.Record)
+	}))
+	_, err = GetSavedEventCommitment(facade.NewContextWithUserID(f.ctx, otherUser), request, f.access)
+	require.ErrorIs(t, err, ErrSavedEventNotApplied)
+	f.access.contactsDenied = true
+	_, err = GetSavedEventCommitment(f.ctx, request, f.access)
+	require.ErrorIs(t, err, facade.ErrUnauthorized)
+	f.access.contactsDenied = false
+
+	f.edit(t, func(event *dbo4calendarius.HappeningDbo) { event.PriceRevision++ })
+	_, err = GetSavedEventCommitment(f.ctx, request, f.access)
+	require.ErrorIs(t, err, ErrSavedEventUnavailable)
+	f.edit(t, func(event *dbo4calendarius.HappeningDbo) {
+		event.PriceRevision = 1
+		event.Slots["s1"].Start.Date = "2027-01-13"
+	})
+	_, err = GetSavedEventCommitment(f.ctx, request, f.access)
+	require.ErrorIs(t, err, ErrSavedEventUnavailable)
+	f.edit(t, func(event *dbo4calendarius.HappeningDbo) { event.Status = dbo4calendarius.HappeningStatusArchived })
+	_, err = GetSavedEventCommitment(f.ctx, request, f.access)
+	require.ErrorIs(t, err, ErrSavedEventUnavailable)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/crediterra/money"
 	"github.com/dal-go/dalgo/dal"
@@ -15,6 +16,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/receipts4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	core "github.com/sneat-co/sneat-go-core"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/decimal"
 )
@@ -29,28 +31,63 @@ var ErrSavedEventNotApplied = fmt.Errorf("%w: saved event details have no matchi
 
 // SaveSavedEventSetup atomically adds the reviewed optional details and receipt.
 func SaveSavedEventSetup(ctx facade.ContextWithUser, request dto4calendarius.SaveSavedEventSetupRequest, access SavedEventAccess) (dto4calendarius.SaveSavedEventSetupResult, error) {
-	return executeSavedEventSetup(ctx, request, access, true)
+	return executeSavedEventSetup(ctx, request, access, true, time.Now)
 }
 
 // GetSavedEventSetupResult checks an authorized receipt without making a change.
 func GetSavedEventSetupResult(ctx facade.ContextWithUser, request dto4calendarius.SaveSavedEventSetupRequest, access SavedEventAccess) (dto4calendarius.SaveSavedEventSetupResult, error) {
-	return executeSavedEventSetup(ctx, request, access, false)
+	return executeSavedEventSetup(ctx, request, access, false, time.Now)
 }
 
-func executeSavedEventSetup(ctx facade.ContextWithUser, request dto4calendarius.SaveSavedEventSetupRequest, access SavedEventAccess, apply bool) (result dto4calendarius.SaveSavedEventSetupResult, err error) {
-	if err = validateSavedEventSave(request); err != nil {
-		return result, err
+func executeSavedEventSetup(ctx facade.ContextWithUser, request dto4calendarius.SaveSavedEventSetupRequest, access SavedEventAccess, apply bool, now func() time.Time) (result dto4calendarius.SaveSavedEventSetupResult, err error) {
+	err = withSavedEventSetupReceipt(ctx, &request, access, true, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, pending *receipts4spaceus.Pending, applied *receipts4spaceus.Applied) error {
+		result = dto4calendarius.SaveSavedEventSetupResult{EventID: request.EventID, AlreadyApplied: applied != nil}
+		if applied != nil {
+			return nil
+		}
+		if !apply {
+			return ErrSavedEventNotApplied
+		}
+		stillLive := func() error {
+			currentTime := now()
+			if !request.Review.ExpiresAt.After(currentTime) || request.Review.ExpiresAt.After(currentTime.Add(savedEventReviewDuration)) {
+				return fmt.Errorf("%w: saved event confirmation expired or invalid", facade.ErrConflict)
+			}
+			return nil
+		}
+		if err := stillLive(); err != nil {
+			return err
+		}
+		if err := applySavedEventSetup(ctx, tx, request, access, stillLive); err != nil {
+			return err
+		}
+		return pending.Save(ctx, tx, request.EventID)
+	})
+	if err != nil {
+		return dto4calendarius.SaveSavedEventSetupResult{}, err
+	}
+	return result, nil
+}
+
+// withSavedEventSetupReceipt authenticates the canonical review and rechecks
+// current permissions before looking up its receipt on every attempt. Callers
+// that read a result leave the pending receipt unwritten.
+func withSavedEventSetupReceipt(ctx facade.ContextWithUser, request *dto4calendarius.SaveSavedEventSetupRequest, access SavedEventAccess, edit bool,
+	useReceipt func(facade.ContextWithUser, dal.ReadwriteTransaction, *receipts4spaceus.Pending, *receipts4spaceus.Applied) error,
+) error {
+	if err := validateSavedEventSave(*request); err != nil {
+		return err
 	}
 	if access == nil {
-		return result, facade.ErrUnauthorized
+		return facade.ErrUnauthorized
 	}
 	request.ContactIDs = slices.Clone(request.ContactIDs)
 	slices.Sort(request.ContactIDs)
-	if err = access.VerifySavedEventConfirmation(ctx, request); err != nil {
-		return result, err
+	if err := access.VerifySavedEventConfirmation(ctx, *request); err != nil {
+		return err
 	}
-	authority := SavedEventAuthority{Edit: true, ContactsRead: len(request.ContactIDs) != 0}
-	err = facade.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	authority := SavedEventAuthority{Edit: edit, ContactsRead: len(request.ContactIDs) != 0}
+	return facade.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		ctx := facade.NewContextWithUser(txCtx, ctx.User())
 		space := dal4spaceus.NewSpaceWorkerParams(ctx.User(), request.SpaceID)
 		if err := authorizeSavedEvent(ctx, tx, space, request.SavedEventKey, authority, access); err != nil {
@@ -62,28 +99,11 @@ func executeSavedEventSetup(ctx facade.ContextWithUser, request dto4calendarius.
 		if err != nil {
 			return err
 		}
-		result = dto4calendarius.SaveSavedEventSetupResult{EventID: request.EventID, AlreadyApplied: applied != nil}
-		if applied != nil {
-			if len(applied.ResultIDs) != 1 || applied.ResultIDs[0] != request.EventID {
-				return ErrSavedEventUnavailable
-			}
-			return nil
+		if applied != nil && (len(applied.ResultIDs) != 1 || applied.ResultIDs[0] != request.EventID) {
+			return ErrSavedEventUnavailable
 		}
-		if !apply {
-			return ErrSavedEventNotApplied
-		}
-		if !request.Review.ExpiresAt.After(space.Started) || request.Review.ExpiresAt.After(space.Started.Add(savedEventReviewDuration)) {
-			return fmt.Errorf("%w: saved event confirmation expired or invalid", facade.ErrConflict)
-		}
-		if err := applySavedEventSetup(ctx, tx, request, access); err != nil {
-			return err
-		}
-		return pending.Save(ctx, tx, request.EventID)
+		return useReceipt(ctx, tx, pending, applied)
 	})
-	if err != nil {
-		return dto4calendarius.SaveSavedEventSetupResult{}, err
-	}
-	return result, nil
 }
 
 func validateSavedEventSave(request dto4calendarius.SaveSavedEventSetupRequest) error {
@@ -98,7 +118,7 @@ func validateSavedEventSave(request dto4calendarius.SaveSavedEventSetupRequest) 
 	}
 	seen := make(map[string]bool, len(request.ContactIDs))
 	for _, id := range request.ContactIDs {
-		if !validSavedEventItemID(id) || seen[id] {
+		if len(id) > 150 || !core.IsAlphanumericOrUnderscore(id) || seen[id] {
 			return fmt.Errorf("%w: invalid or duplicate participant ID", facade.ErrBadRequest)
 		}
 		seen[id] = true
@@ -113,7 +133,7 @@ func validSavedEventAmount(amount int64, currency string) bool {
 	return 0 < amount && amount <= calendariusmodels.MaxJavaScriptSafeInteger && (currency == "EUR" || currency == "GBP" || currency == "USD")
 }
 
-func applySavedEventSetup(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, request dto4calendarius.SaveSavedEventSetupRequest, access SavedEventAccess) error {
+func applySavedEventSetup(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, request dto4calendarius.SaveSavedEventSetupRequest, access SavedEventAccess, stillLive func() error) error {
 	entry := dbo4calendarius.NewHappeningEntry(request.SpaceID, request.EventID)
 	schedule, err := loadSavedEvent(ctx, tx, request.SavedEventKey, entry, ctx.User().GetUserID())
 	if err != nil {
@@ -153,6 +173,11 @@ func applySavedEventSetup(ctx facade.ContextWithUser, tx dal.ReadwriteTransactio
 					return err
 				}
 			}
+		}
+		// The contact worker has gathered its reads and staged link updates.
+		// The price worker or final event update is the first write.
+		if err := stillLive(); err != nil {
+			return err
 		}
 		if cost := request.ExpectedCost; cost != nil {
 			price := &dbo4calendarius.HappeningPrice{
