@@ -130,7 +130,7 @@ export class DaySlotItemComponent extends WithSpaceInput {
 
     const trigger = event?.currentTarget;
     try {
-      // The popover renders DaySlotItemComponent in its own header.
+      // Load the occurrence actions only when opened.
       const { SlotContextPopoverComponent } = await import('./slot-context-menu.component');
       const popoverOptions: PopoverOptions = {
         component: SlotContextPopoverComponent,
@@ -143,6 +143,7 @@ export class DaySlotItemComponent extends WithSpaceInput {
         event,
       };
       const popover = await this.popoverController.create(popoverOptions);
+      popover.style.setProperty('--width', 'min(20rem, calc(100vw - 2rem))');
       await popover.present(event);
       await popover.onDidDismiss();
       if (trigger instanceof HTMLElement && trigger.isConnected) {

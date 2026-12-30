@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { Component, CUSTOM_ELEMENTS_SCHEMA, viewChild } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular';
@@ -290,6 +291,21 @@ describe('StartEndDatetimeFormComponent', () => {
     },
   );
 
+  it('shows the next day for an implicit overnight end and allows end time edits', () => {
+    fixture.componentRef.setInput('mode', 'single');
+    fixture.componentRef.setInput('date', undefined);
+    fixture.componentRef.setInput('timing', {
+      start: { date: '2027-01-04', time: '23:00' },
+      end: { time: '01:00' },
+    });
+    fixture.detectChanges();
+    expect(component['displayEndDate']()).toBe('2027-01-05');
+    expect(component['endTime'].enabled).toBe(true);
+    component['endTime'].setValue('23:30');
+    component['onEndTimeChanged']();
+    expect(component['displayEndDate']()).toBe('2027-01-04');
+  });
+
   it.each(['recurring', 'single'] as const)(
     'shows a message about a wrong duration of a %s event',
     (mode) => {
@@ -301,7 +317,7 @@ describe('StartEndDatetimeFormComponent', () => {
           { provide: ModalController, useValue: {} },
         ],
       }).overrideComponent(StartEndDatetimeFormComponent, {
-        set: { imports: [], schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+        set: { imports: [DatePipe], schemas: [CUSTOM_ELEMENTS_SCHEMA] },
       });
       const shown = TestBed.createComponent(StartEndDatetimeFormComponent);
       shown.componentRef.setInput('mode', mode);

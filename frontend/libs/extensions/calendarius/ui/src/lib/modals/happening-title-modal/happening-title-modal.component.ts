@@ -83,8 +83,18 @@ function dateAndTime(date?: string, time?: string): string {
       margin: 0.75rem 1rem;
     }
     .times {
+      margin: 0.25rem 1rem;
+    }
+    .time-row {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+      grid-template-columns: minmax(2.5rem, auto) minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+      gap: 0.5rem;
+      border-bottom: 1px solid var(--ion-color-light-shade);
+    }
+    .time-row ion-input {
+      min-width: 0;
+      min-height: 44px;
     }
     .changes {
       margin: 1rem;
@@ -105,7 +115,19 @@ function dateAndTime(date?: string, time?: string): string {
       flex-wrap: wrap;
       justify-content: flex-end;
       gap: 0.25rem;
-      padding: 0.25rem 0.75rem;
+      padding: 0.25rem 0.5rem;
+    }
+    .actions ion-button {
+      min-height: 44px;
+      margin: 0;
+      font-size: 0.9rem;
+      --padding-start: 0.625rem;
+      --padding-end: 0.625rem;
+    }
+    @media (max-width: 360px) {
+      .save-suffix {
+        display: none;
+      }
     }
   `,
 })
@@ -122,8 +144,9 @@ export class HappeningTitleModalComponent
     viewChild<ElementRef<HTMLElement>>("statusHeading");
   private readonly errorNotice =
     viewChild<ElementRef<HTMLElement>>("errorNotice");
-  private readonly modalHeading =
-    viewChild("modalHeading", { read: ElementRef<HTMLElement> });
+  private readonly modalHeading = viewChild("modalHeading", {
+    read: ElementRef<HTMLElement>,
+  });
   private presented = false;
 
   private readonly happeningService = inject(HappeningService);

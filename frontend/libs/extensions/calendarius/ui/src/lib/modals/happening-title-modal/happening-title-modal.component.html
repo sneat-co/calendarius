@@ -81,34 +81,32 @@
         /></ion-item>
         @if (happening.canReschedule) {
           <div class="times">
-            <ion-item
-              ><ion-input
+            <div class="time-row">
+              <span>From</span>
+              <ion-input
                 type="date"
-                label="Start date"
-                labelPlacement="stacked"
+                aria-label="Start date"
                 formControlName="startDate"
-            /></ion-item>
-            <ion-item
-              ><ion-input
+              />
+              <ion-input
                 type="time"
-                label="Start time"
-                labelPlacement="stacked"
+                aria-label="Start time"
                 formControlName="startTime"
-            /></ion-item>
-            <ion-item
-              ><ion-input
+              />
+            </div>
+            <div class="time-row">
+              <span>To</span>
+              <ion-input
                 type="date"
-                label="End date"
-                labelPlacement="stacked"
+                aria-label="End date"
                 formControlName="endDate"
-            /></ion-item>
-            <ion-item
-              ><ion-input
+              />
+              <ion-input
                 type="time"
-                label="End time"
-                labelPlacement="stacked"
+                aria-label="End time"
                 formControlName="endTime"
-            /></ion-item>
+              />
+            </div>
           </div>
         }
         @if (happening.scope === "series") {
@@ -156,6 +154,13 @@
 </ion-content>
 <ion-footer>
   <ion-toolbar color="light">
+    @if (saveFailed() && !stale()) {
+      <div class="actions">
+        <ion-button fill="clear" [disabled]="busy()" (click)="reload()"
+          >Reload latest</ion-button
+        >
+      </div>
+    }
     <div class="actions">
       @if (saved()) {
         <ion-button (click)="finish()">Done</ion-button>
@@ -168,17 +173,16 @@
             >Reload latest</ion-button
           >
         } @else if (preview()) {
-          @if (saveFailed()) {
-            <ion-button [disabled]="busy()" (click)="reload()"
-              >Reload latest</ion-button
-            >
-          }
           <ion-button fill="outline" [disabled]="busy()" (click)="backToEdit()"
             >Back to edit</ion-button
           >
-          <ion-button [disabled]="busy() || !changes().length" (click)="save()"
-            >Save changes</ion-button
+          <ion-button
+            aria-label="Save changes"
+            [disabled]="busy() || !changes().length"
+            (click)="save()"
           >
+            <span>Save<span class="save-suffix"> changes</span></span>
+          </ion-button>
         } @else if (original()?.canEdit) {
           <ion-button [disabled]="busy()" (click)="review()"
             >Review changes</ion-button
