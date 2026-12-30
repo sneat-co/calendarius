@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"net/url"
 	"strings"
 	"testing"
@@ -14,10 +16,25 @@ import (
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/calendarius/backend/facade4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/require"
 )
+
+func newCalendarEnv(t *testing.T) *apiEnv {
+	env := newAPIEnv(t)
+	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) { space.LifecycleEpoch = strings.Repeat("a", 32) })
+	env.calendarContact(envSpace, envMember, "b")
+	env.calendarContact(envSpace, envKeeper, "b")
+	return env
+}
+func (env *apiEnv) calendarContact(sid coretypes.SpaceID, uid, epoch string) {
+	env.set(dbo4userus.NewUserKey(uid), map[string]any{"status": "active", "spaceIDs": []string{string(sid)}, "spaces": map[string]any{string(sid): map[string]any{"userContactID": uid}}})
+	env.set(dal4contactus.NewContactKey(sid, uid), map[string]any{"type": "person", "title": "Test", "status": "active", "userID": uid, "roles": []string{"member"}, "membershipGeneration": strings.Repeat(epoch, 32), "bindingGeneration": strings.Repeat("c", 32)})
+}
 
 // An in-memory test double. No production key or real calendar is involved.
 type fakeCalendarBox struct {
@@ -56,8 +73,11 @@ func feedToken(t *testing.T, issued string) string {
 	return k
 }
 func TestPrivateCalendarSubscription(t *testing.T) {
-	env := newAPIEnv(t)
-	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) { space.Timezone = &dbmodels.Timezone{Iana: "Europe/Dublin"} })
+	env := newCalendarEnv(t)
+	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) {
+		space.LifecycleEpoch = strings.Repeat("a", 32)
+		space.Timezone = &dbmodels.Timezone{Iana: "Europe/Dublin"}
+	})
 	h := weekly("Practice", "09:00", "10:00", "mo")
 	h.Slots["s1"].Start.Date = "2026-03-16"
 	h.Slots["s1"].End.Date = "2026-03-30"
@@ -79,6 +99,7 @@ func TestPrivateCalendarSubscription(t *testing.T) {
 	require.Nil(t, before.Apple)
 	require.Zero(t, env.db.writes)
 	cmd.Action = "apple_create"
+	cmd.EntireSpace = true
 	_, err = c.Command(facade.NewContextWithUserID(ctx, envOutsider), cmd)
 	require.Error(t, err)
 	env.db.attempts = 2
@@ -114,6 +135,7 @@ func TestPrivateCalendarSubscription(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, other.Apple)
 	cmd.Action = "apple_rotate"
+	cmd.EntireSpace = false
 	cmd.ShowTitle = true
 	cmd.HappeningIDs = []string{"weekly"}
 	cmd.ConnectionID = issued.Apple.ID
@@ -152,11 +174,11 @@ func TestPrivateCalendarSubscription(t *testing.T) {
 }
 
 func TestPrivateCalendarFailures(t *testing.T) {
-	env := newAPIEnv(t)
+	env := newCalendarEnv(t)
 	ctx := facade.WithSneatDB(t.Context(), env.db)
 	user := facade.NewContextWithUserID(ctx, envMember)
 	c, box := fakeCalendarService()
-	cmd := dto4calendarius.CalendarCommand{Action: "apple_create"}
+	cmd := dto4calendarius.CalendarCommand{Action: "apple_create", EntireSpace: true}
 	_, err := c.Command(user, cmd)
 	require.Error(t, err)
 	cmd.SpaceID = envSpace
@@ -166,7 +188,10 @@ func TestPrivateCalendarFailures(t *testing.T) {
 	notReady, err := c.Command(user, cmd)
 	require.NoError(t, err)
 	require.NotEmpty(t, notReady.Problem)
-	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) { space.Timezone = &dbmodels.Timezone{Iana: "UTC"} })
+	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) {
+		space.LifecycleEpoch = strings.Repeat("a", 32)
+		space.Timezone = &dbmodels.Timezone{Iana: "UTC"}
+	})
 	cmd.HappeningIDs = []string{""}
 	_, err = c.Command(user, cmd)
 	require.Error(t, err)
@@ -203,13 +228,16 @@ func TestPrivateCalendarFailures(t *testing.T) {
 	box.fail = ""
 	_, err = c.Subscription(ctx, k, time.Now())
 	require.NoError(t, err)
-	env.setSpace(envSpace, nil)
+	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) { space.LifecycleEpoch = strings.Repeat("a", 32) })
 	_, err = c.Subscription(ctx, k, time.Now())
 	require.Error(t, err)
 }
 func TestPrivatePreview(t *testing.T) {
-	env := newAPIEnv(t)
-	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) { space.Timezone = &dbmodels.Timezone{Iana: "UTC"} })
+	env := newCalendarEnv(t)
+	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) {
+		space.LifecycleEpoch = strings.Repeat("a", 32)
+		space.Timezone = &dbmodels.Timezone{Iana: "UTC"}
+	})
 	today := time.Now().UTC().Format(time.DateOnly)
 	env.setHappenings(happenings{
 		"invalid": once("Needs review", today, "10:00", "", ""),
@@ -227,6 +255,7 @@ func TestPrivatePreview(t *testing.T) {
 	require.Len(t, before.Warnings, 1)
 	require.Contains(t, before.Warnings[0], "Needs review")
 	cmd.Action = "apple_create"
+	cmd.EntireSpace = true
 	issued, err := c.Command(user, cmd)
 	require.NoError(t, err)
 	k := feedToken(t, issued.IssuedURL)
@@ -239,11 +268,193 @@ func TestPrivatePreview(t *testing.T) {
 	_, err = c.Subscription(ctx, k, time.Now())
 	require.Error(t, err)
 	env.db.failRead = nil
-	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) { space.Timezone = &dbmodels.Timezone{Iana: "No/Zone"} })
+	env.setSpace(envSpace, func(space *dbo4spaceus.SpaceDbo) {
+		space.LifecycleEpoch = strings.Repeat("a", 32)
+		space.Timezone = &dbmodels.Timezone{Iana: "No/Zone"}
+	})
 	_, err = c.Subscription(ctx, k, time.Now())
 	require.Error(t, err)
 	cmd.Action = "status"
 	bad, err := c.Command(user, cmd)
 	require.NoError(t, err)
 	require.NotEmpty(t, bad.Problem)
+}
+
+func calendarZone(s *dbo4spaceus.SpaceDbo) {
+	s.LifecycleEpoch = strings.Repeat("a", 32)
+	s.Timezone = &dbmodels.Timezone{Iana: "UTC"}
+}
+
+func TestSubscriptionMembershipContinuity(t *testing.T) {
+	for _, between := range []bool{false, true} {
+		env := newCalendarEnv(t)
+		env.setSpace(envSpace, calendarZone)
+		env.setHappenings(happenings{"piano": weekly("Private piano", "10:00", "10:45", "fr")})
+		ctx := facade.WithSneatDB(t.Context(), env.db)
+		user := facade.NewContextWithUserID(ctx, envMember)
+		c, _ := fakeCalendarService()
+		cmd := dto4calendarius.CalendarCommand{Action: "apple_create", EntireSpace: true}
+		cmd.SpaceID = envSpace
+		created, err := c.Command(user, cmd)
+		require.NoError(t, err)
+		k := feedToken(t, created.IssuedURL)
+		env.removeMember(envMember)
+		cmd.Action = "status"
+		if between {
+			snap, err := c.Subscription(ctx, k, time.Now())
+			require.NoError(t, err)
+			require.NotContains(t, snap.Body, "BEGIN:VEVENT")
+			state, err := c.Command(user, cmd)
+			require.NoError(t, err)
+			require.NotEmpty(t, state.Problem)
+			require.Empty(t, state.Choices)
+			require.Equal(t, created.Apple.ID, state.Apple.ID)
+		}
+		env.setSpace(envSpace, calendarZone)
+		env.calendarContact(envSpace, envMember, "d")
+		snap, err := c.Subscription(ctx, k, time.Now())
+		require.NoError(t, err)
+		require.NotContains(t, snap.Body, "BEGIN:VEVENT")
+		state, err := c.Command(user, cmd)
+		require.NoError(t, err)
+		require.NotEmpty(t, state.Paused)
+		cmd.SpaceID = envOtherSpace
+		state, err = c.Command(user, cmd)
+		require.NoError(t, err)
+		require.Len(t, state.OtherLinks, 1)
+		cmd.Action = "apple_remove"
+		cmd.SpaceID = envSpace
+		_, err = c.Command(user, cmd)
+		require.ErrorIs(t, err, facade.ErrConflict)
+		cmd.ConnectionID = state.OtherLinks[0].ID
+		_, err = c.Command(user, cmd)
+		require.NoError(t, err)
+	}
+}
+
+func TestLimitedPublicationAndWarnings(t *testing.T) {
+	env := newCalendarEnv(t)
+	env.setSpace(envSpace, calendarZone)
+	today := time.Now().UTC().Format(time.DateOnly)
+	orphan := once("Orphan", today, "10:00", "", "10:05")
+	orphan.Related = dbo4linkage.RelatedModules{"calendarius": {"happenings": {"deleted": nil}}}
+	bad := once("Invalid", today, "10:00", "", "10:00")
+	piano := weekly("Piano", "10:00", "11:00", "mo")
+	env.setHappenings(happenings{"broken": orphan, "zero": bad, "piano": piano, "old": withStatus(dbo4calendarius.HappeningStatusCanceled, once("Off", today, "10:00", "", "10:15"))})
+	ctx := facade.WithSneatDB(t.Context(), env.db)
+	user := facade.NewContextWithUserID(ctx, envMember)
+	c, _ := fakeCalendarService()
+	cmd := dto4calendarius.CalendarCommand{Action: "status", EntireSpace: true}
+	cmd.SpaceID = envSpace
+	preview, err := c.Command(user, cmd)
+	require.NoError(t, err)
+	require.Contains(t, preview.Paused, "Orphan")
+	require.Len(t, preview.Warnings, 1)
+	require.Contains(t, preview.Warnings[0], "Invalid")
+	cmd.Action = "apple_create"
+	refused, err := c.Command(user, cmd)
+	require.NoError(t, err)
+	require.Contains(t, refused.Problem, "Orphan")
+	require.Empty(t, refused.IssuedURL)
+	cmd.EntireSpace = false
+	cmd.HappeningIDs = []string{"zero", "piano", "piano", "old"}
+	env.db.failRead = func(collection string) error {
+		if collection == "query" {
+			return errors.New("must not scan Space")
+		}
+		return nil
+	}
+	created, err := c.Command(user, cmd)
+	require.NoError(t, err)
+	k := feedToken(t, created.IssuedURL)
+	snap, err := c.Subscription(ctx, k, time.Now())
+	require.NoError(t, err)
+	require.InDelta(t, 30, strings.Count(snap.Body, "BEGIN:VEVENT"), 1)
+	env.db.failRead = nil
+	cmd.Action = "status"
+	state, err := c.Command(user, cmd)
+	require.NoError(t, err)
+	require.Empty(t, state.Paused)
+}
+
+func TestMissingCalendarAuthorityAndLimits(t *testing.T) {
+	env := newCalendarEnv(t)
+	env.setSpace(envSpace, calendarZone)
+	ctx := facade.WithSneatDB(t.Context(), env.db)
+	user := facade.NewContextWithUserID(ctx, envMember)
+	c, _ := fakeCalendarService()
+	cmd := dto4calendarius.CalendarCommand{Action: "apple_create", EntireSpace: true}
+	cmd.SpaceID = envSpace
+	env.db.failRead = func(col string) error {
+		if col == "users" {
+			return errors.New("unavailable")
+		}
+		return nil
+	}
+	_, err := c.Command(user, cmd)
+	require.Error(t, err)
+	env.db.failRead = nil
+	env.setSpace(envSpace, nil)
+	noProof, err := c.Command(user, cmd)
+	require.NoError(t, err)
+	require.NotEmpty(t, noProof.Problem)
+	env.setSpace(envSpace, calendarZone)
+	env.calendarContact(envSpace, envMember, "x")
+	refused, err := c.Command(user, cmd)
+	require.NoError(t, err)
+	require.NotEmpty(t, refused.Problem)
+	env.set(dbo4userus.NewUserKey(envMember), map[string]any{})
+	refused, err = c.Command(user, cmd)
+	require.NoError(t, err)
+	require.NotEmpty(t, refused.Problem)
+	env.set(dbo4userus.NewUserKey(envMember), map[string]any{"status": "active", "spaceIDs": []string{string(envSpace)}, "spaces": map[string]any{string(envSpace): map[string]any{"userContactID": "missing"}}})
+	refused, err = c.Command(user, cmd)
+	require.NoError(t, err)
+	require.NotEmpty(t, refused.Problem)
+	env.setSpace(envSpace, func(s *dbo4spaceus.SpaceDbo) { calendarZone(s); s.UserIDs = append(s.UserIDs, "missing") })
+	refused, err = c.Command(facade.NewContextWithUserID(ctx, "missing"), cmd)
+	require.NoError(t, err)
+	require.NotEmpty(t, refused.Problem)
+	for i := 0; i <= 10; i++ {
+		sid := coretypes.SpaceID(fmt.Sprintf("test%d", i))
+		env.setSpace(sid, calendarZone)
+		env.calendarContact(sid, envMember, "b")
+		cmd.SpaceID = sid
+		result, err := c.Command(user, cmd)
+		require.NoError(t, err)
+		if i == 10 {
+			require.Contains(t, result.Problem, "10")
+			require.Empty(t, result.IssuedURL)
+		} else {
+			require.NotEmpty(t, result.IssuedURL)
+		}
+	}
+}
+func TestPublicationRejectsPartialReads(t *testing.T) {
+	env := newCalendarEnv(t)
+	env.setSpace(envSpace, calendarZone)
+	env.setHappenings(happenings{"piano": weekly("Private piano", "10:00", "10:45", "fr")})
+	ctx := facade.WithSneatDB(t.Context(), env.db)
+	user := facade.NewContextWithUserID(ctx, envMember)
+	c, _ := fakeCalendarService()
+	cmd := dto4calendarius.CalendarCommand{Action: "apple_create", EntireSpace: true}
+	cmd.SpaceID = envSpace
+	created, err := c.Command(user, cmd)
+	require.NoError(t, err)
+	k := feedToken(t, created.IssuedURL)
+	for _, collection := range []string{"days", "ext"} {
+		reads := 0
+		env.db.failRead = func(col string) error {
+			if col == collection {
+				reads++
+				if col != "ext" || reads == 2 {
+					return errors.New("unavailable")
+				}
+			}
+			return nil
+		}
+		snapshot, err := c.Subscription(ctx, k, time.Now())
+		require.Error(t, err, collection)
+		require.Empty(t, snapshot)
+	}
 }

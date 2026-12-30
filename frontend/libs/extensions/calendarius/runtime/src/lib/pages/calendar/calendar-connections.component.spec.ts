@@ -14,7 +14,7 @@ const status = {
     {
       id: "piano",
       title: "Private piano",
-      start: "2026-03-08T10:00:00+00:00",
+      start: "2026-03-08T10:00:00Z",
       end: "2026-03-08T11:00:00+00:00",
     },
   ],
@@ -69,6 +69,7 @@ describe("Private subscriptions", () => {
     click("Preview");
     expect(page.textContent).not.toContain("Private piano");
     expect(page.textContent).toContain("Busy");
+    expect(page.textContent).not.toContain("UTCZ");
     expect(post).toHaveBeenCalledTimes(1);
     const pending = new Subject<unknown>();
     post.mockReturnValueOnce(pending);
@@ -142,6 +143,22 @@ describe("Private subscriptions", () => {
       action: "apple_remove",
     });
     expect(page.textContent).toContain("Link revoked");
+  });
+  it("revokes a former Space link without changing the current selection", () => {
+    const { post, click, page } = render();
+    post.mockReturnValueOnce(
+      of({ ...status, apple, otherLinks: [{ spaceID: "old", id: "former" }] }),
+    );
+    click("Calendars");
+    click("Revoke link for");
+    click("Revoke link");
+    expect(post.mock.calls.at(-1)?.[1]).toEqual({
+      spaceID: "old",
+      connectionID: "former",
+      action: "apple_remove",
+    });
+    expect(page.textContent).toContain("Link active");
+    expect(page.textContent).not.toContain("My links in other Spaces");
   });
   it("clears private results on account or Space changes", () => {
     const { post, page, click, check, fixture, set, authUser } = render();

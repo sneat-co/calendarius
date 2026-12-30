@@ -56,6 +56,7 @@ type agenda struct {
 	// fallback is the zone of events that have none.
 	fallback *time.Location
 
+	ambiguous  map[string]string
 	publishing bool
 	items      []agendaItem
 	unreadable []dto4calendarius.AgendaUnreadable
@@ -83,9 +84,6 @@ type agendaSlot struct {
 // ones, which need the calendar days.
 func (a *agenda) addHappening(eventID string, happening *dbo4calendarius.HappeningBase) (weekly []agendaSlot) {
 	if happening.Status == dbo4calendarius.HappeningStatusDeleted || happening.Status == dbo4calendarius.HappeningStatusArchived {
-		return nil
-	}
-	if a.publishing && (happening.Status != dbo4calendarius.HappeningStatusActive || happening.Cancellation != nil) {
 		return nil
 	}
 	if len(happening.Slots) == 0 {
@@ -345,6 +343,10 @@ func (a *agenda) mayTouch(happening *dbo4calendarius.HappeningDbo) bool {
 }
 
 func (a *agenda) addTimed(s agendaSlot, localDate string, start, end time.Time) {
+	if a.publishing && !end.After(start) {
+		a.addUnreadable(s.eventID, s.title, localDate, agendaBadLength)
+		return
+	}
 	// An event without a length is on at its start.
 	if !start.Before(a.end) || (start.Before(a.start) && !end.After(a.start)) {
 		return

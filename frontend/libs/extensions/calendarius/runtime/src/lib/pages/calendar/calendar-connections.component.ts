@@ -24,7 +24,13 @@ interface Choice {
   start: string;
   end: string;
 }
+interface OtherLink {
+  id: string;
+  spaceID: string;
+}
 interface Status {
+  otherLinks?: OtherLink[];
+  paused?: string;
   appleAvailable: boolean;
   apple?: {
     id: string;
@@ -51,9 +57,16 @@ export class CalendarConnectionsComponent implements OnDestroy {
   readonly spaceID = input.required<string>();
   readonly spaceTitle = input<string>();
   private readonly api = inject(SneatApiService);
+  private readonly auth = inject(SneatAuthStateService);
   private readonly owner = toSignal(
-    inject(SneatAuthStateService).authUser.pipe(map((user) => user?.uid)),
+    this.auth.authUser.pipe(map((user) => user?.uid)),
   );
+  protected readonly account = toSignal(
+    this.auth.authUser.pipe(
+      map((user) => user?.email || user?.displayName || user?.uid),
+    ),
+  );
+  protected readonly other = signal<OtherLink | undefined>(undefined);
   protected readonly signedIn = computed(() => !!this.owner());
   private readonly trigger =
     viewChild.required<ElementRef<HTMLButtonElement>>("trigger");
@@ -92,6 +105,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
   }
   public clear() {
     this.problemBeforeReload = undefined;
+    this.other.set(undefined);
     this.request?.unsubscribe();
     this.expanded.set(false);
     this.busy.set(false);
@@ -118,6 +132,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.problem.set("");
     this.notice.set("");
     if (phase !== "issued") this.issued.set("");
+    if (phase !== "remove") this.other.set(undefined);
     this.phase.set(phase);
     requestAnimationFrame(() => this.heading()?.nativeElement.focus());
   }
@@ -136,7 +151,13 @@ export class CalendarConnectionsComponent implements OnDestroy {
   protected time(iso: string) {
     return iso.length === 10
       ? iso
-      : iso.slice(0, 16).replace("T", " ") + " UTC" + iso.slice(19);
+      : iso.slice(0, 16).replace("T", " ") +
+          " UTC" +
+          (iso.endsWith("Z") ? "" : iso.slice(19));
+  }
+  protected removeOther(link: OtherLink) {
+    this.other.set(link);
+    this.step("remove");
   }
   protected send(action: Action) {
     const spaceID = this.spaceID(),
@@ -153,12 +174,14 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.problem.set("");
     this.notice.set("");
     this.issued.set("");
+    const removing = action === "apple_remove" ? this.other() : undefined;
     const call: Observable<Status> = this.api.post("calendar/connections", {
-      spaceID,
+      spaceID: removing?.spaceID ?? spaceID,
       action,
-      connectionID: current?.id,
+      connectionID: removing?.id ?? current?.id,
       ...(action === "apple_create" || action === "apple_rotate"
         ? {
+            entireSpace: this.all(),
             showTitle: this.titles(),
             happeningIDs: this.all() ? [] : this.selected(),
           }
@@ -186,7 +209,11 @@ export class CalendarConnectionsComponent implements OnDestroy {
           this.status.update((previous) => ({
             ...previous,
             ...value,
-            apple: value.apple,
+            apple: removing ? previous?.apple : value.apple,
+            otherLinks: previous?.otherLinks?.filter(
+              (link) => link.id !== removing?.id,
+            ),
+            paused: removing ? previous?.paused : undefined,
           }));
           this.issued.set(issuedURL ?? "");
           this.step(issuedURL ? "issued" : "status");
@@ -198,7 +225,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
       },
       error: () => {
         this.busy.set(false);
-        if (action !== "status")
+        if (action !== "status" && !removing)
           this.problemBeforeReload = { id: current?.id, phase: this.phase() };
         this.problem.set(
           "Couldn’t confirm the connection. Check your access and reload its status before trying again.",

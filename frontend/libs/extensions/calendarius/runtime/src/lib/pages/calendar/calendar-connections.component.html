@@ -18,6 +18,7 @@
     <h2 #heading tabindex="-1">
       {{ spaceTitle() || "This Space" }} · Apple Calendar
     </h2>
+    <p>Signed in as {{ account() }}</p>
     @if (status(); as state) {
       @if (!state.appleAvailable) {
         <p>
@@ -28,15 +29,37 @@
         @if (state.problem) {
           <p role="alert">{{ state.problem }}</p>
         }
+        @if (state.paused) {
+          <p role="alert">{{ state.paused }}</p>
+        }
         @for (warning of state.warnings; track $index) {
           <p>Skipped {{ warning }}. Check the happening to include it.</p>
         }
         @switch (phase()) {
           @case ("status") {
+            @if (state.otherLinks?.length) {
+              <details>
+                <summary>My links in other Spaces</summary>
+                @for (link of state.otherLinks; track link.id) {
+                  <button
+                    type="button"
+                    class="danger"
+                    [disabled]="busy()"
+                    (click)="removeOther(link)"
+                  >
+                    Revoke link for Space {{ link.spaceID }}…
+                  </button>
+                }
+              </details>
+            }
             @if (state.apple; as apple) {
               <p>
-                <strong>Link active</strong> ·
-                {{ apple.showTitle ? "Titles and times" : "Busy only" }} ·
+                <strong>{{
+                  state.paused || state.problem
+                    ? "Check this link"
+                    : "Link active"
+                }}</strong>
+                · {{ apple.showTitle ? "Titles and times" : "Busy only" }} ·
                 {{
                   apple.happeningIDs?.length
                     ? apple.happeningIDs?.length + " selected"
@@ -48,8 +71,9 @@
                   apple.lastFetch
                     ? "Last recorded fetch at " + apple.lastFetch
                     : "No fetch recorded"
-                }}. Recorded at most once an hour. Apple decides when to refresh
-                and may still show older entries.
+                }}. Only one fetch per hour is recorded across all your Spaces.
+                A missing time does not mean the link failed. Apple decides when
+                to refresh and may still show older entries.
               </p>
               <button
                 type="button"
@@ -228,7 +252,8 @@
           }
           @case ("remove") {
             <p>
-              Stop updates on all devices using this link? Remove the
+              Stop updates on all devices using this link for
+              {{ other()?.spaceID || spaceTitle() || "this Space" }}? Remove the
               subscription in Apple Calendar too. Previously downloaded entries
               may remain.
             </p>

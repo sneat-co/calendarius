@@ -70,10 +70,10 @@ func (c CalendarConnections) Subscription(ctx context.Context, token string, now
 		}
 		f := &p.Feeds[i]
 		params := dal4spaceus.NewSpaceWorkerParams(user, loc.SpaceID)
-		err = params.RequireSpaceMember(ctx, tx)
+		membership, err := publicationMembership(ctx, tx, params)
 		var events []icalendar.Event
 		switch {
-		case errors.Is(err, dal4spaceus.ErrNotSpaceMember):
+		case errors.Is(err, dal4spaceus.ErrNotSpaceMember) || err == nil && membership != f.Authority:
 			// A complete, empty publication removes this Space on client refresh.
 			// Authorization is checked on every subsequent fetch too.
 		case err != nil:
@@ -81,26 +81,33 @@ func (c CalendarConnections) Subscription(ctx context.Context, token string, now
 		default:
 			a, err := publicationAgenda(ctx, tx, params, *f, now)
 			if err == nil {
-				events, err = publicationEvents(a.items, *f)
+				events, err = a.forPublication(*f)
 			}
 			if err != nil {
 				return errPrivateCalendar
 			}
 		}
-		out.Body, _ = icalendar.Encode(events, now)
-		stable, _ := icalendar.Encode(events, time.Unix(0, 0))
-		out.ETag = fmt.Sprintf("W/\"%x\"", sha256.Sum256([]byte(stable)))
-		if now.Sub(p.LastFetchWrite) >= time.Hour {
+		out, err = encodeSnapshot(events, now, icalendar.Encode)
+		if err == nil && now.Sub(p.LastFetchWrite) >= time.Hour {
 			f.LastFetch = now.UTC().Format(time.RFC3339)
 			p.LastFetchWrite = now.UTC()
 			return c.save(ctx, tx, p)
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return CalendarSnapshot{}, err
 	}
 	return out, nil
+}
+
+func encodeSnapshot(events []icalendar.Event, now time.Time, encode func([]icalendar.Event, time.Time) (string, bool)) (CalendarSnapshot, error) {
+	body, ok := encode(events, now)
+	stable, valid := encode(events, time.Unix(0, 0))
+	if !ok || !valid {
+		return CalendarSnapshot{}, errPrivateCalendar
+	}
+	return CalendarSnapshot{Body: body, ETag: fmt.Sprintf("W/\"%x\"", sha256.Sum256([]byte(stable)))}, nil
 }
 
 func publicationAgenda(ctx context.Context, tx dal.ReadTransaction, params *dal4spaceus.SpaceWorkerParams, sel feedSelection, now time.Time) (*agenda, error) {
@@ -115,10 +122,7 @@ func publicationAgenda(ctx context.Context, tx dal.ReadTransaction, params *dal4
 	today := now.In(zone).Format(time.DateOnly)
 	a := agendaInZone(dto4calendarius.AgendaRequest{From: addDays(today, -30), To: addDays(today, 180)}, zone, tz.Iana)
 	a.publishing = true
-	if err = a.readRecurring(ctx, tx, sel.SpaceID); err != nil {
-		return nil, err
-	}
-	if err = a.readSingles(ctx, tx, sel.SpaceID); err != nil {
+	if err = a.readPublication(ctx, tx, sel); err != nil {
 		return nil, err
 	}
 	a.sort()

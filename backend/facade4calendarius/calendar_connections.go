@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -36,6 +35,7 @@ type CalendarConnections struct {
 }
 
 type feedSelection struct {
+	Authority    calendarMembership
 	SpaceID      coretypes.SpaceID
 	ID           string
 	Digest       [32]byte
@@ -139,65 +139,98 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 	user := ctx.User()
 	err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		result = dto4calendarius.CalendarConnections{AppleAvailable: true}
-		if r.Action != "apple_remove" {
-			params := dal4spaceus.NewSpaceWorkerParams(user, r.SpaceID)
-			if err := params.RequireSpaceMember(ctx, tx); err != nil {
-				return err
-			}
-			if params.Space.Data.Timezone == nil || params.Space.Data.Timezone.Iana == "" {
-				result.Problem = "Choose a time zone for this Space before publishing."
-			} else if r.Action == "status" {
-				schedule, readErr := publicationAgenda(ctx, tx, params, feedSelection{SpaceID: r.SpaceID}, time.Now())
-				if readErr != nil {
-					result.Problem = "Cannot load the schedule. Check the Space time zone and try again. Devices may still show older entries."
-				} else {
-					schedule.preview(&result)
-				}
-			}
-		}
 		p, err := c.load(ctx, tx, user.GetUserID())
 		if err != nil {
 			return err
 		}
 		i := p.feed(r.SpaceID)
-		if r.Action != "status" {
-			if r.Action != "apple_remove" && result.Problem != "" {
-				return nil
-			}
-			if r.Action == "apple_create" {
-				if i >= 0 || r.ConnectionID != "" {
-					return facade.ErrConflict
-				}
-				p.Feeds = append(p.Feeds, feedSelection{SpaceID: r.SpaceID})
-				i = len(p.Feeds) - 1
-			} else if i < 0 || p.Feeds[i].ID != r.ConnectionID {
+		if r.Action == "apple_remove" {
+			if i < 0 || p.Feeds[i].ID != r.ConnectionID {
 				return facade.ErrConflict
 			}
-			if r.Action == "apple_remove" {
-				p.Feeds = slices.Delete(p.Feeds, i, i+1)
-				return c.save(ctx, tx, p)
-			}
-			if slices.ContainsFunc(r.HappeningIDs, func(id string) bool { return strings.TrimSpace(id) == "" || len(id) > 256 }) {
-				return facade.ErrBadRequest
-			}
-			f := &p.Feeds[i]
-			f.ShowTitle, f.HappeningIDs = r.ShowTitle, r.HappeningIDs
-			result.IssuedURL, err = c.issue(user.GetUserID(), f)
-			if err != nil {
-				return err
-			}
-			if err = c.save(ctx, tx, p); err != nil {
-				return err
-			}
+			p.Feeds = slices.Delete(p.Feeds, i, i+1)
+			return c.save(ctx, tx, p)
 		}
-		if i >= 0 {
-			f := p.Feeds[i]
-			result.Apple = &dto4calendarius.Subscription{ID: f.ID, ShowTitle: f.ShowTitle, HappeningIDs: f.HappeningIDs, LastFetch: f.LastFetch}
+		var sel = feedSelection{SpaceID: r.SpaceID, HappeningIDs: r.HappeningIDs, ShowTitle: r.ShowTitle}
+		if r.Action == "status" {
+			for j, f := range p.Feeds {
+				if i == j {
+					sel = f
+					result.Apple = f.summary()
+				} else {
+					result.OtherLinks = append(result.OtherLinks, dto4calendarius.OtherLink{ID: f.ID, SpaceID: string(f.SpaceID)})
+				}
+			}
+		} else if r.Action == "apple_create" {
+			if i >= 0 || r.ConnectionID != "" {
+				return facade.ErrConflict
+			}
+			if len(p.Feeds) >= 10 {
+				result.Problem = "You already have 10 calendar links. Revoke one before adding another."
+				return nil
+			}
+		} else if i < 0 || p.Feeds[i].ID != r.ConnectionID {
+			return facade.ErrConflict
 		}
-		return nil
+		params := dal4spaceus.NewSpaceWorkerParams(user, r.SpaceID)
+		membership, accessErr := publicationMembership(ctx, tx, params)
+		if accessErr != nil {
+			if r.Action != "status" && !errors.Is(accessErr, dal4spaceus.ErrNotSpaceMember) {
+				return errPrivateCalendar
+			}
+			if r.Action != "status" && !slices.Contains(params.Space.Data.UserIDs, user.GetUserID()) {
+				return accessErr
+			}
+			result.Problem = "Cannot verify continuous membership. Check your Space access. Existing links may be revoked below."
+			return nil
+		}
+		if params.Space.Data.Timezone == nil || params.Space.Data.Timezone.Iana == "" {
+			result.Problem = "Choose a time zone for this Space before publishing."
+			return nil
+		}
+		if r.Action == "status" && i >= 0 && sel.Authority != membership {
+			result.Paused = "Access changed. Replace this link to resume sharing."
+		}
+		sel.Authority = membership
+		selection := sel
+		if r.Action == "status" {
+			selection.HappeningIDs = nil
+		}
+		schedule, readErr := publicationAgenda(ctx, tx, params, selection, time.Now())
+		if readErr != nil {
+			result.Problem = "Cannot load the schedule. Check the Space time zone and try again. Devices may still show older entries."
+			return nil
+		}
+		if r.Action == "status" {
+			schedule.preview(&result)
+		}
+		if _, previewErr := schedule.forPublication(sel); previewErr != nil {
+			result.Paused = previewErr.Error()
+			if r.Action != "status" {
+				result.Problem = result.Paused
+			}
+			return nil
+		}
+		if r.Action == "status" {
+			return nil
+		}
+		result.IssuedURL, err = c.issue(user.GetUserID(), &sel)
+		if err != nil {
+			return err
+		}
+		if i < 0 {
+			p.Feeds = append(p.Feeds, sel)
+		} else {
+			p.Feeds[i] = sel
+		}
+		result.Apple = sel.summary()
+		return c.save(ctx, tx, p)
 	})
 	if err != nil {
 		return dto4calendarius.CalendarConnections{}, err
 	}
 	return result, nil
+}
+func (f feedSelection) summary() *dto4calendarius.Subscription {
+	return &dto4calendarius.Subscription{ID: f.ID, ShowTitle: f.ShowTitle, HappeningIDs: f.HappeningIDs, LastFetch: f.LastFetch}
 }

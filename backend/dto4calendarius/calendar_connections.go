@@ -3,12 +3,14 @@ package dto4calendarius
 import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/strongo/validation"
+	"strings"
 )
 
 type CalendarCommand struct {
 	dto4spaceus.SpaceRequest
 	Action       string `json:"action"`
 	ConnectionID string `json:"connectionID,omitempty"`
+	EntireSpace  bool   `json:"entireSpace,omitempty"`
 	// The default is Busy. Details requires an explicit confirmation.
 	ShowTitle    bool     `json:"showTitle,omitempty"`
 	HappeningIDs []string `json:"happeningIDs,omitempty"`
@@ -21,6 +23,14 @@ func (r CalendarCommand) Validate() error {
 	if len(r.HappeningIDs) > 50 || len(r.ConnectionID) > 100 {
 		return validation.NewErrBadRequestFieldValue("connectionID", "invalid selection")
 	}
+	if (r.Action == "apple_create" || r.Action == "apple_rotate") && r.EntireSpace == (len(r.HappeningIDs) > 0) {
+		return validation.NewErrBadRequestFieldValue("entireSpace", "choose the Space or specific happenings")
+	}
+	for _, id := range r.HappeningIDs {
+		if len(id) > 256 || strings.TrimSpace(id) == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\x00") {
+			return validation.NewErrBadRequestFieldValue("happeningIDs", "invalid happening")
+		}
+	}
 	switch r.Action {
 	case "status", "apple_create", "apple_rotate", "apple_remove":
 		return nil
@@ -32,6 +42,8 @@ func (r CalendarCommand) Validate() error {
 // CalendarConnections contains no provider grants or reusable subscription
 // links. A fresh Apple URL is disclosed once on issue or rotation.
 type CalendarConnections struct {
+	OtherLinks     []OtherLink      `json:"otherLinks,omitempty"`
+	Paused         string           `json:"paused,omitempty"`
 	Zone           string           `json:"zone,omitempty"`
 	From           string           `json:"from,omitempty"`
 	To             string           `json:"to,omitempty"`
@@ -41,6 +53,11 @@ type CalendarConnections struct {
 	Apple          *Subscription    `json:"apple,omitempty"`
 	IssuedURL      string           `json:"issuedURL,omitempty"`
 	Problem        string           `json:"problem,omitempty"`
+}
+
+type OtherLink struct {
+	ID      string `json:"id"`
+	SpaceID string `json:"spaceID"`
 }
 
 type CalendarChoice struct {

@@ -180,7 +180,7 @@ func (a *agenda) readRecurring(ctx context.Context, tx dal.ReadTransaction, spac
 // Events. Each has equality conditions or a range on one field, so all of them
 // use Firestore's automatic indexes. The others check the status afterwards,
 // because a condition beside a range would need a composite index.
-func (a *agenda) readSingles(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) error {
+func (a *agenda) singleQueries(spaceID coretypes.SpaceID) []dal.IQueryBuilder {
 	from := func() dal.IQueryBuilder {
 		return dal.NewQueryBuilder(dal.From(happeningsCollectionRef(spaceID)))
 	}
@@ -201,8 +201,11 @@ func (a *agenda) readSingles(ctx context.Context, tx dal.ReadTransaction, spaceI
 	for dates := range slices.Chunk(datesBetween(a.firstDate, a.lastDate), agendaDatesPerQuery) {
 		queries = append(queries, from().WhereArrayContainsAny("dates", dates))
 	}
+	return queries
+}
+func (a *agenda) readSingles(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID) error {
 	happenings := make(map[string]*dbo4calendarius.HappeningDbo)
-	for _, query := range queries {
+	for _, query := range a.singleQueries(spaceID) {
 		q := query.SelectIntoRecord(func() record.Record {
 			return record.NewRecordWithIncompleteKey(happeningsCollection, reflect.String, new(dbo4calendarius.HappeningDbo))
 		})
