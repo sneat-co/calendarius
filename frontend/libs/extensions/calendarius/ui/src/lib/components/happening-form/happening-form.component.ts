@@ -44,6 +44,7 @@ import { RoutingState } from '@sneat/core';
 import { HappeningType, IHappeningContext, IHappeningDbo, IHappeningSlotWithID, mergeValuesWithIDs, WeekdayCode2 } from '@sneat/extension-calendarius-contract';
 import { SpaceComponentBaseParams } from '@sneat/space-components';
 import { takeUntil } from 'rxjs';
+import { HappeningRsvpComponent } from '../happening-rsvp/happening-rsvp.component';
 import { HappeningTitleModalComponent } from '../../modals/happening-title-modal/happening-title-modal.component';
 import { HappeningParticipantsComponent } from '../happening-participants/happening-participants.component';
 import { HappeningSlotFormComponent } from '../happening-slot-form/happening-slot-form.component';
@@ -60,6 +61,7 @@ import { WithSpaceInput } from '@sneat/space-services';
 
 @Component({
   imports: [
+    HappeningRsvpComponent,
     ReactiveFormsModule,
     HappeningServiceModule,
     HappeningParticipantsComponent,
@@ -201,8 +203,10 @@ export class HappeningFormComponent
     event.stopPropagation();
     const modal = await this.modalController.create({
       component: HappeningTitleModalComponent,
+      backdropDismiss: false,
       componentProps: {
         happening: this.$happening(),
+        spaceTitle: this.$space()?.brief?.title ?? '',
       },
     });
     await modal.present();

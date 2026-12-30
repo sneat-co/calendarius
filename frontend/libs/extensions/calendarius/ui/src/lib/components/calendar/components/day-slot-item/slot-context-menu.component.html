@@ -35,6 +35,11 @@
       }
     </ion-item>
   } @else {
+    @if ($splitExpenseSource()) {
+      <ion-item button (click)="splitExpense($event)" [disabled]="$disabled()">
+        <ion-label>Split expense</ion-label>
+      </ion-item>
+    }
     @if (slotContext()?.happening?.brief?.type === "recurring") {
       <ion-item
         tappable

@@ -1,3 +1,4 @@
+import { HttpParams } from "@angular/common/http";
 import { Injectable, NgModule, inject, Injector } from "@angular/core";
 import { IFilter, SneatApiService } from "@sneat/api";
 import { dateToIso } from "@sneat/core";
@@ -48,6 +49,34 @@ export interface ICreateHappeningRequest {
 export interface IHappeningRequest extends ISpaceRequest {
   readonly happeningID: string;
   readonly happeningType?: string;
+}
+
+export interface IHappeningEditSchedule {
+  readonly startDate: string;
+  readonly startTime: string;
+  readonly endDate: string;
+  readonly endTime: string;
+}
+
+export interface IHappeningEditView extends IHappeningRequest {
+  readonly title: string;
+  readonly summary: string;
+  readonly description: string;
+  readonly scope: 'single' | 'series';
+  readonly revision: string;
+  readonly canEdit: boolean;
+  readonly canReschedule: boolean;
+  readonly reason?: string;
+  readonly schedule?: IHappeningEditSchedule;
+}
+
+export interface IHappeningEditRequest extends IHappeningRequest {
+  readonly revision: string;
+  readonly scope: IHappeningEditView['scope'];
+  readonly title?: string;
+  readonly summary?: string;
+  readonly description?: string;
+  readonly schedule?: IHappeningEditSchedule;
 }
 
 export interface IUpdateHappeningTextsRequest extends IHappeningRequest {
@@ -250,6 +279,27 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
       undefined,
       request,
     );
+  }
+
+  public getRsvpEvent(spaceID: string, happeningID: string): Observable<{ id: string; spaceID: string }> {
+    const space = encodeURIComponent(spaceID);
+    const event = encodeURIComponent(happeningID);
+    return this.sneatApiService.get(`api4eventius/spaces/${space}/events/${event}`);
+  }
+
+  public getHappeningEdit(request: IHappeningRequest): Observable<IHappeningEditView> {
+    const params = new HttpParams()
+      .set("spaceID", request.spaceID)
+      .set("happeningID", request.happeningID);
+    return this.sneatApiService.get("happenings/edit_details", params);
+  }
+
+  public previewHappeningEdit(request: IHappeningEditRequest): Observable<IHappeningEditView> {
+    return this.sneatApiService.post("happenings/review_edit", request);
+  }
+
+  public saveHappeningEdit(request: IHappeningEditRequest): Observable<IHappeningEditView> {
+    return this.sneatApiService.post("happenings/save_edit", request);
   }
 
   public updateHappeningTexts(

@@ -100,6 +100,34 @@ export class SlotContextMenuComponent extends WithSpaceInput {
 
   protected readonly $disabled = computed(() => !!this.$happeningState());
 
+  protected readonly $splitExpenseSource = computed(() => {
+    const space = this.$space();
+    const selected = this.slotContext();
+    const occurrenceDate = this.dateID();
+    const happeningID = selected?.happening.id;
+    if (!space?.id || !space.type || !happeningID || selected?.happening.space?.id !== space.id ||
+      !occurrenceDate || !/^\d{4}-\d{2}-\d{2}$/.test(occurrenceDate) || this.isCancelled || selected?.happening.dbo?.status === 'canceled') {
+      return undefined;
+    }
+    const slotID = selected.slot.id;
+    return { source: 'calendarius', happeningID, occurrenceDate, ...(slotID ? { slotID } : {}) };
+  });
+
+  protected async splitExpense(event: Event): Promise<void> {
+    event.preventDefault();
+    event.stopPropagation();
+    const source = this.$splitExpenseSource();
+    if (!source || this.$disabled()) {
+      return;
+    }
+    try {
+      await this.popoverController.dismiss();
+      await this.spaceNavService.navigateForwardToSpacePage(this.$space(), 'new-bill', { queryParams: source });
+    } catch (error) {
+      this.errorLogger.logError(error, 'Could not open Splitus');
+    }
+  }
+
   private readonly popoverController = inject(PopoverController);
   private readonly happeningService = inject(HappeningService);
   private readonly contactsSelectorService = inject(ContactsSelectorService);

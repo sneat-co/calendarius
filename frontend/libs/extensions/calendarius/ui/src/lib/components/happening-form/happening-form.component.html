@@ -88,6 +88,9 @@
         </ion-row>
       </ion-grid>
     }
+    @if ($mode() === 'edit' && $happening().dbo) {
+      <sneat-happening-rsvp [happening]="$happening()" />
+    }
   </ion-card>
 
   @if (happeningTitle.value) {

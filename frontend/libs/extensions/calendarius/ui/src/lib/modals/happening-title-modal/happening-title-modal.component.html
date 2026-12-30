@@ -1,63 +1,166 @@
 <ion-header>
-  <ion-toolbar color="light">
-    <ion-title>Edit happening</ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="close()">
-        <ion-icon name="close-outline" />
-      </ion-button>
-    </ion-buttons>
+  <ion-toolbar>
+    <ion-title
+      ><small>{{ spaceTitle() || "Calendar" }}</small
+      ><br />{{
+        saved()?.title || original()?.title || "Edit happening"
+      }}</ion-title
+    >
   </ion-toolbar>
 </ion-header>
 <ion-content>
-  <ion-item class="sneat-tiny-end-padding">
-    <ion-input
-      label="Title"
-      maxlength="100"
-      placeholder="required field - 100 characters max"
-      #titleInput
-      [formControl]="title"
-      [disabled]="$isSubmitting()"
-      (keyup.enter)="onEnter($event)"
-      type="text"
-    />
-  </ion-item>
-  <ion-item class="sneat-tiny-end-padding">
-    <ion-input
-      label="Summary"
-      type="text"
-      maxlength="200"
-      [formControl]="summary"
-      [disabled]="$isSubmitting()"
-      placeholder="optional - 200 characters max"
-    />
-  </ion-item>
-
-  <ion-item class="sneat-tiny-end-padding">
-    <ion-textarea
-      label="Description"
-      placeholder="optional"
-      autoGrow="true"
-      [formControl]="description"
-      [disabled]="$isSubmitting()"
-    />
-  </ion-item>
+  @if (error()) {
+    <p class="notice" role="alert">{{ error() }}</p>
+  }
+  @if (saved(); as happening) {
+    <p class="notice" role="status">Changes saved.</p>
+    <dl class="changes">
+      @if (happening.summary) {
+        <dt>Summary</dt>
+        <dd>{{ happening.summary }}</dd>
+      }
+      @if (happening.description) {
+        <dt>Description</dt>
+        <dd>{{ happening.description }}</dd>
+      }
+      @if (happening.schedule; as schedule) {
+        <dt>Starts</dt>
+        <dd>{{ schedule.startDate }} {{ schedule.startTime }}</dd>
+        <dt>Ends</dt>
+        <dd>{{ schedule.endDate }} {{ schedule.endTime }}</dd>
+      }
+    </dl>
+  } @else if (preview(); as happening) {
+    @if (happening.scope === "series") {
+      <p class="scope">These text changes apply to the entire series.</p>
+    }
+    @if (changes().length) {
+      <dl class="changes">
+        @for (change of changes(); track change.label) {
+          <dt>{{ change.label }}</dt>
+          <dd>
+            <span>Before</span> {{ change.before || "Empty" }}<br /><span
+              >After</span
+            >
+            {{ change.after || "Empty" }}
+          </dd>
+        }
+      </dl>
+    } @else {
+      <p class="notice">There are no changes to save.</p>
+    }
+  } @else if (original(); as happening) {
+    @if (happening.canEdit) {
+      <form [formGroup]="form" (ngSubmit)="review()">
+        <ion-item
+          ><ion-input
+            label="Title"
+            labelPlacement="stacked"
+            formControlName="title"
+            maxlength="100"
+            required
+        /></ion-item>
+        <ion-item
+          ><ion-input
+            label="Summary"
+            labelPlacement="stacked"
+            formControlName="summary"
+            maxlength="200"
+        /></ion-item>
+        <ion-item
+          ><ion-textarea
+            label="Description"
+            labelPlacement="stacked"
+            formControlName="description"
+            maxlength="5000"
+            [autoGrow]="true"
+        /></ion-item>
+        @if (happening.canReschedule) {
+          <div class="times">
+            <ion-item
+              ><ion-input
+                type="date"
+                label="Start date"
+                labelPlacement="stacked"
+                formControlName="startDate"
+            /></ion-item>
+            <ion-item
+              ><ion-input
+                type="time"
+                label="Start time"
+                labelPlacement="stacked"
+                formControlName="startTime"
+            /></ion-item>
+            <ion-item
+              ><ion-input
+                type="date"
+                label="End date"
+                labelPlacement="stacked"
+                formControlName="endDate"
+            /></ion-item>
+            <ion-item
+              ><ion-input
+                type="time"
+                label="End time"
+                labelPlacement="stacked"
+                formControlName="endTime"
+            /></ion-item>
+          </div>
+        }
+        @if (happening.scope === "series") {
+          <p class="scope">
+            Use the occurrence in the calendar to change one date or time.
+          </p>
+          <ion-item
+            ><ion-checkbox formControlName="series"
+              >Apply to the entire series</ion-checkbox
+            ></ion-item
+          >
+        }
+      </form>
+    } @else {
+      <p class="notice">{{ happening.reason }}</p>
+    }
+  }
+  @if (
+    (saved() || (original() && !original()?.canEdit)) && happening();
+    as current
+  ) {
+    <sneat-happening-rsvp [happening]="current" />
+  }
+  @if (busy()) {
+    <p class="notice" role="status">
+      <ion-spinner name="lines-small" />
+      {{ preview() ? "Saving changes" : "Loading" }}
+    </p>
+  }
 </ion-content>
 <ion-footer>
   <ion-toolbar>
-    <ion-buttons slot="end">
-      <ion-button fill="solid" color="primary" (click)="submit()">
-        @if ($isSubmitting()) {
-          <ion-spinner name="lines-small" slot="start" />
-          <ion-label>Saving changes...</ion-label>
-        } @else {
-          <ion-icon name="save-outline" slot="start" />
-          <ion-label>Save changes</ion-label>
+    <div class="actions">
+      @if (saved()) {
+        <ion-button (click)="finish()">Done</ion-button>
+      } @else {
+        <ion-button fill="clear" [disabled]="busy()" (click)="close()"
+          >Cancel</ion-button
+        >
+        @if (stale() || (!original() && !!error())) {
+          <ion-button [disabled]="busy()" (click)="reload()"
+            >Reload latest</ion-button
+          >
+        } @else if (preview()) {
+          <ion-button fill="outline" [disabled]="busy()" (click)="backToEdit()"
+            >Back to edit</ion-button
+          >
+          <ion-button [disabled]="busy() || !changes().length" (click)="save()"
+            >Save changes</ion-button
+          >
+        } @else if (original()?.canEdit) {
+          <ion-button [disabled]="busy()" (click)="review()"
+            >Review changes</ion-button
+          >
         }
-      </ion-button>
-      <ion-button (click)="close()">
-        <ion-icon name="close-outline" slot="start" />
-        <ion-label>Cancel</ion-label>
-      </ion-button>
-    </ion-buttons>
+      }
+    </div>
   </ion-toolbar>
 </ion-footer>
