@@ -59,6 +59,7 @@ describe('HappeningSlotFormComponent', () => {
         addSlot: vi.fn(() => EMPTY),
         updateSlot: vi.fn(() => EMPTY),
         adjustSlot: vi.fn(() => EMPTY),
+        saveSlotTiming: vi.fn(() => EMPTY),
       };
       Object.assign(
         fixture.debugElement.injector.get(HappeningService),
@@ -72,7 +73,7 @@ describe('HappeningSlotFormComponent', () => {
         repeats: type === 'single' ? 'once' : 'weekly',
         weekdays: type === 'single' ? undefined : ['mo'],
         start: { date: '2027-01-04', time: '18:00' },
-        end: { time: '19:00' },
+        end: { date: '2027-01-04', time: '19:00' },
       };
       const happening = {
         id: 'h1',
@@ -81,6 +82,7 @@ describe('HappeningSlotFormComponent', () => {
       };
       fixture.componentRef.setInput('$happening', happening);
       fixture.componentRef.setInput('slot', slot);
+      fixture.componentRef.setInput('revision', 'reviewed');
       fixture.detectChanges();
       component['timing'] = slot;
       const form = { isValid: false, isDurationValid: false };
@@ -90,6 +92,7 @@ describe('HappeningSlotFormComponent', () => {
         service.addSlot.mock.calls.length +
         service.updateSlot.mock.calls.length +
         service.adjustSlot.mock.calls.length +
+        service.saveSlotTiming.mock.calls.length +
         added.mock.calls.length;
       component['applyChanges']();
       component['addSlot']();
@@ -97,7 +100,27 @@ describe('HappeningSlotFormComponent', () => {
 
       form.isValid = form.isDurationValid = true;
       component['applyChanges']();
-      expect(saves()).toBeGreaterThan(0);
+      expect(saves()).toBe(1);
+      expect(service.saveSlotTiming).toHaveBeenCalledWith(expect.objectContaining({
+        slotID: 's1', revision: 'reviewed',
+        schedule: { startDate: '2027-01-04', startTime: '18:00', endDate: '2027-01-04', endTime: '19:00' },
+      }));
+      expect(service.updateSlot).not.toHaveBeenCalled();
+      expect(service.adjustSlot).not.toHaveBeenCalled();
     },
   );
+  it.each(['monthly', 'yearly'] as const)('does not save an unsupported existing %s slot', (repeats) => {
+    const service = { updateSlot: vi.fn(), adjustSlot: vi.fn() };
+    Object.assign(fixture.debugElement.injector.get(HappeningService), service);
+    fixture.componentRef.setInput('$happening', {
+      id: 'h1', space: { id: 'space1' }, brief: { type: 'recurring' },
+    });
+    fixture.componentRef.setInput('slot', { id: 's1', repeats });
+    fixture.componentRef.setInput('date', '2027-07-04');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Editing this repeat pattern is unavailable here.');
+    component['saveChanges']();
+    expect(service.updateSlot).not.toHaveBeenCalled();
+    expect(service.adjustSlot).not.toHaveBeenCalled();
+  });
 });

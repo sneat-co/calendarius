@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { Component, CUSTOM_ELEMENTS_SCHEMA, viewChild } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular';
@@ -61,6 +62,7 @@ describe('StartEndDatetimeFormComponent', () => {
     ['10:00', 1439, '09:59'],
   ])('ends an event at %s for %i minutes at %s', (start, minutes, end) => {
     fixture.componentRef.setInput('mode', 'single');
+    fixture.componentRef.setInput('date', undefined);
     fixture.componentRef.setInput('timing', {});
     component['startTime'].setValue(start);
     component['duration'].setValue(minutes);
@@ -259,10 +261,11 @@ describe('StartEndDatetimeFormComponent', () => {
     });
 
     // A single event has the date on which it ends, which the duration sets.
-    it('is not kept for a single event', () => {
+    it('recomputes the end day of a single event', () => {
       setUp('single');
+      component['startDate'].setValue('2027-05-01');
       component['onDurationChanged']();
-      expect(component.timing().end).toEqual({ time: '19:00' });
+      expect(component.timing().end).toEqual({ time: '19:00', date: '2027-05-01' });
     });
   });
 
@@ -290,6 +293,82 @@ describe('StartEndDatetimeFormComponent', () => {
     },
   );
 
+  it('shows the next day for an implicit overnight end and allows end time edits', () => {
+    fixture.componentRef.setInput('mode', 'single');
+    fixture.componentRef.setInput('date', undefined);
+    fixture.componentRef.setInput('timing', {
+      start: { date: '2027-01-04', time: '23:00' },
+      end: { time: '01:00' },
+    });
+    fixture.detectChanges();
+    expect(component['displayEndDate']()).toBe('2027-01-05');
+    expect(component['endTime'].enabled).toBe(true);
+    component['endTime'].setValue('23:30');
+    component['onEndTimeChanged']();
+    expect(component['displayEndDate']()).toBe('2027-01-04');
+  });
+
+  it('retains the independent end date when either clock changes on a 33-hour one-off', () => {
+    fixture.componentRef.setInput('mode', 'single');
+    fixture.componentRef.setInput('date', undefined);
+    fixture.componentRef.setInput('editableEndDate', true);
+    fixture.componentRef.setInput('timing', {
+      start: { date: '2027-06-05', time: '08:00' },
+      end: { date: '2027-06-06', time: '17:00' },
+    });
+    fixture.detectChanges();
+    expect(component['showsDurationOptions']()).toBe(false);
+    component['endTime'].setValue('17:15');
+    component['onEndTimeChanged']();
+    component['startTime'].setValue('08:15');
+    component['onStartTimeChanged']();
+    expect(component.timing()).toMatchObject({
+      start: { date: '2027-06-05', time: '08:15' },
+      end: { date: '2027-06-06', time: '17:15' },
+    });
+    component['startDate'].setValue('');
+    component['onStartDateChanged']();
+    expect(component.isValid).toBe(false);
+    component['startDate'].setValue('2027-06-04');
+    component['onStartDateChanged']();
+    expect(component.timing().end?.date).toBe('2027-06-06');
+  });
+
+  it('indexes the displayed end date when creating an implicit overnight slot', () => {
+    fixture.componentRef.setInput('mode', 'single');
+    fixture.componentRef.setInput('date', undefined);
+    fixture.componentRef.setInput('timing', {
+      start: { date: '2027-06-05', time: '23:00' },
+      end: { time: '01:00' },
+    });
+    fixture.detectChanges();
+    const emit = vi.spyOn(component.addClick, 'emit');
+    component['addSlot']();
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ end: { date: '2027-06-06', time: '01:00' } }));
+  });
+
+  it('renders the selected civil day and the next day for an overnight range', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ErrorLogger, useValue: {} },
+        { provide: ModalController, useValue: {} },
+      ],
+    }).overrideComponent(StartEndDatetimeFormComponent, {
+      set: { imports: [DatePipe], schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+    });
+    const shown = TestBed.createComponent(StartEndDatetimeFormComponent);
+    shown.componentRef.setInput('mode', 'single');
+    shown.componentRef.setInput('date', '2027-07-04');
+    shown.componentRef.setInput('timing', {
+      start: { date: '2027-07-04', time: '23:00' }, end: { time: '01:00' },
+    });
+    shown.detectChanges();
+    const rows = shown.nativeElement.querySelectorAll('.range-row');
+    expect(rows[0].textContent).toContain('Sun, 4 Jul');
+    expect(rows[1].textContent).toContain('Mon, 5 Jul');
+  });
+
   it.each(['recurring', 'single'] as const)(
     'shows a message about a wrong duration of a %s event',
     (mode) => {
@@ -301,7 +380,7 @@ describe('StartEndDatetimeFormComponent', () => {
           { provide: ModalController, useValue: {} },
         ],
       }).overrideComponent(StartEndDatetimeFormComponent, {
-        set: { imports: [], schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+        set: { imports: [DatePipe], schemas: [CUSTOM_ELEMENTS_SCHEMA] },
       });
       const shown = TestBed.createComponent(StartEndDatetimeFormComponent);
       shown.componentRef.setInput('mode', mode);

@@ -103,6 +103,37 @@ func prepareResponsibility(env *apiEnv) string {
 	return created.Responsibility.ID
 }
 
+var editQuery = url.Values{"spaceID": {string(envSpace)}, "happeningID": {"tennis"}}
+
+func prepareEdit(env *apiEnv) string {
+	response := env.mustCall(envMember, "GET /v0/happenings/edit_details", editQuery)
+	var reviewed struct{ Revision string }
+	require.NoError(env.t, json.Unmarshal(response.Body.Bytes(), &reviewed))
+	require.NotEmpty(env.t, reviewed.Revision)
+	return reviewed.Revision
+}
+
+func editBody(revision string) any {
+	return onTennis(map[string]any{"title": "Reviewed edit", "scope": "series", "revision": revision})
+}
+
+var slotTimingQuery = url.Values{"spaceID": {string(envSpace)}, "happeningID": {"swim"}, "slotID": {"s1"}}
+
+func prepareSlotTiming(env *apiEnv) string {
+	response := env.mustCall(envMember, "GET /v0/happenings/slot_timing", slotTimingQuery)
+	var view struct{ Revision, Reason string }
+	require.NoError(env.t, json.Unmarshal(response.Body.Bytes(), &view))
+	require.NotEmpty(env.t, view.Revision)
+	require.Empty(env.t, view.Reason)
+	return view.Revision
+}
+
+func slotTimingBody(revision string) any {
+	return map[string]any{"spaceID": envSpace, "happeningID": "swim", "slotID": "s1", "revision": revision,
+		"schedule": map[string]string{"startDate": "2026-09-08", "endDate": "2026-09-08", "startTime": "17:00", "endTime": "18:00"},
+	}
+}
+
 var contactBody = map[string]any{"contacts": []any{map[string]any{"id": "ck"}}}
 
 // accessCases has every registered route.
@@ -115,6 +146,11 @@ var accessCases = map[string]accessCase{
 			"type": "recurring", "status": "active", "title": "Secret chess", "slots": map[string]any{"s1": slotJSON("s1")},
 		}}),
 	},
+	"GET /v0/happenings/edit_details":            {body: accessBody(editQuery)},
+	"POST /v0/happenings/review_edit":            {prepare: prepareEdit, body: editBody},
+	"POST /v0/happenings/save_edit":              {prepare: prepareEdit, body: editBody},
+	"GET /v0/happenings/slot_timing":             {body: accessBody(slotTimingQuery)},
+	"POST /v0/happenings/slot_timing":            {prepare: prepareSlotTiming, body: slotTimingBody},
 	"POST /v0/happenings/update_happening_texts": {body: accessBody(onTennis(map[string]any{"title": "Secret squash"}))},
 	"DELETE /v0/happenings/delete_happening":     {body: accessBody(onTennis(nil))},
 	"DELETE /v0/happenings/delete_slot":          {body: accessBody(onTennis(map[string]any{"slotID": "s1"}))},
