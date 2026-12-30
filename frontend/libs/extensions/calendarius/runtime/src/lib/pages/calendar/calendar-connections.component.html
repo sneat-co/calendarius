@@ -69,7 +69,10 @@
                   } @else if (action === "stop_read") {
                     <p>
                       Hide all private Google events and end their manual links?
-                      Imported happenings and outgoing updates will stay.
+                      Imported happenings and outgoing updates will stay. Google
+                      keeps the permission for this account. To remove access,
+                      disconnect Google or remove access in your Google account.
+                      That can also stop outgoing updates.
                     </p>
                   } @else {
                     <p>
@@ -247,9 +250,16 @@
                     <button type="button" (click)="google('begin_read')">
                       Reconnect for viewing and reset selections
                     </button>
-                    <button type="button" (click)="confirmStop('stop_read')">
-                      Stop reading Google…
-                    </button>
+                    @if (g.connected || g.pending) {
+                      <button type="button" (click)="confirmStop('stop_read')">
+                        Stop reading Google…
+                      </button>
+                    } @else {
+                      <p>
+                        Disconnect Google to stop reading and revoke access.
+                        Imported happenings stay in their Spaces.
+                      </p>
+                    }
                   }
                   @if (g.connected || g.pending || g.reading) {
                     @if (g.otherSpaces) {
@@ -463,11 +473,26 @@
               {{ previewData()?.zone }}. The window rolls daily, from 30 days
               ago through 180 days ahead.
             </p>
+            @if (previewData()?.excludedCopies; as count) {
+              <p>
+                Hidden to avoid duplicates in Google Calendar · {{ count }}
+                {{ count === 1 ? "happening" : "happenings" }} in this preview.
+                You can change this on each linked happening.
+              </p>
+            }
             @if (example(); as ex) {
               <blockquote>
                 {{ titles() ? ex.title : "Busy"
                 }}<small>{{ time(ex.start) }} – {{ time(ex.end) }}</small>
               </blockquote>
+            } @else if (previewData()?.excludedCopies) {
+              <p>
+                {{
+                  previewData()?.more
+                    ? "No example to show from the first 100 happenings. Other entries may still be shared."
+                    : "No entries will be shared right now. New matching entries can still be shared."
+                }}
+              </p>
             } @else {
               <p>
                 Nothing scheduled yet. New entries that match your selection

@@ -46,6 +46,8 @@ interface Review {
 @Component({
   selector: "sneat-calendar-link",
   host: {
+    class: "ph-no-capture ph-mask",
+    "data-private": "",
     "(document:visibilitychange)": "visibility()",
     "(window:pagehide)": "clearPrivate()",
   },
