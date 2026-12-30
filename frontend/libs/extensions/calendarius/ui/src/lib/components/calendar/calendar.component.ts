@@ -112,10 +112,11 @@ export class CalendarComponent
       error: this.errorLogger.logErrorHandler('failed to get calendar filter'),
     });
 
-    this.calendarStateService.dateChanged.subscribe({
+    this.calendarStateService.dateChanged.pipe(takeUntil(this.destroyed$)).subscribe({
       next: (changed) => {
         const { date } = changed;
         this.$date.set(date);
+        this.dateChanged.emit(localDateToIso(date));
       },
     });
     setTimeout(() => this.$isWeekTabActivated.set(true), 500);
@@ -337,27 +338,12 @@ export class CalendarComponent
   }
 
   private changeBrowserURL(): void {
+    const url = new URL(location.href);
     if (this.$isToday()) {
-      history.replaceState(
-        history.state,
-        document.title,
-        window.location.href.replace(/&date=\d{4}-\d{2}-\d{2}/, ''),
-      );
+      url.searchParams.delete('date');
     } else {
-      const isoDate = `&date=${localDateToIso(this.$date())}`;
-      if (!window.location.href.includes('&date')) {
-        history.replaceState(
-          history.state,
-          document.title,
-          window.location.href + isoDate,
-        );
-      } else {
-        history.replaceState(
-          history.state,
-          document.title,
-          window.location.href.replace(/&date=\d{4}-\d{2}-\d{2}/, isoDate),
-        );
-      }
+      url.searchParams.set('date', localDateToIso(this.$date()));
     }
+    history.replaceState(history.state, document.title, url.href);
   }
 }

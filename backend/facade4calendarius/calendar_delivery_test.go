@@ -84,3 +84,10 @@ func TestFinalRevocationAttempt(t *testing.T) {
 	require.Empty(t, g.Delivery.Generation)
 	require.Equal(t, disconnectedWarning, g.Delivery.Problem)
 }
+
+func TestCalendarMidnightSkip(t *testing.T) {
+	zone, err := time.LoadLocation("America/Santiago")
+	require.NoError(t, err)
+	day := time.Date(2025, 9, 7, 0, 0, 0, 0, time.UTC)
+	require.Equal(t, "2025-09-07T01:00:00-03:00", civilBoundary(day, zone).Format(time.RFC3339))
+}

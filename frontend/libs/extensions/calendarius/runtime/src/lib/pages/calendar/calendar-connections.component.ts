@@ -11,6 +11,10 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
+import {
+  CalendarExternalComponent,
+  calendarViewID,
+} from "./calendar-external.component";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { SneatApiService } from "@sneat/api";
 import { SneatAuthStateService } from "@sneat/auth-core";
@@ -60,6 +64,7 @@ interface Status {
 
 @Component({
   selector: "sneat-calendar-connections",
+  imports: [CalendarExternalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./calendar-connections.component.html",
   styleUrl: "./calendar-connections.component.scss",
@@ -67,6 +72,13 @@ interface Status {
 export class CalendarConnectionsComponent implements OnDestroy {
   readonly spaceID = input.required<string>();
   readonly spaceTitle = input<string>();
+  readonly date = input("");
+  readonly tab = input("day");
+  protected revised(id: string) {
+    this.status.update((s) =>
+      s?.google ? { ...s, google: { ...s.google, id } } : s,
+    );
+  }
   private readonly api = inject(SneatApiService);
   private readonly auth = inject(SneatAuthStateService);
   private readonly owner = toSignal(
@@ -225,6 +237,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
     discover = false,
     preview = false,
     offset = 0,
+    quiet = false,
   ) {
     const spaceID = this.spaceID(),
       owner = this.owner(),
@@ -264,6 +277,10 @@ export class CalendarConnectionsComponent implements OnDestroy {
         if (this.spaceID() !== spaceID || this.owner() !== owner) return;
         this.busy.set(false);
         const { issuedURL, ...value } = result;
+        if (quiet) {
+          this.status.set(value);
+          return;
+        }
         if (action === "status" || !value.appleAvailable) {
           if (
             (discover || preview) &&
@@ -352,6 +369,14 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.problem.set("");
     this.notice.set("");
     this.busy.set(true);
+    if (
+      ["stop_read", "disconnect", "revoke_now", "finish"].includes(action) &&
+      typeof BroadcastChannel !== "undefined"
+    ) {
+      const channel = new BroadcastChannel("sneat-calendar-settings");
+      channel.postMessage(calendarViewID);
+      channel.close();
+    }
     const request: Observable<GoogleResult> = this.api.post("calendar/google", {
       action,
       spaceID,
@@ -371,6 +396,11 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.request = request.pipe(timeout(45000), take(1)).subscribe({
       next: (result) => {
         if (this.spaceID() !== spaceID || this.owner() !== owner) return;
+        if (!begin && typeof BroadcastChannel !== "undefined") {
+          const channel = new BroadcastChannel("sneat-calendar-settings");
+          channel.postMessage(calendarViewID);
+          channel.close();
+        }
         this.status.update((previous) =>
           previous ? { ...previous, google: result.status } : previous,
         );
