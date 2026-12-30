@@ -10,6 +10,7 @@ import {
 } from '@ionic/angular';
 import { SpaceServiceModule } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
+import { CalendarFileComponent } from './calendar-file.component';
 import { HappeningBasePage } from './happening-base-page';
 import {
   HappeningComponentBaseParams,
@@ -20,6 +21,7 @@ import {
 
 @Component({
   imports: [
+    CalendarFileComponent,
     HappeningServiceModule,
     HappeningFormComponent,
     HappeningComponentBaseParamsModule,

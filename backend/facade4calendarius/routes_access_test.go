@@ -107,6 +107,7 @@ var contactBody = map[string]any{"contacts": []any{map[string]any{"id": "ck"}}}
 
 // accessCases has every registered route.
 var accessCases = map[string]accessCase{
+	exportRoute: {body: accessBody(onTennis(nil))},
 	"GET /v0/happenings/agenda": {
 		body: accessBody(url.Values{"spaceID": {string(envSpace)}, "from": {"2026-09-07"}, "to": {"2026-09-13"}, "timeZone": {"Europe/Dublin"}}),
 	},
