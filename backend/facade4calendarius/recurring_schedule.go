@@ -353,12 +353,26 @@ func slotAdjustmentForWrite(day *dbo4calendarius.CalendarDayDbo, happeningID, sl
 
 // loadOccurrenceDay checks that (slotID, localDate) is an original occurrence
 // of the happening and loads its day record.
-func loadOccurrenceDay(txCtx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, slotID, localDate string) (o occurrenceDay, err error) {
-	if o, err = occurrenceSlot(params, slotID, localDate); err != nil {
-		return o, err
+func loadOccurrenceDay(txCtx context.Context, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams, slotID, localDate, requestID string) (o occurrenceDay, err error) {
+	o, occurrenceErr := occurrenceSlot(params, slotID, localDate)
+	if occurrenceErr != nil && !errors.Is(occurrenceErr, contract4calendarius.ErrOccurrenceNotFound) &&
+		!errors.Is(occurrenceErr, contract4calendarius.ErrRecurringHappeningNotFound) {
+		return o, occurrenceErr
 	}
 	if o.day, err = loadCalendarDay(txCtx, tx, params.Space.ID, localDate); err != nil {
 		return o, err
+	}
+	_, stored := o.day.Data.GetAdjustment(params.Happening.ID, slotID)
+	if occurrenceErr != nil {
+		// A recorded replay still succeeds after the series drops this date or
+		// slot. A live moved occurrence keeps its original identity.
+		if stored != nil && slices.Contains(stored.RequestIDs, requestID) {
+			o.adjustment = stored
+			return o, nil
+		}
+		if o.slot == nil || o.slot.Repeats != dbo4calendarius.RepeatPeriodWeekly || !dbo4calendarius.HasMovedDestination(stored, localDate) {
+			return o, occurrenceErr
+		}
 	}
 	o.adjustment = slotAdjustmentForWrite(o.day.Data, params.Happening.ID, slotID)
 	return o, nil
@@ -431,7 +445,7 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 // live leases are never refused for capacity, and neither grows the record
 // (a confirmed hold drops its expiresAt); a confirm of an expired lease is
 // checked as a new hold (checkNewHold), so a full day refuses it.
-// Ordinary calendar writes are not limited by them.
+// Destination moves use these budgets as well. Other ordinary writes do not.
 //
 // They bound what holds add, not what ordinary writes add: the ordinary
 // calendar data on the same record is not bounded per day (an occurrence
@@ -459,7 +473,7 @@ func reservationConflict(days []dbo4calendarius.CalendarDayEntry, reservation ca
 //
 // Index entries (Firestore: at most 40,000 per document; nothing is exempted
 // from automatic indexing, and day records have no composite indexes). What
-// this budgets is reservations: ordinary calendar writes do not consult it
+// this budgets is reservations and destination moves: other ordinary writes do not consult it
 // and can still bring a record toward 40,000 by themselves; bounding them is
 // https://github.com/sneat-co/calendarius/issues/228. The count is an upper
 // bound by indexEntries, which follows Firestore's documented single-field
@@ -564,7 +578,7 @@ func checkContact(contact dalrecord.Record, spaceID coretypes.SpaceID, contactID
 // storeCalendarDay saves a day record a reservation write changed (removing
 // holds or leases), or deletes it when nothing remains on it.
 func storeCalendarDay(ctx context.Context, tx dal.ReadwriteTransaction, day dbo4calendarius.CalendarDayEntry) error {
-	if len(day.Data.HappeningAdjustments) == 0 && len(day.Data.HappeningIDs) == 0 {
+	if len(day.Data.HappeningAdjustments) == 0 && len(day.Data.HappeningIDs) == 0 && len(day.Data.MovedHere) == 0 {
 		if err := tx.Delete(ctx, day.Key); err != nil {
 			return fmt.Errorf("failed to delete calendar day record: %w", err)
 		}
@@ -650,7 +664,7 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 	}
 	return f.recurringHappeningWorkerFor(ctx, write,
 		func(txCtx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4calendarius.HappeningWorkerParams) error {
-			o, err := loadOccurrenceDay(txCtx, tx, params, slotID, localDate)
+			o, err := loadOccurrenceDay(txCtx, tx, params, slotID, localDate, requestID)
 			if err != nil {
 				return err
 			}
@@ -665,10 +679,37 @@ func (f *RecurringScheduleFacade) mutateOccurrence(
 			if o.day.Data.PruneExpiredReservations(f.clock()) {
 				o.adjustment = slotAdjustmentForWrite(o.day.Data, happeningID, slotID)
 			}
+			oldDestination := moveDestination(o.adjustment, localDate)
+			if o.slot.TimeZone == "" {
+				if zone := moveFallback(agendaSpaceZone(params.Space.Data)); zone != nil {
+					o.loc = zone
+				}
+			}
 			if err = change(o.slot, o.loc, o.original, o.adjustment, params.UserID()); err != nil {
 				return err
 			}
+			explicitMove := action == RecurringWriteRescheduleOccurrence
+			newDestination := moveDestination(o.adjustment, localDate)
+			if explicitMove {
+				newDestination = requestedMoveDestination(o.adjustment, localDate)
+				if oldDestination != "" && newDestination == "" {
+					if _, scheduled := dbo4calendarius.WeeklyOccurrenceStart(o.slot, localDate, o.loc); !scheduled {
+						return contract4calendarius.ErrOccurrenceNotFound
+					}
+				}
+			}
 			o.adjustment.RequestIDs = calendariusmodels.AppendRequestID(o.adjustment.RequestIDs, requestID)
+			if oldDestination != "" || newDestination != "" {
+				if err = syncMovedOccurrence(txCtx, tx, params.Space.ID, happeningID, slotID, localDate, oldDestination, o.slot, o.adjustment, o.loc, explicitMove); err != nil {
+					return err
+				}
+				if !slices.Contains(o.day.Data.HappeningIDs, happeningID) {
+					o.day.Data.HappeningIDs = append(o.day.Data.HappeningIDs, happeningID)
+				}
+				if err = checkMoveDayCapacity(o.day.Data); err != nil {
+					return err
+				}
+			}
 			return saveCalendarDay(txCtx, tx, o.day, happeningID)
 		})
 }
@@ -715,18 +756,24 @@ func (f *RecurringScheduleFacade) RescheduleOccurrenceWithOptions(
 		return err
 	}
 	return f.mutateOccurrence(ctx, userID, spaceID, happeningID, slotID, localDate, requestID, RecurringWriteRescheduleOccurrence, options,
-		func(slot *dbo4calendarius.HappeningSlot, loc *time.Location, original time.Time, adjustment *dbo4calendarius.SlotAdjustment, _ string) error {
-			if shift := newStart.Sub(original).Abs(); shift > calendariusmodels.OccurrenceRescheduleMaxShift {
-				return fmt.Errorf("%w: reschedule moves the occurrence by %v, max %v",
-					calendariusmodels.ErrInvalidRecurringRequest, shift, calendariusmodels.OccurrenceRescheduleMaxShift)
+		func(slot *dbo4calendarius.HappeningSlot, loc *time.Location, _ time.Time, adjustment *dbo4calendarius.SlotAdjustment, _ string) error {
+			local := newStart.In(loc)
+			if local.Year() < 1 || local.Year() > 9999 {
+				return fmt.Errorf("%w: moved start date is outside the calendar", calendariusmodels.ErrInvalidRecurringRequest)
 			}
 			if err := calendariusmodels.ValidateOccurrenceStart(newStart, loc); err != nil {
 				return err
 			}
-			local := newStart.In(loc)
 			moved := *slot
+			moved.UTCOffset, moved.EndUTCOffset = "", ""
 			moved.Start = dbo4calendarius.DateTime{Date: local.Format(time.DateOnly), Time: local.Format("15:04")}
-			moved.End = dbo4calendarius.DateTime{Time: local.Add(dbo4calendarius.SlotDuration(slot)).Format("15:04")}
+			duration := dbo4calendarius.SlotDuration(slot)
+			end := local.Add(duration)
+			if end.Year() < 1 || end.Year() > 9999 || end.Second() != 0 || end.Nanosecond() != 0 {
+				return fmt.Errorf("%w: moved end must be a whole local minute in years 0001..9999", calendariusmodels.ErrInvalidRecurringRequest)
+			}
+			moved.DurationInMinutes = int(duration / time.Minute)
+			moved.End = dbo4calendarius.DateTime{Date: end.Format(time.DateOnly), Time: end.Format("15:04")}
 			moved.TimeZone = loc.String()
 			adjustment.Adjustment = &moved
 			adjustment.Cancellation = nil // rescheduling reinstates a cancelled occurrence

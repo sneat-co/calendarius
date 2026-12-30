@@ -152,7 +152,7 @@ func TestPrivateCalendarSubscription(t *testing.T) {
 	require.NotContains(t, withTitle.Body, "Holiday")
 	require.Equal(t, 2, strings.Count(withTitle.Body, "SUMMARY:Practice"))
 	require.NotEqual(t, withTitle.ETag, busy.ETag)
-	env.setDay("2026-03-30", "weekly", dbo4calendarius.SlotAdjustment{Adjustment: slotFor("2026-03-31", "12:00", "", "13:00")})
+	env.setIndexedAgendaMoves(movedAgendaFixture("weekly", "2026-03-30", "2026-03-31", "12:00", "13:00", "Europe/Dublin"))
 	moved, err := c.Subscription(ctx, k, now)
 	require.NoError(t, err)
 	require.Contains(t, moved.Body, "DTSTART:20260331T110000Z")
@@ -516,4 +516,131 @@ func TestBriefOnlyCalendar(t *testing.T) {
 	require.Contains(t, state.Paused, "legacy")
 	_, err = c.Subscription(ctx, k, time.Now())
 	require.Error(t, err)
+}
+
+func TestPublicationKeepsLongMoveIdentityAndElapsedTime(t *testing.T) {
+	const origin, destination, zone = "2026-01-04", "2026-11-01", "America/New_York"
+	env := newCalendarEnv(t)
+	env.setSpace(envSpace, calendarZone)
+	h := inZone(zone, weekly("Practice", "09:00", "10:00", "su"))
+	slot := h.Slots["s1"]
+	slot.Start.Date, slot.End.Date = origin, "2026-01-10"
+	env.setHappenings(happenings{"weekly": h})
+	ctx := facade.WithSneatDB(t.Context(), env.db)
+	c, _ := fakeCalendarService()
+	cmd := dto4calendarius.CalendarCommand{Action: "apple_create", EntireSpace: true}
+	cmd.SpaceID = envSpace
+	issued, err := c.Command(facade.NewContextWithUserID(ctx, envMember), cmd)
+	require.NoError(t, err)
+	k := feedToken(t, issued.IssuedURL)
+	january := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	october := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	before, err := c.Subscription(ctx, k, january)
+	require.NoError(t, err)
+	require.Contains(t, before.Body, "DTSTART:20260104T140000Z")
+	uid := func(body string) string {
+		_, suffix, found := strings.Cut(body, "\r\nUID:")
+		require.True(t, found)
+		line, _, _ := strings.Cut(suffix, "\r\n")
+		return line
+	}
+	move := movedAgendaFixture("weekly", origin, destination, "00:30", "01:30", zone)
+	env.setIndexedAgendaMoves(move)
+	source := slotFor(destination, "00:30", destination, "01:30")
+	source.TimeZone, source.DurationInMinutes = zone, 120
+	env.setDay(origin, "weekly", dbo4calendarius.SlotAdjustment{Adjustment: source})
+	early, err := c.Subscription(ctx, k, january)
+	require.NoError(t, err)
+	require.NotContains(t, early.Body, "BEGIN:VEVENT")
+	reads := 0
+	env.db.failRead = func(name string) error {
+		if name == "days" {
+			reads++
+		}
+		return nil
+	}
+	moved, err := c.Subscription(ctx, k, october)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(moved.Body, "BEGIN:VEVENT"))
+	require.Equal(t, uid(before.Body), uid(moved.Body))
+	require.Contains(t, moved.Body, "DTSTART:20261101T043000Z")
+	require.Contains(t, moved.Body, "DTEND:20261101T063000Z")
+	require.InDelta(t, 221, reads, 1)
+	last := reads
+	env.db.failRead = func(name string) error {
+		if name == "days" {
+			last--
+			if last == 0 {
+				return errors.New("source missing")
+			}
+		}
+		return nil
+	}
+	_, err = c.Subscription(ctx, k, october)
+	require.Error(t, err)
+	env.db.failRead = nil
+	whole := env.download("weekly", "", "")
+	require.Empty(t, whole.Problem)
+	require.Contains(t, whole.Content, "RECURRENCE-ID;TZID=America/New_York:20260104T090000")
+	require.Contains(t, whole.Content, "DTEND:20261101T063000Z")
+	slot.Weekdays = []string{"mo"}
+	env.setHappenings(happenings{"weekly": h})
+	require.NotEmpty(t, env.download("weekly", "", "").Problem)
+	require.Contains(t, env.download("weekly", "s1", origin).Content, "DTEND:20261101T063000Z")
+	// The overlap margin includes the fold but neither possible end touches the window.
+	after, err := c.Subscription(ctx, k, time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.NotContains(t, after.Body, "BEGIN:VEVENT")
+	env.setIndexedAgendaMoves(move)
+	_, err = c.Subscription(ctx, k, october)
+	require.Error(t, err)
+	move.Canceled = true
+	env.setIndexedAgendaMoves(move)
+	canceled, err := c.Subscription(ctx, k, october)
+	require.NoError(t, err)
+	require.NotContains(t, canceled.Body, "BEGIN:VEVENT")
+}
+
+// The typed reschedule writer before destination rows cloned the weekly
+// slot, changed the start date and set an end clock with no end date.
+func TestCalendarPriorTypedMove(t *testing.T) {
+	const origin, destination, zone = "2026-10-26", "2026-11-01", "America/New_York"
+	env := newCalendarEnv(t)
+	env.setSpace(envSpace, calendarZone)
+	h := inZone(zone, weekly("Practice", "09:00", "11:00", "mo"))
+	slot := h.Slots["s1"]
+	slot.Start.Date, slot.End.Date, slot.DurationInMinutes = origin, origin, 120
+	env.setHappenings(happenings{"weekly": h})
+	ctx := facade.WithSneatDB(t.Context(), env.db)
+	c, _ := fakeCalendarService()
+	cmd := dto4calendarius.CalendarCommand{Action: "apple_create", EntireSpace: true}
+	cmd.SpaceID = envSpace
+	issued, err := c.Command(facade.NewContextWithUserID(ctx, envMember), cmd)
+	require.NoError(t, err)
+	k := feedToken(t, issued.IssuedURL)
+	moved := *slot
+	moved.Start = dbo4calendarius.DateTime{Date: destination, Time: "00:30"}
+	moved.End = dbo4calendarius.DateTime{Time: "01:30"}
+	adjustment := dbo4calendarius.SlotAdjustment{Adjustment: &moved, RequestIDs: []string{"earlier-typed-move"}}
+	for _, canceled := range []bool{false, true, false} {
+		adjustment.Cancellation = nil
+		if canceled {
+			adjustment.Cancellation = &dbo4calendarius.Cancellation{}
+		}
+		env.setDay(origin, "weekly", adjustment)
+		one := env.download("weekly", "s1", origin)
+		body, err := c.Subscription(ctx, k, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
+		require.NoError(t, err)
+		if canceled {
+			require.NotEmpty(t, one.Problem)
+			require.NotContains(t, body.Body, "BEGIN:VEVENT")
+			continue
+		}
+		for _, file := range []string{one.Content, env.download("weekly", "", "").Content, body.Body} {
+			require.Contains(t, file, "DTSTART:20261101T043000Z")
+			require.Contains(t, file, "DTEND:20261101T063000Z")
+		}
+		require.Len(t, env.agenda(agendaQuery(destination, destination, "UTC")).Events, 1)
+		require.Empty(t, env.agenda(agendaQuery(origin, origin, "UTC")).Events)
+	}
 }
