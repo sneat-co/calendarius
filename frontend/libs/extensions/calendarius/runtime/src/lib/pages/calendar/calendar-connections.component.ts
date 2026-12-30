@@ -40,8 +40,8 @@ interface OtherLink {
   spaceID: string;
 }
 interface Status {
-  // Local provenance of the page, never used to set sharing permissions.
-  googleChoices?: boolean;
+  // Only an Apple status or discovery page can seed the Apple editor.
+  refreshChoices?: boolean;
   pausedGoogleID?: string;
   excludedCopies?: number;
   google?: GoogleStatus;
@@ -240,7 +240,7 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.all.set(!!apple && !apple.happeningIDs?.length);
     this.titles.set(!!apple?.showTitle);
     this.step("choose");
-    if (google || state?.googleChoices || state?.offset)
+    if (google || state?.refreshChoices || state?.offset)
       this.send("status", true);
   }
   protected select(id: string, checked: boolean) {
@@ -313,7 +313,12 @@ export class CalendarConnectionsComponent implements OnDestroy {
         if (this.spaceID() !== spaceID || this.owner() !== owner) return;
         this.busy.set(false);
         const { issuedURL, ...value } = result;
-        value.googleChoices = discover && this.publishingGoogle();
+        // Preview is a subset. Mutations can retain old choices in the
+        // merged status, but those may be for a different selection.
+        value.refreshChoices =
+          action !== "status" ||
+          preview ||
+          (discover && this.publishingGoogle());
         if (quiet) {
           this.status.set(value);
           return;

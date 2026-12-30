@@ -246,6 +246,45 @@ describe("Private subscriptions", () => {
     expect(page.textContent).toContain("Private piano");
     expect(page.textContent).not.toContain("missing from this list");
   });
+  it("refreshes Apple choices after cancelling Google and revoking this Space's link", () => {
+    const { post, page, click } = render();
+    const google = { id: "g", connected: true };
+    post.mockReturnValue(of({ ...status, google, apple }));
+    click("Calendars");
+    post.mockReturnValueOnce(of({ ...status, google, apple, choices: [] }));
+    click("Show in Google");
+    click("Cancel");
+    click("Revoke link");
+    post.mockReturnValueOnce(of({ appleAvailable: true, google }));
+    click("Revoke link");
+    post.mockReturnValue(of({ ...status, google }));
+    click("Subscribe");
+    expect(post.mock.calls.at(-1)?.[1]).toMatchObject({
+      discover: true,
+      offset: 0,
+    });
+    expect(page.textContent).toContain("Private piano");
+  });
+  it("never uses a stale Google preview as the Apple choice list", () => {
+    const { post, page, click, check } = render();
+    post.mockReturnValue(
+      of({ ...status, apple, google: { id: "g", connected: true } }),
+    );
+    click("Calendars");
+    click("Show in Google");
+    check(1);
+    const google = { id: "changed", connected: true };
+    post.mockReturnValueOnce(of({ ...status, google, apple, choices: [] }));
+    click("Preview");
+    expect(page.textContent).toContain("connection changed");
+    post.mockReturnValue(of({ ...status, google, apple }));
+    click("Replace link");
+    expect(post.mock.calls.at(-1)?.[1]).toMatchObject({
+      discover: true,
+      offset: 0,
+    });
+    expect(page.textContent).toContain("Private piano");
+  });
   it("offers a full disconnect when reading is the only Google grant", () => {
     const { post, page, click, button } = render();
     post.mockReturnValue(of({ ...status, google: { id: "g", reading: true } }));
