@@ -41,6 +41,7 @@ interface OtherLink {
 }
 interface Status {
   pausedGoogleID?: string;
+  excludedCopies?: number;
   google?: GoogleStatus;
   offset?: number;
   more?: boolean;
@@ -121,6 +122,11 @@ export class CalendarConnectionsComponent implements OnDestroy {
   private request?: Subscription;
   private readonly consent = new CalendarConsent();
   protected readonly publishingGoogle = signal(false);
+  protected readonly pauseMessage = computed(() =>
+    this.phase() === "choose" && this.publishingGoogle()
+      ? undefined
+      : (this.previewData() ?? this.status())?.paused,
+  );
   protected readonly stop = signal<
     | "forget"
     | "disconnect"
@@ -244,6 +250,11 @@ export class CalendarConnectionsComponent implements OnDestroy {
           " UTC" +
           (iso.endsWith("Z") ? "" : iso.slice(19));
   }
+  private revoked() {
+    this.notice.set(
+      "Link revoked. Remove the subscription in Apple Calendar to clear old entries.",
+    );
+  }
   protected removeOther(link: OtherLink) {
     this.other.set(link);
     this.step("remove");
@@ -281,6 +292,9 @@ export class CalendarConnectionsComponent implements OnDestroy {
         : {}),
       ...(discover ? { discover: true, offset } : {}),
       ...(preview ? { preview: true } : {}),
+      ...((discover || preview) && this.publishingGoogle()
+        ? { googleSelection: true }
+        : {}),
       ...(preview || action === "apple_create" || action === "apple_rotate"
         ? {
             entireSpace: this.all(),
@@ -296,6 +310,29 @@ export class CalendarConnectionsComponent implements OnDestroy {
         const { issuedURL, ...value } = result;
         if (quiet) {
           this.status.set(value);
+          return;
+        }
+        // The reply for a different Space has that Space's Google settings.
+        // Never merge it into the current Space, including on failure.
+        if (removing) {
+          if (!value.appleAvailable || value.problem) {
+            this.problem.set(
+              value.problem ||
+                "Cannot confirm revocation. Reload your calendars.",
+            );
+            return;
+          }
+          this.status.update(
+            (s) =>
+              s && {
+                ...s,
+                otherLinks: s.otherLinks?.filter(
+                  (link) => link.id !== removing.id,
+                ),
+              },
+          );
+          this.step("status");
+          this.revoked();
           return;
         }
         if (action === "status" || !value.appleAvailable) {
@@ -345,18 +382,13 @@ export class CalendarConnectionsComponent implements OnDestroy {
           this.status.update((previous) => ({
             ...previous,
             ...value,
-            apple: removing ? previous?.apple : value.apple,
-            otherLinks: previous?.otherLinks?.filter(
-              (link) => link.id !== removing?.id,
-            ),
-            paused: removing ? previous?.paused : undefined,
+            apple: value.apple,
+            otherLinks: previous?.otherLinks,
+            paused: undefined,
           }));
           this.issued.set(issuedURL ?? "");
           this.step(issuedURL ? "issued" : "status");
-          if (action === "apple_remove")
-            this.notice.set(
-              "Link revoked. Remove the subscription in Apple Calendar to clear old entries.",
-            );
+          if (action === "apple_remove") this.revoked();
         }
       },
       error: () => {

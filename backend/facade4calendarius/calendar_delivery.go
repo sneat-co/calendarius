@@ -87,6 +87,11 @@ func (c CalendarConnections) configureGoogle(ctx facade.ContextWithUser, r googl
 			}
 			g.Selections[i].stop(now)
 		case "stop_read":
+			// A reader-only account must confirm full disconnect before
+			// revocation. Never discard the last revocable grant here.
+			if g.Writer.Refresh == "" {
+				return facade.ErrConflict
+			}
 			g.Reader = googlecal.Grant{}
 			g.ReadGeneration = ""
 			g.Sources = privateSources{}

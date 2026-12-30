@@ -59,6 +59,9 @@ describe("Review private Google entries", () => {
     fixture.componentRef.setInput("fixedTarget", "h");
     fixture.componentRef.setInput("repeated", false);
     fixture.detectChanges();
+    expect(page.classList.contains("ph-no-capture")).toBe(true);
+    expect(page.classList.contains("ph-mask")).toBe(true);
+    expect(page.hasAttribute("data-private")).toBe(true);
     click("Check for Google");
     expect(page.querySelector("select")).toBeNull();
     expect(post).not.toHaveBeenCalled();
