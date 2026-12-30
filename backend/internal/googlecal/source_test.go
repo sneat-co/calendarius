@@ -33,7 +33,7 @@ func TestSourceRule(t *testing.T) {
 	}
 }
 func TestSourceProjection(t *testing.T) {
-	for _, mode := range []string{"master-link", "bad-master", "master-offline", "missing-uid", "draft", "draft-master", "master-cancel", "exception-cancel", "rule-cancel", "malformed", "series", "future", "one", "single", "cancel", "id", "offline", "wrong", "organizer", "master", "date", "master-fail", "mismatch", "unbounded", "empty", "instance-fail", "missing", "extra", "cycle", "corrupt", "etag", "moved", "unlisted", "single-series", "no-time"} {
+	for _, mode := range []string{"future-later", "invalid-anchor", "master-link", "bad-master", "master-offline", "missing-uid", "draft", "draft-master", "master-cancel", "exception-cancel", "rule-cancel", "malformed", "series", "future", "one", "single", "cancel", "id", "offline", "wrong", "organizer", "master", "date", "master-fail", "mismatch", "unbounded", "empty", "instance-fail", "missing", "extra", "cycle", "corrupt", "etag", "moved", "unlisted", "single-series", "no-time"} {
 		t.Run(mode, func(t *testing.T) {
 			src := Source{ID: "calendar"}
 			scope, id := "series", "event1"
@@ -43,7 +43,7 @@ func TestSourceProjection(t *testing.T) {
 			switch mode {
 			case "one", "single", "cancel", "no-time", "exception-cancel":
 				scope = "one"
-			case "future":
+			case "future", "future-later", "invalid-anchor":
 				scope = "future"
 			}
 			s := service(t, func(r *http.Request) (*http.Response, error) {
@@ -135,9 +135,19 @@ func TestSourceProjection(t *testing.T) {
 			case "bad-master":
 				fact, err = src.ReadMaster(t.Context(), s, "event1", time.UTC)
 			default:
-				fact, err = src.ReadFact(t.Context(), s, id, scope, time.UTC)
+				anchor := ""
+				if mode == "future-later" {
+					anchor = "2026-01-06T09:00:00Z"
+				}
+				if mode == "invalid-anchor" {
+					anchor = "2026-01-20T09:00:00Z"
+				}
+				fact, err = src.ReadFact(t.Context(), s, id, scope, time.UTC, anchor)
 			}
 			switch mode {
+			case "future-later":
+				require.NoError(t, err)
+				require.Equal(t, 6, fact.Start.Day())
 			case "exception-cancel", "master-cancel", "rule-cancel":
 				require.NoError(t, err)
 				require.True(t, fact.Cancelled)

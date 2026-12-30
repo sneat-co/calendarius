@@ -153,9 +153,9 @@ func (g googleSettings) filterCopies(ctx context.Context, tx dal.ReadTransaction
 				continue
 			}
 			for _, d := range claim.Choices {
-				if !d.Publish {
-					omit[d.Target] = true
-				}
+				// For the owner there is one preference per target. An
+				// additional personal match proves recognition only.
+				omit[d.Target] = !d.Publish
 			}
 		}
 	}
@@ -166,8 +166,8 @@ func (g googleSettings) filterCopies(ctx context.Context, tx dal.ReadTransaction
 // References are short-lived, authenticated and bound to this session's
 // private choices, the caller, and the destination Space.
 type sourceRef struct {
-	Key, ID, Epoch, Group, Identity, Original string
-	Expires                                   int64
+	Key, ID, Epoch, Group, Identity, Original, Anchor string
+	Expires                                           int64
 }
 
 func (r sourceRef) valid(g *googleSettings, stored bool) bool {
@@ -179,7 +179,7 @@ type personalRow struct {
 	key, calendar string
 }
 
-func (c CalendarConnections) matchExternal(ctx context.Context, tx dal.ReadTransaction, sid coretypes.SpaceID, uid string, g *googleSettings, rows []personalRow, out *externalView) error {
+func (c CalendarConnections) matchExternal(ctx context.Context, tx dal.ReadTransaction, sid coretypes.SpaceID, uid string, g *googleSettings, rows []personalRow, out *externalView, auth calendarMembership) error {
 	claims := map[string]*calendarClaim{}
 	var batch []record.Record
 	for _, row := range rows {
@@ -204,6 +204,7 @@ func (c CalendarConnections) matchExternal(ctx context.Context, tx dal.ReadTrans
 		display := row.Display
 		identity := digest(row.calendar, row.Series)
 		if claim != nil {
+			anchor := ""
 			for _, d := range claim.Choices {
 				if d.Scope == "one" && d.Original != row.Original || d.Scope == "future" && row.Original < d.Original {
 					continue
@@ -212,13 +213,16 @@ func (c CalendarConnections) matchExternal(ctx context.Context, tx dal.ReadTrans
 				if row.ID != "" && (owned || g.Matches[personalKey(account, sid, d.Target)] == matchProof(identity, d)) {
 					display.Recognized = true
 					display.Scope = d.Scope
-					if owned && d.Mode == "link" && d.Epoch == g.Sources.TitleAccess[row.key] {
+					if owned && d.Scope == "future" {
+						anchor = d.Original
+					}
+					if owned && d.Authority == auth && d.Mode == "link" && d.Epoch == g.Sources.TitleAccess[row.key] {
 						display.LinkedTarget = d.Target
 					}
 				}
 			}
 			if row.ID != "" {
-				ref := sourceRef{Key: row.key, ID: row.ID, Group: key, Identity: identity, Original: row.Original, Epoch: g.Sources.TitleAccess[row.key], Expires: time.Now().Add(10 * time.Minute).Unix()}
+				ref := sourceRef{Anchor: anchor, Key: row.key, ID: row.ID, Group: key, Identity: identity, Original: row.Original, Epoch: g.Sources.TitleAccess[row.key], Expires: time.Now().Add(10 * time.Minute).Unix()}
 				value, err := c.reference(uid, sid, ref)
 				if err != nil {
 					return err

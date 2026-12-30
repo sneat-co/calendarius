@@ -137,7 +137,7 @@ func (v *linkReview) commit(ctx context.Context, tx dal.ReadwriteTransaction, pa
 	account := digest(v.settings.Google.Reader.Subject)
 	switch r.Action {
 	case "match", "publish", "suppress":
-		if state == "matched" || state == "candidate" && r.Action == "match" {
+		if state == "matched" && !v.view.OwnerCopy || state == "candidate" && r.Action == "match" {
 			g := &v.settings.Google
 			if g.Matches == nil {
 				g.Matches = map[string]string{}
@@ -190,8 +190,10 @@ func (v *linkReview) commit(ctx context.Context, tx dal.ReadwriteTransaction, pa
 		}
 		d.Scope, d.Target, d.Original = r.Scope, v.view.Target, v.source.Original
 		d.Mode = "link"
-		d.Lookup = r.Reference
-		if r.Scope == "series" && r.Action != "import" {
+		if r.Action == "link" {
+			d.Lookup = r.Reference
+		}
+		if r.Scope == "series" && r.Action == "link" {
 			ref := v.ref
 			ref.ID, ref.Original = v.source.Series, ""
 			value, err := c.reference(v.settings.userID, r.SpaceID, ref)
@@ -207,7 +209,7 @@ func (v *linkReview) commit(ctx context.Context, tx dal.ReadwriteTransaction, pa
 		d.Epoch, d.Authority = v.ref.Epoch, v.authority
 		d.Source, d.Native = fingerprint(v.view.Source), fingerprint(v.view.Native)
 	}
-	d.Last = digest(r)
+	d.Last = v.requestHash
 	v.claim.Choices[v.key] = d
 	return saveClaim(ctx, tx, v.record, &v.claim)
 }

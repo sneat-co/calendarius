@@ -32,6 +32,7 @@ interface Review {
   problem?: string;
   preview?: string;
   management?: boolean;
+  ownerCopy?: boolean;
   state?: string;
   source?: Fields;
   native?: Fields;

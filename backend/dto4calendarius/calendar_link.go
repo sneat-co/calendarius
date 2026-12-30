@@ -55,6 +55,7 @@ type LinkFields struct {
 	Cancelled bool   `json:"cancelled,omitempty"`
 }
 type CalendarComparison struct {
+	OwnerCopy     bool        `json:"ownerCopy,omitempty"`
 	Management    bool        `json:"management,omitempty"`
 	Problem       string      `json:"problem,omitempty"`
 	Preview       string      `json:"preview,omitempty"`

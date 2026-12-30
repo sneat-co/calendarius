@@ -20,7 +20,7 @@ import (
 
 type linkParams = dal4spaceus.ModuleSpaceWorkerParams[*dbo4calendarius.CalendariusSpaceDbo]
 
-const reviewConflict = "Already recognized or no longer available. Review your existing happenings. Nothing was changed."
+const reviewConflict = "This selection may overlap an existing happening or be unavailable. Check your happenings or try another date scope. Nothing was changed."
 const unsupportedSource = "View only. Check the original calendar. Import supports timed events on one day and simple weekly series of up to 100 dates in the Space time zone. Try just this occurrence if the series has exceptions."
 
 func referenceBinding(uid string, sid coretypes.SpaceID) []byte {
@@ -61,28 +61,33 @@ func (c CalendarConnections) readFact(ctx context.Context, r linkCommand, p *pri
 	if stored && r.Scope == "series" {
 		fact, err = src.ReadMaster(work, client, ref.ID, zone)
 	} else {
-		fact, err = src.ReadFact(work, client, ref.ID, r.Scope, zone)
+		fact, err = src.ReadFact(work, client, ref.ID, r.Scope, zone, ref.Anchor)
+	}
+	expected := ref.Original
+	if r.Scope == "future" && ref.Anchor != "" {
+		expected = ref.Anchor
 	}
 	key := digest(src.ID, fact.Series)
-	if err == nil && (ref.Group != sourceKey(r.SpaceID, fact.UID, fact.Organizer) || ref.Identity != key || r.Scope != "series" && ref.Original != fact.Original) {
+	if err == nil && (ref.Group != sourceKey(r.SpaceID, fact.UID, fact.Organizer) || ref.Identity != key || r.Scope != "series" && expected != fact.Original) {
 		return zero, ref, "", facade.ErrConflict
 	}
 	return fact, ref, key, err
 }
 
 type linkReview struct {
-	view      comparison
-	request   linkCommand
-	source    googlecal.Fact
-	ref       sourceRef
-	authority calendarMembership
-	settings  *privateSettings
-	claim     calendarClaim
-	record    record.Record
-	decision  calendarDecision
-	key       string
-	existing  dbo4calendarius.HappeningEntry
-	proposed  *dbo4calendarius.HappeningDbo
+	requestHash string
+	view        comparison
+	request     linkCommand
+	source      googlecal.Fact
+	ref         sourceRef
+	authority   calendarMembership
+	settings    *privateSettings
+	claim       calendarClaim
+	record      record.Record
+	decision    calendarDecision
+	key         string
+	existing    dbo4calendarius.HappeningEntry
+	proposed    *dbo4calendarius.HappeningDbo
 }
 
 func (c CalendarConnections) Link(ctx facade.ContextWithUser, r linkCommand) (comparison, error) {
@@ -130,7 +135,11 @@ func (c CalendarConnections) Link(ctx facade.ContextWithUser, r linkCommand) (co
 				if current.ConnectionID == "" {
 					current.ConnectionID = p.Google.ID
 				}
-				known, err = loadLinkedTarget(ctx, tx, p, auth, &current)
+				known, err = loadLinkedTarget(ctx, tx, p, auth, &current, digest(r))
+				if err == nil && current.Reference == "" {
+					result = comparison{Saved: true, Target: r.Target}
+					return nil
+				}
 				if err != nil {
 					return err
 				}
@@ -139,7 +148,7 @@ func (c CalendarConnections) Link(ctx facade.ContextWithUser, r linkCommand) (co
 			if err != nil {
 				return err
 			}
-			review := linkReview{authority: auth, request: current, settings: p, ref: ref, source: fact, view: comparison{Zone: zone.String()}}
+			review := linkReview{requestHash: digest(r), authority: auth, request: current, settings: p, ref: ref, source: fact, view: comparison{Zone: zone.String()}}
 			if known != nil {
 				review.claim = *known
 			}
@@ -203,9 +212,10 @@ func (v *linkReview) prepare(ctx context.Context, tx dal.ReadTransaction, identi
 			return facade.ErrConflict
 		}
 		v.view.State = "candidate"
+		v.view.OwnerCopy = c.Owner == uid && c.Account == account
 		if v.settings.Google.Matches[personalKey(account, r.SpaceID, r.Target)] == matchProof(identity, d) {
 			v.view.State = "matched"
-			v.view.Suppressed = true
+			v.view.Suppressed = !v.view.OwnerCopy || !d.Publish
 		}
 	} else if d.Target != "" {
 		if r.Target != "" && r.Target != d.Target {
@@ -238,7 +248,7 @@ func (v *linkReview) prepare(ctx context.Context, tx dal.ReadTransaction, identi
 		if err = tx.Get(ctx, v.existing.Record); err != nil {
 			return facade.ErrConflict
 		}
-		if owner && d.Target != "" && r.Action != "preview" && d.Last == digest(r) || v.view.State == "matched" && r.Action == "match" {
+		if owner && d.Target != "" && r.Action != "preview" && d.Last == v.requestHash || v.view.State == "matched" && r.Action == "match" {
 			v.view.Saved = true
 			return nil
 		}
@@ -307,6 +317,15 @@ func (c CalendarConnections) manageTarget(ctx context.Context, tx dal.ReadwriteT
 		return zero, facade.ErrConflict
 	}
 	v := comparison{Management: true, Target: r.Target, State: d.Mode, Suppressed: !d.Publish}
+	if v.State == "link" {
+		v.State = "ended"
+		for _, epoch := range g.Sources.TitleAccess {
+			if d.Authority == auth && d.Epoch == epoch {
+				v.State = "link"
+				break
+			}
+		}
+	}
 	if !owner {
 		v.State = "matched"
 		v.Suppressed = true
@@ -331,7 +350,7 @@ func (c CalendarConnections) manageTarget(ctx context.Context, tx dal.ReadwriteT
 		return v, c.save(ctx, tx, p)
 	}
 	if r.Action == "unlink" {
-		if d.Mode != "link" {
+		if v.State != "link" {
 			return zero, facade.ErrConflict
 		}
 		d.Mode, d.Lookup = "ended", ""
@@ -346,12 +365,15 @@ func (c CalendarConnections) manageTarget(ctx context.Context, tx dal.ReadwriteT
 // A linked happening remains checkable even if Google no longer includes
 // it in the current window. Only a verified target lookup can reuse the
 // stored locator. Disconnect and selection changes invalidate its epoch.
-func loadLinkedTarget(ctx context.Context, tx dal.ReadTransaction, p *privateSettings, auth calendarMembership, r *linkCommand) (*calendarClaim, error) {
+func loadLinkedTarget(ctx context.Context, tx dal.ReadTransaction, p *privateSettings, auth calendarMembership, r *linkCommand, requestHash string) (*calendarClaim, error) {
 	found, err := claimsFor(ctx, tx, r.SpaceID, []string{r.Target})
 	if err != nil || len(found) != 1 || found[0].Owner != p.userID || found[0].Account != digest(p.Google.Reader.Subject) {
 		return nil, facade.ErrConflict
 	}
 	for _, d := range found[0].Choices {
+		if d.Target == r.Target && d.Authority == auth && d.Mode == "ended" && r.Action == "unlink" && d.Last == requestHash {
+			return found[0], nil
+		}
 		if d.Target == r.Target && d.Mode == "link" && d.Authority == auth && d.Lookup != "" {
 			r.Scope = d.Scope
 			r.Reference = d.Lookup

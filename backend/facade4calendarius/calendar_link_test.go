@@ -195,6 +195,26 @@ func TestChangedGroupingAfterReload(t *testing.T) {
 	p.item.Id = "third-copy"
 	require.False(t, p.visible().Recognized)
 }
+func TestLinkedCommandRetries(t *testing.T) {
+	p := linkFixture(t)
+	p.item.RecurringEventId = "master"
+	p.item.Start.TimeZone = "UTC"
+	p.item.OriginalStartTime = p.item.Start
+	p.r.Reference = p.visible().Reference
+	p.r.Scope = "future"
+	p.link("preview")
+	result := p.link("link")
+	require.True(t, result.Saved, result.Problem)
+	require.Equal(t, "future", p.visible().Scope)
+	p.r.Reference = p.visible().Reference
+	require.Equal(t, "link", p.link("preview").State)
+	p.r.Reference, p.r.Target, p.r.ConnectionID = "", result.Target, ""
+	require.Equal(t, "link", p.link("preview").State)
+	require.True(t, p.link("unlink").Saved)
+	before := p.db.writes
+	require.True(t, p.link("unlink").Saved)
+	require.Equal(t, before, p.db.writes)
+}
 func TestManageWithoutGoogle(t *testing.T) {
 	p := linkFixture(t)
 	p.link("preview")
@@ -202,6 +222,9 @@ func TestManageWithoutGoogle(t *testing.T) {
 	p.fail = "get"
 	p.r.Reference, p.r.Target = "", created.Target
 	require.Equal(t, "link", p.link("manage").State)
+	p.calendarContact(envSpace, envMember, "f")
+	require.Equal(t, "ended", p.link("manage").State)
+	p.calendarContact(envSpace, envMember, "b")
 	p.r.Management = true
 	p.r.Preview = strings.Repeat("x", 64)
 	require.NotEmpty(t, p.link("unlink").Problem)
@@ -300,6 +323,9 @@ func TestCalendarLinkSeries(t *testing.T) {
 	p.r.Reference, p.r.Target = "", result.Target
 	p.item.Id = "shifted"
 	require.Equal(t, "link", p.link("preview").State)
+	p.r.Title, p.r.Time = "keep", "keep"
+	require.True(t, p.link("apply").Saved)
+	require.True(t, p.link("apply").Saved)
 	p.item.Status = "cancelled"
 	require.True(t, p.link("preview").Source.Cancelled)
 	p.item.Status = "confirmed"
@@ -323,6 +349,7 @@ func TestCalendarLinkOwnerAndMatch(t *testing.T) {
 	require.NotEmpty(t, p.link("preview").Problem)
 	p.r.Target = ""
 	p.calendarContact(envSpace, envMember, "f")
+	require.Empty(t, p.visible().LinkedTarget)
 	require.Equal(t, "ended", p.link("preview").State)
 	require.NotEmpty(t, p.link("apply").Problem)
 	p.calendarContact(envSpace, envMember, "b")
@@ -465,6 +492,14 @@ func TestLinkedDeliverySuppressesSource(t *testing.T) {
 	p.link("preview")
 	result := p.link("import")
 	require.True(t, result.Saved)
+	previous := p.r
+	p.item.Id = "copy"
+	p.r.Reference = p.visible().Reference
+	p.r.Target = result.Target
+	require.True(t, p.link("preview").OwnerCopy)
+	require.True(t, p.link("match").Saved)
+	p.r = previous
+	p.item.Id = "source"
 	p.begin("begin_publish")
 	p.must("finish")
 	p.cmd.EntireSpace = true

@@ -45,7 +45,7 @@ func instants(e *cal.Event, zone *time.Location) (time.Time, time.Time, bool) {
 	end, err2 := time.Parse(time.RFC3339, b)
 	return start.In(zone), end.In(zone), ok && err == nil && err2 == nil && start.Second() == 0 && end.Second() == 0 && start.In(zone).Format(time.DateOnly) == end.In(zone).Format(time.DateOnly)
 }
-func (src Source) ReadFact(ctx context.Context, s *cal.Service, id, scope string, zone *time.Location) (Fact, error) {
+func (src Source) ReadFact(ctx context.Context, s *cal.Service, id, scope string, zone *time.Location, anchor string) (Fact, error) {
 	var zero Fact
 	e, err := src.get(ctx, s, id)
 	if err != nil {
@@ -65,6 +65,11 @@ func (src Source) ReadFact(ctx context.Context, s *cal.Service, id, scope string
 			return zero, ErrViewOnly
 		}
 		f.Original = original.UTC().Format(time.RFC3339Nano)
+		if scope == "future" && anchor != "" {
+			// The caller selected a later instance of a previously accepted
+			// range. Its original anchor still has to appear in the inventory.
+			f.Original = anchor
+		}
 		f.Series = e.RecurringEventId
 		master, err := src.get(ctx, s, f.Series)
 		if err != nil {
@@ -205,6 +210,7 @@ func (src Source) weekly(ctx context.Context, s *cal.Service, master, selected *
 		return zero, ErrViewOnly
 	}
 	found := selected == nil
+	started := scope != "future"
 	f.Start, f.End = start, end
 	for i := range count {
 		a, b := start.AddDate(0, 0, 7*i), end.AddDate(0, 0, 7*i)
@@ -218,11 +224,15 @@ func (src Source) weekly(ctx context.Context, s *cal.Service, master, selected *
 				return zero, ErrViewOnly
 			}
 			found = true
-			if scope == "future" {
-				f.Start, f.End = a, b
-			}
 		}
-		if scope == "future" && !found {
+		if !started && date == f.Original {
+			started = true
+			f.Start, f.End = a, b
+		}
+		if !started {
+			if found {
+				return zero, ErrViewOnly
+			}
 			continue
 		}
 		actual, finish, valid := instants(item, zone)

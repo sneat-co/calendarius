@@ -148,7 +148,11 @@
         </p>
         @if (v.state === "candidate") {
           <button type="button" (click)="run('match')">
-            Same event · Hide my duplicate
+            {{
+              v.ownerCopy
+                ? "Same event · Keep my publishing preference"
+                : "Same event · Hide my duplicate"
+            }}
           </button>
         }
       } @else if (v.source?.cancelled) {
