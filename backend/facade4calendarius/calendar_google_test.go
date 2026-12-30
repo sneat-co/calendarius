@@ -137,6 +137,18 @@ func (g *googleEnv) deliver() error {
 	return g.c.DeliverGoogle(g.user, envMember, g.generation, g.due)
 }
 
+func TestCalendarAvailabilityNeedsNoDatabase(t *testing.T) {
+	g := newGoogleEnv(t)
+	user := facade.NewContextWithUserID(t.Context(), envMember)
+	r := dto4calendarius.CalendarCommand{SpaceRequest: g.cmd.SpaceRequest, Action: "availability"}
+	state, err := g.c.Command(user, r)
+	require.NoError(t, err)
+	require.Equal(t, dto4calendarius.CalendarConnections{GoogleAvailable: true, AppleAvailable: true}, state)
+	state, err = (facade4calendarius.CalendarConnections{}).Command(user, r)
+	require.NoError(t, err)
+	require.Empty(t, state)
+}
+
 func TestGoogleSetupRecovery(t *testing.T) {
 	g := newGoogleEnv(t)
 	require.Empty(t, (facade4calendarius.CalendarConnections{}).GoogleOrigin())

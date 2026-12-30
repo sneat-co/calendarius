@@ -56,19 +56,92 @@ describe('CalendarNavService', () => {
     );
   });
 
-  it('carries the original and moved date to details', () => {
-    service.navigateToHappeningPage(
-      { slot: { happening: {id:'school',space:{id:'s'}}, slot:{id:'s2'},
-        adjustment:{adjustment:{start:{date:'2027-01-09'}}}
-      } } as unknown as ISlotUIEvent, undefined, '2027-01-08',
-    );
-    expect(spaceNavServiceMock.navigateForwardToSpacePage).toHaveBeenCalledWith(
-      {id:'s'}, 'happening/school', {state:expect.objectContaining({
-        calendarOccurrence:{spaceID:'s',happeningID:'school',slotID:'s2',
-          originalDate:'2027-01-08',currentDate:'2027-01-09'},
-      })},
-    );
-  });
+  it.each([
+    ['moved', '2027-01-09', '2027-01-09', 60, '2027-01-09'],
+    ['copied series dates', '2027-01-01', '2027-03-26', 60, '2027-01-08'],
+    ['copied start', '2027-01-01', undefined, undefined, '2027-01-08'],
+    ['legacy typed move', '2027-01-09', undefined, undefined, '2027-01-09'],
+  ])(
+    'passes the original and effective date for %s',
+    (_, date, end, durationInMinutes, currentDate) => {
+      service.navigateToHappeningPage(
+        {
+          slot: {
+            happening: { id: 'school', space: { id: 's' } },
+            slot: { id: 's2', start: { date: '2027-01-01' } },
+            adjustment: {
+              requestIDs: ['move'],
+              adjustment: {
+                repeats: 'weekly',
+                timeZone: 'Europe/Dublin',
+                start: { date, time: '11:00' },
+                end: { date: end, time: '12:00' },
+                durationInMinutes,
+              },
+            },
+          },
+        } as unknown as ISlotUIEvent,
+        undefined,
+        '2027-01-08',
+      );
+      expect(
+        spaceNavServiceMock.navigateForwardToSpacePage,
+      ).toHaveBeenCalledWith({ id: 's' }, 'happening/school', {
+        state: expect.objectContaining({
+          calendarOccurrence: {
+            spaceID: 's',
+            happeningID: 'school',
+            slotID: 's2',
+            originalDate: '2027-01-08',
+            currentDate,
+          },
+        }),
+      });
+    },
+  );
+
+  it.each([
+    ['2026-10-12', '09:00', '2026-11-23', '11:00', '2026-10-26'],
+    ['2026-10-12', '09:00', '2026-10-12', '11:00', '2026-10-12'],
+    ['2026-11-01', '00:30', '2026-11-01', '01:30', '2026-11-01'],
+    ['2026-11-01', '01:30', '2026-11-01', '02:30', '2026-11-01'],
+    ['2026-11-01', '01:30', '2026-11-01', '03:30', '2026-10-26'],
+  ])(
+    'checks the stored New York endpoint for %s %s to %s %s',
+    (date, time, until, finish, currentDate) => {
+      const adjustment = {
+        start: { date, time },
+        end: { date: until, time: finish },
+        timeZone: 'America/New_York',
+        durationInMinutes: 120,
+        repeats: 'weekly' as const,
+      };
+      service.navigateToHappeningPage(
+        {
+          slot: {
+            happening: { id: 'school', space: { id: 's' } },
+            slot: { id: 's2', start: { date: '2026-10-12' } },
+            adjustment: { requestIDs: ['move'], adjustment },
+          },
+        } as unknown as ISlotUIEvent,
+        undefined,
+        '2026-10-26',
+      );
+      expect(
+        spaceNavServiceMock.navigateForwardToSpacePage,
+      ).toHaveBeenCalledWith({ id: 's' }, 'happening/school', {
+        state: expect.objectContaining({
+          calendarOccurrence: {
+            spaceID: 's',
+            happeningID: 'school',
+            slotID: 's2',
+            originalDate: '2026-10-26',
+            currentDate,
+          },
+        }),
+      });
+    },
+  );
 
   it('takes the space type from the shown space (slots carry only the ID)', () => {
     const happening = { id: 'h1', space: { id: 's1' } };
