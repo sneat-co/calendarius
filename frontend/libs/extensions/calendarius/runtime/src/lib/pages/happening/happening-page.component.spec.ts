@@ -3,20 +3,28 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { ActivatedRoute, provideRouter } from "@angular/router";
 import { of } from "rxjs";
 
-import { HappeningPageComponent } from "./happening-page.component";
+import { SneatApiService } from "@sneat/api";
+import { vi } from "vitest";
+import { throwError } from "rxjs";
+import {
+  CalendarAvailability,
+  HappeningPageComponent,
+} from "./happening-page.component";
 import {
   mockHappeningService,
   provideCalendariusMocks,
 } from "../../testing/test-utils";
 
 describe("RegularHappeningPage", () => {
+  const post = vi.fn(() => of({ googleAvailable: false }));
+  const api = { provide: SneatApiService, useValue: { post } };
   let component: HappeningPageComponent;
   let fixture: ComponentFixture<HappeningPageComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [HappeningPageComponent],
-      providers: [provideRouter([]), ...provideCalendariusMocks()],
+      providers: [api, provideRouter([]), ...provideCalendariusMocks()],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     })
       .overrideComponent(HappeningPageComponent, {
@@ -30,6 +38,24 @@ describe("RegularHappeningPage", () => {
     component = fixture.componentInstance;
   });
 
+  it("checks only host capabilities once and retries a failed request", () => {
+    post.mockClear();
+    post
+      .mockReturnValueOnce(throwError(() => new Error("offline")))
+      .mockReturnValueOnce(of({ googleAvailable: true }));
+    const availability = TestBed.inject(CalendarAvailability);
+    availability.check("space1");
+    expect(availability.google()).toBe(false);
+    availability.check("space2");
+    expect(availability.google()).toBe(true);
+    availability.check("space3");
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenLastCalledWith("calendar/connections", {
+      action: "availability",
+      spaceID: "space2",
+    });
+  });
+
   it("should create", () => {
     expect(component).toBeTruthy();
   });
@@ -40,6 +66,7 @@ describe("RegularHappeningPage", () => {
     await TestBed.configureTestingModule({
       imports: [HappeningPageComponent],
       providers: [
+        api,
         provideRouter([]),
         ...provideCalendariusMocks(),
         {
@@ -71,6 +98,9 @@ describe("RegularHappeningPage", () => {
     const coldFixture = TestBed.createComponent(HappeningPageComponent);
     coldFixture.detectChanges();
     await coldFixture.whenStable();
+    expect(
+      coldFixture.nativeElement.querySelector("sneat-calendar-link"),
+    ).toBeNull();
     expect(mockHappeningService.watchHappeningByID).toHaveBeenCalledWith(
       expect.objectContaining({ id: "space-1" }),
       "happening-1",

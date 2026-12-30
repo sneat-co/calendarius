@@ -56,19 +56,55 @@ describe('CalendarNavService', () => {
     );
   });
 
-  it('carries the original and moved date to details', () => {
-    service.navigateToHappeningPage(
-      { slot: { happening: {id:'school',space:{id:'s'}}, slot:{id:'s2'},
-        adjustment:{adjustment:{start:{date:'2027-01-09'}}}
-      } } as unknown as ISlotUIEvent, undefined, '2027-01-08',
-    );
-    expect(spaceNavServiceMock.navigateForwardToSpacePage).toHaveBeenCalledWith(
-      {id:'s'}, 'happening/school', {state:expect.objectContaining({
-        calendarOccurrence:{spaceID:'s',happeningID:'school',slotID:'s2',
-          originalDate:'2027-01-08',currentDate:'2027-01-09'},
-      })},
-    );
-  });
+  it.each([
+    ['moved', '2027-01-09', '2027-01-09', 60, '2027-01-09'],
+    [
+      'copied series dates',
+      '2027-01-01',
+      '2027-03-26',
+      undefined,
+      '2027-01-08',
+    ],
+    ['copied start', '2027-01-01', undefined, undefined, '2027-01-08'],
+    ['legacy typed move', '2027-01-09', undefined, undefined, '2027-01-09'],
+  ])(
+    'passes the original and effective date for %s',
+    (_, date, end, durationInMinutes, currentDate) => {
+      service.navigateToHappeningPage(
+        {
+          slot: {
+            happening: { id: 'school', space: { id: 's' } },
+            slot: { id: 's2', start: { date: '2027-01-01' } },
+            adjustment: {
+              requestIDs: ['move'],
+              adjustment: {
+                repeats: 'weekly',
+                timeZone: 'Europe/Dublin',
+                start: { date, time: '11:00' },
+                end: { date: end, time: '12:00' },
+                durationInMinutes,
+              },
+            },
+          },
+        } as unknown as ISlotUIEvent,
+        undefined,
+        '2027-01-08',
+      );
+      expect(
+        spaceNavServiceMock.navigateForwardToSpacePage,
+      ).toHaveBeenCalledWith({ id: 's' }, 'happening/school', {
+        state: expect.objectContaining({
+          calendarOccurrence: {
+            spaceID: 's',
+            happeningID: 'school',
+            slotID: 's2',
+            originalDate: '2027-01-08',
+            currentDate,
+          },
+        }),
+      });
+    },
+  );
 
   it('takes the space type from the shown space (slots carry only the ID)', () => {
     const happening = { id: 'h1', space: { id: 's1' } };

@@ -3,7 +3,7 @@ package dbo4calendarius
 import (
 	"github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/const4calendarius"
-	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
+	"github.com/sneat-co/sneat-core-modules/userus/dal4userus"
 )
 
 // PrivateCalendarSettings is server-only. Encrypt the whole bounded envelope
@@ -13,5 +13,5 @@ type PrivateCalendarSettings struct {
 }
 
 func NewCalendarSettingsKey(uid string) *record.Key {
-	return record.NewKeyWithParentAndID(dbo4userus.NewUserKey(uid), "ext", string(const4calendarius.ExtensionID))
+	return dal4userus.NewUserExtKey(uid, const4calendarius.ExtensionID)
 }

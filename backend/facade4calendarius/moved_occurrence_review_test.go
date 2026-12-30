@@ -182,6 +182,9 @@ func padMoveSource(t *testing.T, day *dbo4calendarius.CalendarDayDbo, wantBytes 
 		day.HappeningIDs = append(day.HappeningIDs, happeningID)
 		adjustment := slotAdjustmentForWrite(day, happeningID, "s")
 		cancellation := CreateCancellation(pricesTestUserID, "x")
+		// Keep the encoded length stable across the database round trip.
+		// Sub-microsecond precision is lost on Linux nanosecond clocks.
+		cancellation.At = time.Date(2026, 12, 31, 12, 0, 0, 123456000, time.UTC)
 		adjustment.Cancellation = &cancellation
 		delta := wantBytes - measureMoveDay(day).bytes
 		require.GreaterOrEqual(t, delta, 0)
@@ -211,7 +214,11 @@ func TestMoveCapacityIncludesFinalHappeningIDAndCancelDetails(t *testing.T) {
 	source.Data.HappeningIDs = source.Data.HappeningIDs[1:] // the target's ID is added back by the writer
 	require.Less(t, measureMoveDay(source.Data).bytes, reservationDayBytesMax)
 	delete(source.Data.HappeningAdjustments, id)
+	expectedSize := measureMoveDay(source.Data).bytes
 	saveTimingRecord(t, ctx, db, source.Record)
+	reloaded := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, target.Date)
+	require.NoError(t, db.Get(ctx, reloaded.Record))
+	require.Equal(t, expectedSize, measureMoveDay(reloaded.Data).bytes)
 	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return tx.Delete(ctx, dbo4calendarius.NewCalendarDayKey(pricesTestSpaceID, destination))
 	}))
