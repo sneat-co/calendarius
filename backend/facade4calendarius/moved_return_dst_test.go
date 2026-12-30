@@ -9,6 +9,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
+	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/stretchr/testify/require"
 )
 
@@ -119,4 +120,33 @@ func TestFirstSameDayEditKeepsDublinEndAcrossSpringGap(t *testing.T) {
 	require.Len(t, items, 1)
 	require.Equal(t, start.Add(time.Hour), items[0].End.UTC())
 	require.Equal(t, edit, loadTimingView(t, ctx, target).Schedule)
+}
+
+func TestAppAdjustSlotRejectsCollapsedGapWithoutWriting(t *testing.T) {
+	ctx, db, id := seedHappeningEdit(t, true)
+	setTimingSpaceZone(t, ctx, db, "Europe/Dublin")
+	target := slotTimingTarget(id)
+	target.Date = "2027-03-28"
+	user := facade.NewContextWithUserID(ctx, pricesTestUserID)
+	request := dto4calendarius.HappeningSlotDateRequest{
+		HappeningRequest: HappeningEditRequest{SpaceID: target.SpaceID, HappeningID: id}.target(),
+		Date:             target.Date, Slot: dto4calendarius.HappeningSlotWithID{ID: target.SlotID},
+	}
+	request.Slot.Repeats = dbo4calendarius.RepeatPeriodOnce
+	request.Slot.Start = dbo4calendarius.DateTime{Date: target.Date, Time: "01:30"}
+	request.Slot.End.Time = "02:30"
+	request.Slot.DurationInMinutes = 60
+	before := loadTimingView(t, ctx, target)
+	require.ErrorContains(t, AdjustSlot(user, request), "clock change")
+	require.Equal(t, before, loadTimingView(t, ctx, target))
+	require.ErrorIs(t, db.Get(ctx, dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, target.Date).Record), record.ErrRecordNotFound)
+	request.Slot.Start.Time = "00:30"
+	request.Slot.DurationInMinutes = 120
+	require.NoError(t, AdjustSlot(user, request))
+	start := time.Date(2027, 3, 28, 0, 30, 0, 0, time.UTC)
+	items, err := NewRecurringFacade(db).ExpandOccurrences(ctx, target.SpaceID, id, "Europe/Dublin", start, start.Add(time.Minute))
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, start.Add(time.Hour), items[0].End.UTC())
+	require.Equal(t, "02:30", loadTimingView(t, ctx, target).Schedule.EndTime)
 }
