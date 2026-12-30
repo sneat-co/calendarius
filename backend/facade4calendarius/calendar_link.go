@@ -248,7 +248,11 @@ func (v *linkReview) prepare(ctx context.Context, tx dal.ReadTransaction, identi
 		if err = tx.Get(ctx, v.existing.Record); err != nil {
 			return facade.ErrConflict
 		}
-		if owner && d.Target != "" && r.Action != "preview" && d.Last == v.requestHash || v.view.State == "matched" && r.Action == "match" {
+		sameRequest := (owner || v.view.OwnerCopy) && d.Target != "" && r.Action != "preview" && d.Last == v.requestHash
+		// A recipient who already removed their personal suppression can
+		// safely retry. Never undo a different confirmed match.
+		alreadyReleased := v.view.State == "candidate" && !v.view.OwnerCopy && r.Action == "publish" && v.settings.Google.Matches[personalKey(account, r.SpaceID, id)] == ""
+		if sameRequest || alreadyReleased || v.view.State == "matched" && r.Action == "match" {
 			v.view.Saved = true
 			return nil
 		}
@@ -307,13 +311,13 @@ func (c CalendarConnections) manageTarget(ctx context.Context, tx dal.ReadwriteT
 		claim = &calendarClaim{}
 	}
 	key, d, ok := claim.decisionFor(r.Target)
-	if !ok {
-		return zero, facade.ErrConflict
-	}
 	local := personalKey(account, r.SpaceID, r.Target)
 	owner := claim.Owner == p.userID && claim.Account == account
 	personal := g.Matches[local] != ""
-	if !owner && !personal {
+	if err == nil && !owner && !personal && r.Action == "publish" {
+		return comparison{Saved: true}, nil
+	}
+	if !ok || !owner && !personal {
 		return zero, facade.ErrConflict
 	}
 	v := comparison{Management: true, Target: r.Target, State: d.Mode, Suppressed: !d.Publish}

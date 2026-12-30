@@ -24,26 +24,33 @@ type linkEnv struct {
 	choice dto4calendarius.ExternalCalendarCommand
 	r      dto4calendarius.CalendarLinkCommand
 	item   cal.Event
+	later  bool
 }
 
 func (p *linkEnv) RoundTrip(r *http.Request) (*http.Response, error) {
 	if strings.Contains(r.URL.Path, "/calendars/family/events") {
 		require.Equal(p.t, "GET", r.Method)
-		if strings.HasSuffix(r.URL.Path, "/master") {
+		if strings.HasSuffix(r.URL.Path, "/master") || strings.HasSuffix(r.URL.Path, "/copy-master") {
 			master := p.item
-			master.Id = "master"
+			master.Id = p.item.RecurringEventId
 			master.OriginalStartTime = nil
 			master.RecurringEventId = ""
 			master.Recurrence = []string{"RRULE:FREQ=WEEKLY;COUNT=2"}
 			return googleResponse(master)
 		}
-		if strings.HasSuffix(r.URL.Path, "/instances") {
+		if strings.HasSuffix(r.URL.Path, "/instances") || p.later {
 			next := p.item
 			next.Id = "next"
 			a, _ := time.Parse(time.RFC3339, p.item.Start.DateTime)
 			next.Start = &cal.EventDateTime{DateTime: a.AddDate(0, 0, 7).Format(time.RFC3339)}
 			next.End = &cal.EventDateTime{DateTime: a.AddDate(0, 0, 7).Add(time.Hour).Format(time.RFC3339)}
 			next.OriginalStartTime = next.Start
+			if !strings.HasSuffix(r.URL.Path, "/instances") {
+				if strings.HasSuffix(r.URL.Path, "/events") {
+					return googleResponse(cal.Events{AccessRole: "owner", Items: []*cal.Event{&next}})
+				}
+				return googleResponse(next)
+			}
 			return googleResponse(cal.Events{Items: []*cal.Event{&p.item, &next}})
 		}
 		if strings.HasSuffix(r.URL.Path, "/events") {
@@ -192,6 +199,11 @@ func TestChangedGroupingAfterReload(t *testing.T) {
 	require.True(t, p.link("match").Saved)
 	require.True(t, p.link("match").Saved)
 	require.True(t, p.visible().Recognized)
+	p.link("preview")
+	require.True(t, p.link("publish").Saved)
+	writes = p.db.writes
+	require.True(t, p.link("publish").Saved)
+	require.Equal(t, writes, p.db.writes)
 	p.item.Id = "third-copy"
 	require.False(t, p.visible().Recognized)
 }
@@ -214,6 +226,31 @@ func TestLinkedCommandRetries(t *testing.T) {
 	before := p.db.writes
 	require.True(t, p.link("unlink").Saved)
 	require.Equal(t, before, p.db.writes)
+}
+func TestConfirmedFutureCopyUsesOriginalAnchor(t *testing.T) {
+	p := linkFixture(t)
+	p.item.RecurringEventId = "master"
+	p.item.Start.TimeZone = "UTC"
+	p.item.OriginalStartTime = p.item.Start
+	p.r.Scope = "future"
+	p.r.Reference = p.visible().Reference
+	p.link("preview")
+	result := p.link("import")
+	require.True(t, result.Saved, result.Problem)
+	p.item.RecurringEventId = "copy-master"
+	p.item.Id = "copy"
+	p.r.Reference = p.visible().Reference
+	p.r.Target = result.Target
+	require.Equal(t, "candidate", p.link("preview").State)
+	require.True(t, p.link("match").Saved)
+	p.later = true
+	row := p.visible()
+	require.True(t, row.Recognized)
+	require.Equal(t, "future", row.Scope)
+	p.r.Reference = row.Reference
+	v := p.link("preview")
+	require.Equal(t, "matched", v.State, v.Problem)
+	require.Contains(t, v.Source.Start, p.choice.Date)
 }
 func TestManageWithoutGoogle(t *testing.T) {
 	p := linkFixture(t)
@@ -388,10 +425,12 @@ func TestCalendarLinkOwnerAndMatch(t *testing.T) {
 	require.Equal(t, "matched", p.link("manage").State)
 	require.NotEmpty(t, p.link("unlink").Problem)
 	require.True(t, p.link("publish").Saved)
+	require.True(t, p.link("publish").Saved)
 	p.r = original
 	require.Equal(t, "candidate", p.link("preview").State)
 	require.True(t, p.link("match").Saved)
 	p.link("preview")
+	require.True(t, p.link("publish").Saved)
 	require.True(t, p.link("publish").Saved)
 	require.False(t, p.visible().Recognized)
 	p.cmd.ConnectionID = p.status().ID
