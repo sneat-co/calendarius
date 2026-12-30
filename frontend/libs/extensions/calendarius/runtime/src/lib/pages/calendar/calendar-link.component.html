@@ -20,6 +20,14 @@
       publishing to this account skips the linked copy by default. Check for
       copies with different identifiers first.
     </p>
+    @if (fixedTarget() && initialScope() !== "one") {
+      <p>
+        Review the linked
+        {{
+          initialScope() === "series" ? "whole series" : "future occurrences"
+        }}.
+      </p>
+    }
     @if (repeated()) {
       <label
         >Dates<select
@@ -45,13 +53,33 @@
                 : "Choose a linked happening"
             }}
           </option>
-          @for (item of targets(); track item.id) {
+          @for (item of page()?.choices ?? targets(); track item.id) {
             <option [value]="item.id">
               {{ item.title }} · {{ item.start }}
             </option>
           }
         </select></label
       >
+      @if (!page()) {
+        <button type="button" (click)="browse(0)">
+          Browse all scheduled happenings
+        </button>
+      } @else {
+        <p role="status">
+          Scheduled happenings in the calendar window, page
+          {{ 1 + (page()?.offset ?? 0) / 100 }}
+        </p>
+        @if (page()?.offset) {
+          <button type="button" (click)="browse((page()?.offset ?? 100) - 100)">
+            Previous 100
+          </button>
+        }
+        @if (page()?.more) {
+          <button type="button" (click)="browse((page()?.offset ?? 0) + 100)">
+            Next 100
+          </button>
+        }
+      }
     }
     @if (issue()) {
       <p role="alert">{{ issue() }}</p>
@@ -61,8 +89,13 @@
     }
     @if (review(); as v) {
       <p role="status">
-        Checked Google just now. {{ v.zone }} · Google stays read-only. No
-        invitations will be sent.
+        @if (v.management) {
+          Managing this happening without checking Google. No event details will
+          change.
+        } @else {
+          Checked Google just now. {{ v.zone }} · Google stays read-only. No
+          invitations will be sent.
+        }
       </p>
       @if (v.source; as source) {
         <strong>Google</strong>
@@ -94,7 +127,12 @@
       @if (v.nativeChanges?.length) {
         <p>The Space changed {{ v.nativeChanges?.join(", ") }}.</p>
       }
-      @if (v.state === "new") {
+      @if (v.management) {
+        <p>
+          Changes to duplicate visibility apply to your connected Google account
+          only.
+        </p>
+      } @else if (v.state === "new") {
         <p>
           Import once to save a copy without tracking edits. A manual link lets
           you compare and approve later changes.
@@ -190,6 +228,11 @@
       >
         Compare before saving
       </button>
+      @if (!reference() && target()) {
+        <button type="button" (click)="run('manage')">
+          Manage link or duplicate preference
+        </button>
+      }
     }
     <button type="button" (click)="cancel()">Cancel</button>
   </fieldset>

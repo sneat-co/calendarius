@@ -107,7 +107,7 @@ func (v *linkReview) updateTarget(ctx context.Context, tx dal.ReadwriteTransacti
 			changes = append(changes, update.ByFieldPath([]string{"slots", key}, old))
 			if h.Type == dbo.HappeningTypeSingle {
 				h.Dates = []string{old.Start.Date}
-				changes = append(changes, update.ByFieldName("dates", h.Dates))
+
 			}
 		}
 	}
@@ -120,6 +120,9 @@ func (v *linkReview) updateTarget(ctx context.Context, tx dal.ReadwriteTransacti
 	}
 	if err := h.Validate(); err != nil {
 		return facade.ErrConflict
+	}
+	if h.Type == dbo.HappeningTypeSingle && r.Time == "source" && !v.source.Cancelled {
+		changes = append(changes, h.UpdatesWhenDatesChanged()...)
 	}
 	if h.Type == dbo.HappeningTypeRecurring {
 		brief := dbo.NewCalendarHappeningBriefFromDbo(h)
@@ -137,13 +140,13 @@ func (v *linkReview) commit(ctx context.Context, tx dal.ReadwriteTransaction, pa
 		if state == "matched" || state == "candidate" && r.Action == "match" {
 			g := &v.settings.Google
 			if g.Matches == nil {
-				g.Matches = map[string]bool{}
+				g.Matches = map[string]string{}
 			}
 			key := personalKey(account, r.SpaceID, v.view.Target)
 			if r.Action == "publish" {
 				delete(g.Matches, key)
 			} else {
-				g.Matches[key] = true
+				g.Matches[key] = matchProof(v.ref.Identity, d)
 			}
 			return c.save(ctx, tx, v.settings)
 		}
@@ -188,6 +191,15 @@ func (v *linkReview) commit(ctx context.Context, tx dal.ReadwriteTransaction, pa
 		d.Scope, d.Target, d.Original = r.Scope, v.view.Target, v.source.Original
 		d.Mode = "link"
 		d.Lookup = r.Reference
+		if r.Scope == "series" && r.Action != "import" {
+			ref := v.ref
+			ref.ID, ref.Original = v.source.Series, ""
+			value, err := c.reference(v.settings.userID, r.SpaceID, ref)
+			if err != nil {
+				return err
+			}
+			d.Lookup = value
+		}
 		if r.Action == "import" {
 			d.Mode = "import"
 			d.Lookup = ""

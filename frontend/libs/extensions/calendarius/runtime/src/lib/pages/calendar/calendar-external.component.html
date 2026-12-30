@@ -60,7 +60,7 @@
   <button type="button" [disabled]="disabled()" (click)="options()">
     Choose private calendars
   </button>
-  @if (targets().length && !disabled()) {
+  @if (!disabled()) {
     <sneat-calendar-link
       reference=""
       [spaceID]="spaceID()"
@@ -105,23 +105,26 @@
                   Calendar · Only me</small
                 >
                 @if (entry.recognized) {
-                  <strong>Already in this Space</strong>
-                } @else {
-                  <strong>{{ entry.title }}</strong>
                   <small
-                    >{{ clock(entry.start) }}
-                    @if (entry.end && entry.end !== entry.start) {
-                      – {{ clock(entry.end) }}
-                    }
-                    {{
-                      entry.start.length === 10 ? " (end date excluded)" : ""
-                    }}</small
+                    >Previously matched in this Space. Times may differ.</small
                   >
                 }
+                <strong>{{ entry.title }}</strong>
+                <small
+                  >{{ clock(entry.start) }}
+                  @if (entry.end && entry.end !== entry.start) {
+                    – {{ clock(entry.end) }}
+                  }
+                  {{
+                    entry.start.length === 10 ? " (end date excluded)" : ""
+                  }}</small
+                >
                 @if (entry.reference; as reference) {
                   <sneat-calendar-link
-                    [reference]="reference"
-                    [repeated]="!!entry.repeated"
+                    [fixedTarget]="entry.linkedTarget ?? ''"
+                    [initialScope]="entry.scope ?? 'one'"
+                    [reference]="entry.linkedTarget ? '' : reference"
+                    [repeated]="!!entry.repeated && !entry.linkedTarget"
                     [spaceTitle]="spaceTitle()"
                     [targets]="targets()"
                     [spaceID]="spaceID()"

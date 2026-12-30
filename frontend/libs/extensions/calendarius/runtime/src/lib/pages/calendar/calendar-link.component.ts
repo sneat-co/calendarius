@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  DestroyRef,
   effect,
   untracked,
   OnDestroy,
@@ -30,6 +31,7 @@ interface Fields {
 interface Review {
   problem?: string;
   preview?: string;
+  management?: boolean;
   state?: string;
   source?: Fields;
   native?: Fields;
@@ -56,6 +58,7 @@ export class CalendarLinkComponent implements OnDestroy {
   readonly spaceID = input.required<string>();
   readonly spaceTitle = input<string>();
   readonly connectionID = input.required<string>();
+  readonly initialScope = input("one");
   readonly fixedTarget = input("");
   private readonly uid = toSignal(
     inject(SneatAuthStateService).authUser.pipe(map((user) => user?.uid)),
@@ -63,6 +66,15 @@ export class CalendarLinkComponent implements OnDestroy {
   readonly targets = input<LinkTarget[]>([]);
   readonly created = output<string>();
   readonly changed = output<void>();
+  protected readonly page = signal<
+    | {
+        choices?: LinkTarget[];
+        offset?: number;
+        more?: boolean;
+        problem?: string;
+      }
+    | undefined
+  >(undefined);
   protected readonly expanded = signal(false);
   protected readonly scope = signal("one");
   protected readonly target = signal("");
@@ -78,8 +90,14 @@ export class CalendarLinkComponent implements OnDestroy {
     viewChild<ElementRef<HTMLButtonElement>>("trigger");
   private request?: Subscription;
   constructor() {
+    if (typeof BroadcastChannel !== "undefined") {
+      const settings = new BroadcastChannel("sneat-calendar-settings");
+      settings.onmessage = () => this.clearPrivate();
+      inject(DestroyRef).onDestroy(() => settings.close());
+    }
     effect(() => {
       this.uid();
+      this.initialScope();
       this.fixedTarget();
       this.spaceID();
       this.reference();
@@ -95,8 +113,9 @@ export class CalendarLinkComponent implements OnDestroy {
     this.reset();
     this.expanded.set(false);
     this.busy.set(false);
+    this.page.set(undefined);
     this.target.set(this.fixedTarget());
-    this.scope.set("one");
+    this.scope.set(this.initialScope());
   }
   ngOnDestroy() {
     this.request?.unsubscribe();
@@ -120,9 +139,51 @@ export class CalendarLinkComponent implements OnDestroy {
   private focus() {
     requestAnimationFrame(() => this.heading()?.nativeElement.focus());
   }
+  protected browse(offset: number) {
+    if (this.busy() || this.fixedTarget()) return;
+    this.reset();
+    this.busy.set(true);
+    const spaceID = this.spaceID();
+    const uid = this.uid();
+    const call: Observable<{
+      choices?: LinkTarget[];
+      offset?: number;
+      more?: boolean;
+      problem?: string;
+    }> = this.api.post("calendar/connections", {
+      spaceID,
+      action: "status",
+      discover: true,
+      offset,
+    });
+    this.request = call.pipe(take(1), timeout(30000)).subscribe({
+      next: (value) => {
+        if (spaceID !== this.spaceID() || uid !== this.uid()) return;
+        this.busy.set(false);
+        if (value.problem) {
+          this.issue.set(value.problem);
+          return;
+        }
+        this.page.set({
+          choices: value.choices ?? [],
+          more: value.more,
+          offset,
+        });
+        this.target.set("");
+      },
+      error: () => {
+        this.busy.set(false);
+        this.issue.set("Could not load happenings. Try browsing again.");
+      },
+    });
+  }
   protected run(action: string, cancellation?: string) {
     const previous = this.review();
-    if (this.busy() || (action !== "preview" && !previous?.preview)) return;
+    if (
+      this.busy() ||
+      (action !== "preview" && action !== "manage" && !previous?.preview)
+    )
+      return;
     this.busy.set(true);
     this.issue.set("");
     this.notice.set("");
@@ -138,10 +199,11 @@ export class CalendarLinkComponent implements OnDestroy {
       spaceID,
       scope: this.scope(),
       target: this.target(),
-      ...(action === "preview"
+      ...(action === "preview" || action === "manage"
         ? {}
         : {
             preview: previous?.preview,
+            management: previous?.management,
             title: this.title(),
             time: this.time(),
             cancellation,

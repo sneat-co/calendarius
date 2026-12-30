@@ -19,7 +19,7 @@ func (claimFailure) ExecuteQueryToRecordsReader(context.Context, dal.Query) (dal
 }
 func TestClaimGuards(t *testing.T) {
 	ctx := t.Context()
-	g := googleSettings{Matches: map[string]bool{personalKey(digest(""), "family", "h"): true}}
+	g := googleSettings{Matches: map[string]string{personalKey(digest(""), "family", "h"): "matched"}}
 	a := &agenda{items: []agendaItem{{}}}
 	a.items[0].EventID = "h"
 	require.Error(t, g.filterCopies(ctx, claimFailure{}, "u", "family", a))

@@ -80,6 +80,57 @@ describe("Review private Google entries", () => {
     fixture.detectChanges();
     expect(page.textContent).not.toContain("School");
   });
+  it("offers a second page of targets independently of publication choices", () => {
+    const { post, click, page, choose } = render();
+    post
+      .mockReturnValueOnce(of({ choices: [], more: true }))
+      .mockReturnValueOnce(
+        of({ choices: [{ title: "Another", id: "h2", start: "Monday" }] }),
+      );
+    click("Browse all");
+    click("Next 100");
+    expect(post).toHaveBeenLastCalledWith("calendar/connections", {
+      action: "status",
+      discover: true,
+      spaceID: "f",
+      offset: 100,
+    });
+    expect(page.textContent).toContain("Another");
+    choose(1, "h2");
+    post.mockReturnValueOnce(of(comparison));
+    click("Compare");
+    expect(post).toHaveBeenLastCalledWith(
+      "calendar/link",
+      expect.objectContaining({ target: "h2" }),
+    );
+  });
+  it("offers local management without a Google fetch", () => {
+    const { post, fixture, page, click } = render();
+    fixture.componentRef.setInput("reference", "");
+    fixture.componentRef.setInput("fixedTarget", "h");
+    fixture.detectChanges();
+    click("Check for Google");
+    post.mockReturnValueOnce(
+      of({
+        state: "link",
+        preview: "verified",
+        management: true,
+        suppressed: true,
+      }),
+    );
+    click("Manage link");
+    expect(page.textContent).not.toContain("Apply");
+    post.mockReturnValueOnce(of({ saved: true }));
+    click("End manual link");
+    expect(post).toHaveBeenLastCalledWith(
+      "calendar/link",
+      expect.objectContaining({
+        target: "h",
+        action: "unlink",
+        management: true,
+      }),
+    );
+  });
   it("shows audience, dates and delivery before creating or importing", () => {
     const { fixture, page, post, click, choose } = render();
     const open = vi.fn();

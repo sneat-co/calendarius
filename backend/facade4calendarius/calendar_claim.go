@@ -25,6 +25,7 @@ type comparison = dto4calendarius.CalendarComparison
 type linkFields = dto4calendarius.LinkFields
 
 type calendarClaim struct {
+	recordID  string                      // Query metadata only. Never persisted.
 	Owner     string                      `firestore:"owner" json:"owner"`
 	Identity  string                      `firestore:"identity" json:"identity"`
 	Account   string                      `firestore:"account" json:"account"`
@@ -90,6 +91,21 @@ func (c calendarClaim) choice(original, scope string) (string, calendarDecision,
 	return key, calendarDecision{}, nil
 }
 
+// An organizer or invitation UID change must not let an already bound
+// provider ID start a second claim. The first matching document suffices
+// to refuse an insert. This query uses the automatic single-field index.
+func rejectRegroup(ctx context.Context, tx dal.ReadTransaction, sid coretypes.SpaceID, identity string) error {
+	parent := coretypes.NewSpaceModuleKey(sid, moduleID)
+	q := dal.From(dal.NewCollectionRef(sourcesCollection, "", parent)).NewQuery().WhereField("identity", dal.Equal, identity).Limit(1).SelectIntoRecord(func() record.Record {
+		return record.NewRecordWithIncompleteKey(sourcesCollection, reflect.String, new(calendarClaim))
+	})
+	found, err := dal.ExecuteQueryAndReadAllToRecords(ctx, q, tx)
+	if err != nil || len(found) > 0 {
+		return facade.ErrConflict
+	}
+	return nil
+}
+
 func claimsFor(ctx context.Context, tx dal.ReadTransaction, sid coretypes.SpaceID, ids []string) ([]*calendarClaim, error) {
 	parent := coretypes.NewSpaceModuleKey(sid, moduleID)
 	q := dal.From(dal.NewCollectionRef(sourcesCollection, "", parent)).NewQuery().WhereArrayContainsAny("targetIDs", ids).Limit(31).SelectIntoRecord(func() record.Record {
@@ -101,12 +117,17 @@ func claimsFor(ctx context.Context, tx dal.ReadTransaction, sid coretypes.SpaceI
 	}
 	result := make([]*calendarClaim, 0, len(records))
 	for _, r := range records {
-		result = append(result, r.Data().(*calendarClaim))
+		claim := r.Data().(*calendarClaim)
+		claim.recordID = r.Key().ID.(string)
+		result = append(result, claim)
 	}
 	return result, nil
 }
 
 // Personal confirmations never affect another recipient's delivery.
+func matchProof(identity string, d calendarDecision) string {
+	return digest(identity, d.Original, d.Scope)
+}
 func personalKey(account string, sid coretypes.SpaceID, id string) string {
 	return digest(account, sid, id)
 }
@@ -116,7 +137,7 @@ func (g googleSettings) filterCopies(ctx context.Context, tx dal.ReadTransaction
 	omit := map[string]bool{}
 	for _, item := range a.items {
 		id := item.EventID
-		if g.Matches[personalKey(account, sid, id)] {
+		if g.Matches[personalKey(account, sid, id)] != "" {
 			omit[id] = true
 		}
 		ids = append(ids, id)
@@ -187,8 +208,13 @@ func (c CalendarConnections) matchExternal(ctx context.Context, tx dal.ReadTrans
 				if d.Scope == "one" && d.Original != row.Original || d.Scope == "future" && row.Original < d.Original {
 					continue
 				}
-				if claim.Owner == uid && claim.Identity == identity && claim.Account == account || g.Matches[personalKey(account, sid, d.Target)] {
+				owned := claim.Owner == uid && claim.Identity == identity && claim.Account == account
+				if row.ID != "" && (owned || g.Matches[personalKey(account, sid, d.Target)] == matchProof(identity, d)) {
 					display.Recognized = true
+					display.Scope = d.Scope
+					if owned && d.Mode == "link" && d.Epoch == g.Sources.TitleAccess[row.key] {
+						display.LinkedTarget = d.Target
+					}
 				}
 			}
 			if row.ID != "" {
@@ -201,9 +227,9 @@ func (c CalendarConnections) matchExternal(ctx context.Context, tx dal.ReadTrans
 				display.Repeated = row.Original != ""
 			}
 		}
-		if !display.Recognized || display.Reference != "" {
-			out.Events = append(out.Events, display)
-		}
+		// Prior recognition is not proof of an identical current time.
+		// Never hide a busy interval or imply availability on that basis.
+		out.Events = append(out.Events, display)
 	}
 	return nil
 }

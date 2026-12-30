@@ -29,6 +29,8 @@ interface Entry {
   end: string;
   reference?: string;
   recognized?: boolean;
+  linkedTarget?: string;
+  scope?: string;
   repeated?: boolean;
 }
 interface View {

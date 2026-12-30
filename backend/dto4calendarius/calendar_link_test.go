@@ -20,6 +20,9 @@ func TestLinkCommand(t *testing.T) {
 	require.Error(t, r.Validate())
 	r.Preview = strings.Repeat("a", 64)
 	require.NoError(t, r.Validate())
+	r.Management = true
+	require.Error(t, r.Validate())
+	r.Management = false
 	r.Action = "preview"
 	require.NoError(t, r.Validate())
 }

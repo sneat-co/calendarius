@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
+	"github.com/sneat-co/calendarius/backend/dal4calendarius"
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -92,7 +93,7 @@ func (p *linkEnv) link(action string) dto4calendarius.CalendarComparison {
 	p.r.Action = action
 	result, err := p.c.Link(p.user, p.r)
 	require.NoError(p.t, err, "%s", action)
-	if action == "preview" {
+	if action == "preview" || action == "manage" {
 		p.r.Preview = result.Preview
 	}
 	return result
@@ -165,7 +166,63 @@ func TestManualCalendarLink(t *testing.T) {
 	p.link("preview")
 	p.r.Cancellation = "cancel"
 	require.True(t, p.link("apply").Saved)
+	require.True(t, p.link("apply").Saved)
 	require.NotEmpty(t, p.link("preview").Problem)
+}
+func TestChangedGroupingAfterReload(t *testing.T) {
+	p := linkFixture(t)
+	p.link("preview")
+	imported := p.link("import")
+	require.True(t, imported.Saved)
+	writes := p.db.writes
+	p.item.ICalUID = "changed"
+	require.NotEmpty(t, p.link("preview").Problem)
+	p.r.Reference = p.visible().Reference
+	require.NotEmpty(t, p.link("preview").Problem)
+	p.item.ICalUID = "origin"
+	p.item.Organizer.Email = "changed@example.com"
+	p.r.Reference = p.visible().Reference
+	require.NotEmpty(t, p.link("preview").Problem)
+	require.Equal(t, writes, p.db.writes)
+	p.item.Organizer.Email = "owner@example.com"
+	p.item.Id = "other-copy"
+	p.r.Reference = p.visible().Reference
+	p.r.Target = imported.Target
+	require.Equal(t, "candidate", p.link("preview").State)
+	require.True(t, p.link("match").Saved)
+	require.True(t, p.link("match").Saved)
+	require.True(t, p.visible().Recognized)
+	p.item.Id = "third-copy"
+	require.False(t, p.visible().Recognized)
+}
+func TestManageWithoutGoogle(t *testing.T) {
+	p := linkFixture(t)
+	p.link("preview")
+	created := p.link("link")
+	p.fail = "get"
+	p.r.Reference, p.r.Target = "", created.Target
+	require.Equal(t, "link", p.link("manage").State)
+	p.r.Management = true
+	p.r.Preview = strings.Repeat("x", 64)
+	require.NotEmpty(t, p.link("unlink").Problem)
+	require.True(t, p.link("manage").Suppressed)
+	require.True(t, p.link("unlink").Saved)
+	require.True(t, p.link("unlink").Saved)
+	require.Equal(t, "ended", p.link("manage").State)
+	require.True(t, p.link("publish").Saved)
+	require.False(t, p.link("manage").Suppressed)
+	require.True(t, p.link("suppress").Saved)
+	require.True(t, p.link("manage").Suppressed)
+	require.NotEmpty(t, p.link("unlink").Problem)
+	p.r.Target = "missing"
+	require.NotEmpty(t, p.link("manage").Problem)
+	p.r.ConnectionID = "other"
+	require.NotEmpty(t, p.link("manage").Problem)
+	p.cmd.ConnectionID = p.status().ID
+	p.must("stop_read")
+	p.r.ConnectionID = ""
+	p.r.Target = created.Target
+	require.True(t, p.link("manage").Suppressed)
 }
 func TestBindExistingCalendarEntry(t *testing.T) {
 	p := linkFixture(t)
@@ -176,6 +233,10 @@ func TestBindExistingCalendarEntry(t *testing.T) {
 	require.NoError(t, target.Validate())
 	p.setHappenings(happenings{"target": target})
 	p.r.Target = "target"
+	prior := p.r
+	p.r.Reference = ""
+	require.NotEmpty(t, p.link("manage").Problem)
+	p.r = prior
 	v := p.link("preview")
 	require.Equal(t, "existing", v.State, v.Problem)
 	require.NotEmpty(t, p.link("import").Problem)
@@ -185,7 +246,16 @@ func TestBindExistingCalendarEntry(t *testing.T) {
 	require.True(t, result.Saved, result.Problem)
 	require.Equal(t, "Original", result.Native.Title)
 	require.Contains(t, result.Native.Start, "10:00")
+	p.item.Start.DateTime = "2026-03-26T14:00:00Z"
+	p.item.End.DateTime = "2026-03-26T15:00:00Z"
+	p.link("preview")
+	require.True(t, p.link("apply").Saved)
+	entry := dbo4calendarius.NewHappeningEntry(envSpace, "target")
+	require.NoError(t, p.db.RunReadonlyTransaction(t.Context(), func(ctx context.Context, tx dal.ReadTransaction) error { return tx.Get(ctx, entry.Record) }))
+	require.Equal(t, "2026-03-26", entry.Data.DateMin)
+	require.Equal(t, entry.Data.DateMin, entry.Data.DateMax)
 	p.item.ICalUID = "other"
+	p.item.Id = "other-event"
 	require.NotEmpty(t, p.link("preview").Problem)
 	p.r.Reference = p.visible().Reference
 	require.NotEmpty(t, p.link("preview").Problem)
@@ -203,18 +273,38 @@ func TestCalendarLinkSeries(t *testing.T) {
 	p.r.Scope = "series"
 	v := p.link("preview")
 	require.NotEmpty(t, v.Preview, v.Problem)
+	box := p.c.Cipher.(*fakeCalendarBox)
+	box.fail = "external"
+	_, err := p.c.Link(p.user, func() dto4calendarius.CalendarLinkCommand { r := p.r; r.Action = "link"; return r }())
+	require.Error(t, err)
+	box.fail = ""
 	p.db.attempts = 2
 	result := p.link("link")
 	require.True(t, result.Saved, result.Problem)
 	require.Equal(t, result.Target, p.link("link").Target)
 	p.db.attempts = 1
+	module := dal4calendarius.NewCalendariusSpaceEntry(envSpace)
+	require.NoError(t, p.db.RunReadonlyTransaction(t.Context(), func(ctx context.Context, tx dal.ReadTransaction) error { return tx.Get(ctx, module.Record) }))
+	require.Len(t, module.Data.RecurringHappenings, 1)
+	require.NotNil(t, module.Data.RecurringHappenings[result.Target])
 	require.True(t, p.visible().Recognized)
+	require.Equal(t, result.Target, p.visible().LinkedTarget)
+	require.Equal(t, "series", p.visible().Scope)
 	p.item.OriginalStartTime = &cal.EventDateTime{DateTime: "2027-01-01T10:00:00Z"}
 	require.True(t, p.visible().Recognized)
 	p.item.OriginalStartTime = p.item.Start
 	p.r.Scope = "one"
 	require.NotEmpty(t, p.link("preview").Problem)
 	p.r.Scope = "series"
+	previous := p.r
+	p.r.Reference, p.r.Target = "", result.Target
+	p.item.Id = "shifted"
+	require.Equal(t, "link", p.link("preview").State)
+	p.item.Status = "cancelled"
+	require.True(t, p.link("preview").Source.Cancelled)
+	p.item.Status = "confirmed"
+	p.r = previous
+	p.r.Reference = p.visible().Reference
 	p.item.Summary = "Updated series"
 	require.Equal(t, "link", p.link("preview").State)
 	p.r.Title, p.r.Time = "source", "keep"
@@ -257,11 +347,24 @@ func TestCalendarLinkOwnerAndMatch(t *testing.T) {
 	p.r.Reference = p.visible().Reference
 	require.NotEmpty(t, p.link("preview").Problem)
 	p.r.Target = result.Target
+	original := p.r
+	p.r.Reference = ""
+	require.NotEmpty(t, p.link("manage").Problem)
+	p.r = original
 	require.Equal(t, "candidate", p.link("preview").State)
 	require.NotEmpty(t, p.link("link").Problem)
 	require.True(t, p.link("match").Saved)
 	require.True(t, p.visible().Recognized)
 	require.Equal(t, "matched", p.link("preview").State)
+	p.r.Reference = ""
+	p.r.Management = true
+	require.Equal(t, "matched", p.link("manage").State)
+	require.NotEmpty(t, p.link("unlink").Problem)
+	require.True(t, p.link("publish").Saved)
+	p.r = original
+	require.Equal(t, "candidate", p.link("preview").State)
+	require.True(t, p.link("match").Saved)
+	p.link("preview")
 	require.True(t, p.link("publish").Saved)
 	require.False(t, p.visible().Recognized)
 	p.cmd.ConnectionID = p.status().ID

@@ -33,7 +33,7 @@ func TestSourceRule(t *testing.T) {
 	}
 }
 func TestSourceProjection(t *testing.T) {
-	for _, mode := range []string{"series", "future", "one", "single", "cancel", "id", "offline", "wrong", "organizer", "master", "date", "master-fail", "mismatch", "unbounded", "empty", "instance-fail", "missing", "extra", "cycle", "corrupt", "etag", "moved", "unlisted", "single-series", "no-time"} {
+	for _, mode := range []string{"master-link", "bad-master", "master-offline", "missing-uid", "draft", "draft-master", "master-cancel", "exception-cancel", "rule-cancel", "malformed", "series", "future", "one", "single", "cancel", "id", "offline", "wrong", "organizer", "master", "date", "master-fail", "mismatch", "unbounded", "empty", "instance-fail", "missing", "extra", "cycle", "corrupt", "etag", "moved", "unlisted", "single-series", "no-time"} {
 		t.Run(mode, func(t *testing.T) {
 			src := Source{ID: "calendar"}
 			scope, id := "series", "event1"
@@ -41,7 +41,7 @@ func TestSourceProjection(t *testing.T) {
 				id = "."
 			}
 			switch mode {
-			case "one", "single", "cancel", "no-time":
+			case "one", "single", "cancel", "no-time", "exception-cancel":
 				scope = "one"
 			case "future":
 				scope = "future"
@@ -52,6 +52,11 @@ func TestSourceProjection(t *testing.T) {
 					require.Equal(t, "true", r.URL.Query().Get("showDeleted"))
 					page := cal.Events{Items: []*cal.Event{sourceInstance(0), sourceInstance(1), sourceInstance(2)}}
 					switch mode {
+					case "master-link":
+						require.Equal(t, "UTC", r.URL.Query().Get("timeZone"))
+						page.Items[1].OriginalStartTime.DateTime = "2026-01-13T04:00:00-05:00"
+					case "malformed":
+						page.Items[1].OriginalStartTime.DateTime = "bad"
 					case "instance-fail":
 						return apiError(500, "offline")
 					case "missing":
@@ -80,7 +85,13 @@ func TestSourceProjection(t *testing.T) {
 					master.Start.TimeZone = "UTC"
 					master.Recurrence = []string{"RRULE:FREQ=WEEKLY;COUNT=3"}
 					switch mode {
-					case "master-fail":
+					case "draft", "draft-master":
+						master.Status = "tentative"
+					case "master-cancel", "rule-cancel":
+						master.Status = "cancelled"
+					case "missing-uid":
+						master.ICalUID = ""
+					case "master-fail", "master-offline":
 						return apiError(403, "denied")
 					case "mismatch":
 						master.ICalUID = "other"
@@ -93,6 +104,10 @@ func TestSourceProjection(t *testing.T) {
 				}
 				e := sourceInstance(1)
 				switch mode {
+				case "exception-cancel":
+					e.Status = "cancelled"
+					e.Organizer = nil
+					e.ICalUID = ""
 				case "offline":
 					return apiError(503, "offline")
 				case "wrong":
@@ -112,12 +127,25 @@ func TestSourceProjection(t *testing.T) {
 				}
 				return response(200, e)
 			})
-			fact, err := src.ReadFact(t.Context(), s, id, scope, time.UTC)
+			var fact Fact
+			var err error
 			switch mode {
-			case "one", "single", "cancel", "series", "future":
+			case "master-link", "master-offline", "missing-uid", "draft-master", "master-cancel":
+				fact, err = src.ReadMaster(t.Context(), s, "series", time.UTC)
+			case "bad-master":
+				fact, err = src.ReadMaster(t.Context(), s, "event1", time.UTC)
+			default:
+				fact, err = src.ReadFact(t.Context(), s, id, scope, time.UTC)
+			}
+			switch mode {
+			case "exception-cancel", "master-cancel", "rule-cancel":
+				require.NoError(t, err)
+				require.True(t, fact.Cancelled)
+				require.Equal(t, "owner@example.com", fact.Organizer)
+			case "one", "single", "cancel", "series", "future", "master-link":
 				require.NoError(t, err)
 				require.Equal(t, "owner@example.com", fact.Organizer)
-				if mode == "series" || mode == "future" {
+				if mode == "series" || mode == "future" || mode == "master-link" {
 					require.Equal(t, "2026-01-20", fact.WeeklyThrough)
 					if mode == "future" {
 						require.Equal(t, 13, fact.Start.Day())

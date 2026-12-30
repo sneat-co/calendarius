@@ -53,7 +53,7 @@ func (src Source) ReadFact(ctx context.Context, s *cal.Service, id, scope string
 	}
 	f := Fact{Series: e.Id, Revision: e.Etag, Title: strings.TrimSpace(e.Summary), Cancelled: e.Status == "cancelled"}
 	f.UID, f.Organizer = identity(e)
-	if f.UID == "" || f.Organizer == "" || len(e.Recurrence) > 0 {
+	if (f.UID == "" || f.Organizer == "") && (!f.Cancelled || e.RecurringEventId == "") || len(e.Recurrence) > 0 {
 		return zero, ErrViewOnly
 	}
 	if e.RecurringEventId != "" {
@@ -71,10 +71,21 @@ func (src Source) ReadFact(ctx context.Context, s *cal.Service, id, scope string
 			return zero, err
 		}
 		uid, org := identity(master)
-		if uid != f.UID || org != f.Organizer || master.RecurringEventId != "" || master.Status != "confirmed" || len(master.Recurrence) == 0 {
+		if uid == "" || org == "" || f.UID != "" && uid != f.UID || f.Organizer != "" && org != f.Organizer || master.RecurringEventId != "" {
 			return zero, ErrViewOnly
 		}
+		f.UID, f.Organizer = uid, org
 		f.Revision += "|" + master.Etag
+		if master.Status == "cancelled" {
+			f.Cancelled = true
+			if scope == "series" {
+				f.Original = ""
+			}
+			return f, nil
+		}
+		if master.Status != "confirmed" || len(master.Recurrence) == 0 {
+			return zero, ErrViewOnly
+		}
 		if scope != "one" {
 			return src.weekly(ctx, s, master, e, f, scope, zone)
 		}
@@ -132,6 +143,27 @@ func weeklyCount(rule string, first time.Time) int {
 	return 0
 }
 
+// ReadMaster uses the pinned series ID. A changed weekly start can remove
+// the instance that originally led the user to the series.
+func (src Source) ReadMaster(ctx context.Context, s *cal.Service, id string, zone *time.Location) (Fact, error) {
+	master, err := src.get(ctx, s, id)
+	if err != nil {
+		return Fact{}, err
+	}
+	uid, org := identity(master)
+	if uid == "" || org == "" || master.RecurringEventId != "" {
+		return Fact{}, ErrViewOnly
+	}
+	f := Fact{UID: uid, Organizer: org, Series: id, Revision: master.Etag, Title: strings.TrimSpace(master.Summary), Cancelled: master.Status == "cancelled"}
+	if f.Cancelled {
+		return f, nil
+	}
+	if master.Status != "confirmed" {
+		return Fact{}, ErrViewOnly
+	}
+	return src.weekly(ctx, s, master, nil, f, "series", zone)
+}
+
 func (src Source) weekly(ctx context.Context, s *cal.Service, master, selected *cal.Event, f Fact, scope string, zone *time.Location) (Fact, error) {
 	var zero Fact
 	start, end, ok := instants(master, zone)
@@ -147,7 +179,7 @@ func (src Source) weekly(ctx context.Context, s *cal.Service, master, selected *
 	token := ""
 	for {
 		pages[token] = true
-		page, err := s.Events.Instances(src.ID, master.Id).ShowDeleted(true).MaxResults(100).PageToken(token).Context(ctx).Do()
+		page, err := s.Events.Instances(src.ID, master.Id).TimeZone(zone.String()).ShowDeleted(true).MaxResults(100).PageToken(token).Context(ctx).Do()
 		if err != nil {
 			return zero, classify(err)
 		}
@@ -155,8 +187,11 @@ func (src Source) weekly(ctx context.Context, s *cal.Service, master, selected *
 			if item == nil || item.OriginalStartTime == nil || len(instances) >= count {
 				return zero, ErrViewOnly
 			}
-			key := item.OriginalStartTime.DateTime
-			instances[key] = item
+			original, err := time.Parse(time.RFC3339, item.OriginalStartTime.DateTime)
+			if err != nil {
+				return zero, ErrViewOnly
+			}
+			instances[original.UTC().Format(time.RFC3339Nano)] = item
 		}
 		token = page.NextPageToken
 		if token == "" {
@@ -169,16 +204,16 @@ func (src Source) weekly(ctx context.Context, s *cal.Service, master, selected *
 	if len(instances) != count {
 		return zero, ErrViewOnly
 	}
-	found := false
+	found := selected == nil
 	f.Start, f.End = start, end
 	for i := range count {
 		a, b := start.AddDate(0, 0, 7*i), end.AddDate(0, 0, 7*i)
-		date := a.Format(time.RFC3339)
+		date := a.UTC().Format(time.RFC3339Nano)
 		item := instances[date]
 		if item == nil || item.RecurringEventId != master.Id || item.Id == "" || item.Etag == "" || FromSneat(item) {
 			return zero, ErrViewOnly
 		}
-		if item.Id == selected.Id {
+		if selected != nil && item.Id == selected.Id {
 			if item.Etag != selected.Etag || found {
 				return zero, ErrViewOnly
 			}

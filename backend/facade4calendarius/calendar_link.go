@@ -57,7 +57,12 @@ func (c CalendarConnections) readFact(ctx context.Context, r linkCommand, p *pri
 	if !ok {
 		return zero, ref, "", facade.ErrConflict
 	}
-	fact, err := src.ReadFact(work, client, ref.ID, r.Scope, zone)
+	var fact googlecal.Fact
+	if stored && r.Scope == "series" {
+		fact, err = src.ReadMaster(work, client, ref.ID, zone)
+	} else {
+		fact, err = src.ReadFact(work, client, ref.ID, r.Scope, zone)
+	}
 	key := digest(src.ID, fact.Series)
 	if err == nil && (ref.Group != sourceKey(r.SpaceID, fact.UID, fact.Organizer) || ref.Identity != key || r.Scope != "series" && ref.Original != fact.Original) {
 		return zero, ref, "", facade.ErrConflict
@@ -88,8 +93,12 @@ func (c CalendarConnections) Link(ctx facade.ContextWithUser, r linkCommand) (co
 	if !c.googleEnabled() {
 		return zero, errPrivateCalendar
 	}
+	var attempted string
 	err := dal4spaceus.RunModuleSpaceWorkerWithUserCtx(ctx, r.SpaceID, moduleID, new(dbo4calendarius.CalendariusSpaceDbo),
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *linkParams) error {
+			// The module worker reuses the supplied map on transaction retry.
+			delete(params.SpaceModuleEntry.Data.RecurringHappenings, attempted)
+			attempted = ""
 			result = zero
 			if err := dal4calendarius.CheckUngatedSpaceWrite(params.Space.Data); err != nil {
 				return err
@@ -109,6 +118,10 @@ func (c CalendarConnections) Link(ctx facade.ContextWithUser, r linkCommand) (co
 			uid := params.UserID()
 			p, err := c.load(ctx, tx, uid)
 			if err != nil {
+				return err
+			}
+			if r.Action == "manage" || r.Management {
+				result, err = c.manageTarget(ctx, tx, p, auth, r)
 				return err
 			}
 			current := r
@@ -140,6 +153,9 @@ func (c CalendarConnections) Link(ctx facade.ContextWithUser, r linkCommand) (co
 				if err = review.commit(ctx, tx, params, c); err != nil {
 					return err
 				}
+				if review.view.State == "new" {
+					attempted = review.view.Target
+				}
 				review.view.Saved = true
 			}
 			result = review.view
@@ -164,6 +180,9 @@ func (v *linkReview) prepare(ctx context.Context, tx dal.ReadTransaction, identi
 	v.record = claimRecord(r.SpaceID, sourceKey(r.SpaceID, f.UID, f.Organizer), c)
 	if c.Owner == "" {
 		if err := tx.Get(ctx, v.record); record.IsNotFound(err) {
+			if err := rejectRegroup(ctx, tx, r.SpaceID, identity); err != nil {
+				return err
+			}
 			*c = calendarClaim{Owner: uid, Account: account, Identity: identity, Choices: map[string]calendarDecision{}}
 		} else if err != nil {
 			return err
@@ -180,11 +199,11 @@ func (v *linkReview) prepare(ctx context.Context, tx dal.ReadTransaction, identi
 	if !owner {
 		// A cross-account grouping is only a candidate, never proof. Require
 		// a user-selected, accessible target before exposing a match.
-		if r.Target == "" || d.Target != r.Target || c.Owner == uid {
+		if r.Target == "" || d.Target != r.Target {
 			return facade.ErrConflict
 		}
 		v.view.State = "candidate"
-		if v.settings.Google.Matches[personalKey(account, r.SpaceID, r.Target)] {
+		if v.settings.Google.Matches[personalKey(account, r.SpaceID, r.Target)] == matchProof(identity, d) {
 			v.view.State = "matched"
 			v.view.Suppressed = true
 		}
@@ -219,6 +238,10 @@ func (v *linkReview) prepare(ctx context.Context, tx dal.ReadTransaction, identi
 		if err = tx.Get(ctx, v.existing.Record); err != nil {
 			return facade.ErrConflict
 		}
+		if owner && d.Target != "" && r.Action != "preview" && d.Last == digest(r) || v.view.State == "matched" && r.Action == "match" {
+			v.view.Saved = true
+			return nil
+		}
 		if err = v.checkTarget(ctx, tx); err != nil {
 			return err
 		}
@@ -232,10 +255,6 @@ func (v *linkReview) prepare(ctx context.Context, tx dal.ReadTransaction, identi
 		}
 	}
 	if owner && d.Target != "" {
-		if r.Action != "preview" && d.Last == digest(r) {
-			v.view.Saved = true
-			return nil
-		}
 		v.view.SourceChanges = d.Source.changes(v.view.Source)
 		v.view.NativeChanges = d.Native.changes(v.view.Native)
 	}
@@ -243,6 +262,85 @@ func (v *linkReview) prepare(ctx context.Context, tx dal.ReadTransaction, identi
 	// this comparison. A changed provider or native version must be reviewed.
 	v.view.Preview = digest(v.settings.Google.ID, v.ref.Epoch, v.authority, r.SpaceID, r.Target, r.Scope, r.Reference, f, v.view, c, v.existing.Data)
 	return nil
+}
+
+// Local controls stay available if an event disappears, a selected
+// calendar is hidden, or a schedule can no longer be compared.
+func (c calendarClaim) decisionFor(target string) (string, calendarDecision, bool) {
+	for k, d := range c.Choices {
+		if d.Target == target {
+			return k, d, true
+		}
+	}
+	return "", calendarDecision{}, false
+}
+func (c CalendarConnections) manageTarget(ctx context.Context, tx dal.ReadwriteTransaction, p *privateSettings, auth calendarMembership, r linkCommand) (comparison, error) {
+	var zero comparison
+	g := &p.Google
+	subject := g.Reader.Subject
+	if subject == "" {
+		subject = g.Destination.Subject
+	}
+	if subject == "" || r.ConnectionID != "" && r.ConnectionID != g.ID {
+		return zero, facade.ErrConflict
+	}
+	target := dbo4calendarius.NewHappeningEntry(r.SpaceID, r.Target)
+	if err := tx.Get(ctx, target.Record); err != nil || dal4calendarius.GuardManagedEntry(target.Data) != nil {
+		return zero, facade.ErrConflict
+	}
+	account := digest(subject)
+	found, err := claimsFor(ctx, tx, r.SpaceID, []string{r.Target})
+	var claim *calendarClaim
+	if err == nil && len(found) == 1 {
+		claim = found[0]
+	} else {
+		claim = &calendarClaim{}
+	}
+	key, d, ok := claim.decisionFor(r.Target)
+	if !ok {
+		return zero, facade.ErrConflict
+	}
+	local := personalKey(account, r.SpaceID, r.Target)
+	owner := claim.Owner == p.userID && claim.Account == account
+	personal := g.Matches[local] != ""
+	if !owner && !personal {
+		return zero, facade.ErrConflict
+	}
+	v := comparison{Management: true, Target: r.Target, State: d.Mode, Suppressed: !d.Publish}
+	if !owner {
+		v.State = "matched"
+		v.Suppressed = true
+	}
+	v.Preview = digest("manage", auth, r.SpaceID, r.Target, claim, account, g.ID, personal, target.Data)
+	if r.Action == "manage" {
+		return v, nil
+	}
+	if owner && d.Last == digest(r) {
+		v.Saved = true
+		return v, nil
+	}
+	if v.Preview != r.Preview {
+		return zero, facade.ErrConflict
+	}
+	v.Saved = true
+	if !owner {
+		if r.Action != "publish" {
+			return zero, facade.ErrConflict
+		}
+		delete(g.Matches, local)
+		return v, c.save(ctx, tx, p)
+	}
+	if r.Action == "unlink" {
+		if d.Mode != "link" {
+			return zero, facade.ErrConflict
+		}
+		d.Mode, d.Lookup = "ended", ""
+	} else {
+		d.Publish = r.Action == "publish"
+	}
+	d.Last = digest(r)
+	claim.Choices[key] = d
+	return v, saveClaim(ctx, tx, claimRecord(r.SpaceID, claim.recordID, claim), claim)
 }
 
 // A linked happening remains checkable even if Google no longer includes

@@ -9,6 +9,7 @@ import (
 type CalendarLinkCommand struct {
 	dto4spaceus.SpaceRequest
 	Action       string `json:"action"`
+	Management   bool   `json:"management,omitempty"`
 	ConnectionID string `json:"connectionID"`
 	Reference    string `json:"reference"`
 	Scope        string `json:"scope"`
@@ -30,8 +31,11 @@ func (r CalendarLinkCommand) Validate() error {
 	if r.Scope != "one" && r.Scope != "series" && r.Scope != "future" {
 		return bad
 	}
+	if (r.Action == "manage" || r.Management) && (r.Reference != "" || r.Target == "" || r.Action != "manage" && r.Action != "publish" && r.Action != "suppress" && r.Action != "unlink") {
+		return bad
+	}
 	switch r.Action {
-	case "preview":
+	case "preview", "manage":
 		return nil
 	case "import", "link", "apply", "unlink", "suppress", "publish", "match":
 		if len(r.Preview) != 64 {
@@ -51,6 +55,7 @@ type LinkFields struct {
 	Cancelled bool   `json:"cancelled,omitempty"`
 }
 type CalendarComparison struct {
+	Management    bool        `json:"management,omitempty"`
 	Problem       string      `json:"problem,omitempty"`
 	Preview       string      `json:"preview,omitempty"`
 	Target        string      `json:"target,omitempty"`
