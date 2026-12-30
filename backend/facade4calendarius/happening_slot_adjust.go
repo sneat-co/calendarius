@@ -159,18 +159,38 @@ func adjustSlotInCalendarDay(
 			request.Slot.Start.Date = ""
 		}
 		zone = moveFallback(agendaSpaceZone(params.Space.Data))
-		// The app posts an occurrence with its original date and two
-		// clocks. Resolve the civil end before saving, just as in the
-		// timing editor. A copied series end is not an occurrence end.
 		change := &request.Slot.HappeningSlot
+		if base != nil && change.Repeats == dbo4calendarius.RepeatPeriodOnce &&
+			(change.Start.Date == request.Date || change.Start.Date == "") &&
+			change.End.Date == base.End.Date && change.End.Date != request.Date {
+			change.End.Date = ""
+		}
+		// The form posts an identity date and two clocks. Older clients
+		// copied the series dates. Neither form requests a move home.
+		_, prior := calendarDay.Data.GetAdjustment(request.HappeningID, request.Slot.ID)
+		if base != nil && prior != nil && prior.Adjustment != nil &&
+			(change.Repeats == dbo4calendarius.RepeatPeriodOnce || change.Repeats == dbo4calendarius.RepeatPeriodWeekly) &&
+			(change.Start.Date == request.Date || change.Start.Date == "") &&
+			(change.End.Date == "" || change.End.Date == base.End.Date) &&
+			change.Start.Time != "" && change.End.Time != "" &&
+			change.UTCOffset == "" && change.EndUTCOffset == "" &&
+			(change.TimeZone == "" || change.TimeZone == base.TimeZone || change.TimeZone == prior.Adjustment.TimeZone) {
+			if before, ok := storedOccurrenceRange(base, request.Date, prior); ok {
+				change.Start.Date, change.End.Date = before.StartDate, ""
+				change.TimeZone, change.DurationInMinutes = prior.Adjustment.TimeZone, 0
+				// A repeated end clock can stand for two instants. The
+				// normalizer verifies the elapsed time against both clocks.
+				if change.Start.Time == before.StartTime && change.End.Time == before.EndTime {
+					change.End.Date = before.EndDate
+					change.DurationInMinutes = prior.Adjustment.DurationInMinutes
+				}
+			}
+		}
 		if base != nil && change.Repeats == dbo4calendarius.RepeatPeriodOnce &&
 			(change.Start.Date == request.Date || change.Start.Date == "") &&
 			change.Start.Time != "" && change.End.Time != "" && change.Start.Time != change.End.Time &&
 			(zone != nil || base.TimeZone != "" || change.TimeZone != "") {
 			change.Start.Date = request.Date
-			if change.End.Date == base.End.Date && change.End.Date != request.Date {
-				change.End.Date = ""
-			}
 			if err := normalizeOccurrenceTiming(base, change, zone, true); err != nil {
 				return err
 			}
