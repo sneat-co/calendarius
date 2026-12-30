@@ -220,7 +220,7 @@ func TestSlotTimingOccurrencePreservesMetadataAndConcurrentCancellation(t *testi
 	}}
 	saveTimingRecord(t, ctx, db, day.Record)
 	view := loadTimingView(t, ctx, target)
-	require.Equal(t, "2027-01-04", view.Schedule.StartDate)
+	require.Equal(t, target.Date, view.Schedule.StartDate)
 	require.Equal(t, "18:30", view.Schedule.EndTime)
 	require.Equal(t, &SlotTimingAdjustment{
 		HappeningEditSchedule: HappeningEditSchedule{StartDate: "2027-01-04", StartTime: "17:00"},
@@ -421,6 +421,15 @@ func TestSlotTimingReadOnlyShapes(t *testing.T) {
 	day.Data.HappeningAdjustments = map[string]*dbo4calendarius.HappeningAdjustment{id: {
 		Slots: map[string]*dbo4calendarius.SlotAdjustment{"s1": current},
 	}}
+	current.Adjustment = &dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
+		Timing: dbo4calendarius.Timing{
+			Start:    dbo4calendarius.DateTime{Date: "2027-02-03", Time: "12:00"},
+			End:      dbo4calendarius.DateTime{Date: "2027-02-03", Time: "13:00"},
+			TimeZone: "Mars/Olympus",
+		},
+	}}
+	setReason("time zone")
+	current.Adjustment = nil
 	cancellation := CreateCancellation(pricesTestUserID, "Canceled")
 	current.Cancellation = &cancellation
 	setReason("Restore this occurrence")

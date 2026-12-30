@@ -510,7 +510,7 @@ func TestAgendaNamesWhatItCannotPlace(t *testing.T) {
 			}
 			response := env.agenda(agendaQuery(day, day, "Europe/Dublin"))
 			want := dto4calendarius.AgendaUnreadable{EventID: "bad", Title: "T", When: tt.when, Reason: tt.reason}
-			if ref := dbo4calendarius.ProjectSingleCalendar(envSpace, tt.happening).Ref; ref != nil && ref.DateMin == "" {
+			if ref := dbo4calendarius.ProjectSingleCalendar(envSpace, tt.happening).Ref; ref != nil && ref.Undated() {
 				want.Title, want.When = "", ""
 			}
 			assert.Equal(t, []dto4calendarius.AgendaUnreadable{want}, response.Unreadable)

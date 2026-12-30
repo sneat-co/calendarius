@@ -58,7 +58,8 @@ func TestAgendaOnlyReadsRelevantSingleReferencesByKey(t *testing.T) {
 	})
 	space := dal4calendarius.NewCalendariusSpaceEntry(envSpace)
 	require.NoError(t, env.db.Get(context.Background(), space.Record))
-	space.Data.SingleRefs["partial"] = dbo4calendarius.SingleCalendarRef{DateMin: day}
+	space.Data.SingleRefs["partial"] = dbo4calendarius.SingleCalendarRef{DateMin: new(day)}
+	space.Data.SingleRefs["malformed"] = dbo4calendarius.SingleCalendarRef{DateMax: new("")}
 	env.set(space.Key, space.Data)
 	var detailKeys []string
 	env.db.observeRead = func(r record.Record) {

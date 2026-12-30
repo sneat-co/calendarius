@@ -163,7 +163,11 @@ func weeklySlotProblem(slot *dbo4calendarius.HappeningSlot) agendaReason {
 // The end date of a weekly slot is the day the app calls "Last on".
 func (a *agenda) weeklyDates(s agendaSlot) []string {
 	first := previousLocalDay(a.start, s.zone)
-	if earlier := a.start.Add(-dbo4calendarius.SlotDuration(s.HappeningSlot)); earlier.Before(first) {
+	duration := agendaMaxOccurrence
+	if s.DurationInMinutes <= int(agendaMaxOccurrence/time.Minute) {
+		duration = dbo4calendarius.SlotDuration(s.HappeningSlot)
+	}
+	if earlier := a.start.Add(-duration); earlier.Before(first) {
 		first = earlier
 	}
 	// The only error is a bad time zone, which addHappening has refused.
@@ -172,12 +176,30 @@ func (a *agenda) weeklyDates(s agendaSlot) []string {
 	return dates
 }
 
-// previousLocalDay includes starts that continue past midnight. No day before
-// it is read for an incoming move, whose start day is its only destination key.
+// previousLocalDay includes ordinary starts that continue past midnight.
 func previousLocalDay(start time.Time, zone *time.Location) time.Time {
 	date := start.In(zone).AddDate(0, 0, -1).Format(time.DateOnly)
 	at, _ := agendaInstant(date, "00:00", "", zone)
 	return at
+}
+
+// includeWeeklyOverrides uses already-read days to find ordinary adjustments
+// with an effective time outside the base slot's civil-date window.
+func (a *agenda) includeWeeklyOverrides(s *agendaSlot, days map[string]*dbo4calendarius.CalendarDayDbo) {
+	for date, day := range days {
+		_, adjustment := day.GetAdjustment(s.eventID, s.slotID)
+		if adjustment == nil || adjustment.Adjustment == nil || dbo4calendarius.HasMovedDestination(adjustment, date) ||
+			slices.Contains(s.dates, date) {
+			continue
+		}
+		if _, scheduled := dbo4calendarius.WeeklyOccurrenceStart(s.HappeningSlot, date, s.zone); !scheduled {
+			continue
+		}
+		start, end, reason := s.occurrence(date, adjustment.Adjustment)
+		if reason == agendaPlaced && a.timedTouches(start, end) {
+			s.dates = append(s.dates, date)
+		}
+	}
 }
 
 // addWeekly places the occurrences of a weekly slot. An occurrence that is
@@ -211,15 +233,14 @@ func (a *agenda) addWeekly(s agendaSlot, legacy *dbo4calendarius.HappeningAdjust
 	}
 }
 
-// occurrence returns the times of the occurrence of a weekly slot that was due
-// on date. It applies the change of that date like
-// dbo4calendarius.ExpandRecurring, which knows neither ends nor times past
-// 23:59.
+// occurrence projects the weekly slot and its same-date adjustment onto the
+// original civil date.
 func (s agendaSlot) occurrence(date string, change *dbo4calendarius.HappeningSlot) (start, end time.Time, reason agendaReason) {
 	timing, zone := s.Timing, s.zone
 	// The stored dates are those of the series, not of this occurrence.
 	timing.Start.Date, timing.End.Date, timing.EndUTCOffset = date, "", ""
 	start, _ = agendaInstant(date, timing.Start.Time, "", zone)
+	var recordedEnd bool
 	if change != nil {
 		timing = changedTiming(timing, change.Timing)
 		if change.Start != (dbo4calendarius.DateTime{}) {
@@ -237,8 +258,12 @@ func (s agendaSlot) occurrence(date string, change *dbo4calendarius.HappeningSlo
 				return start, end, agendaBadChange
 			}
 		}
+		end, recordedEnd = change.SnapshotEnd(start)
 	}
-	if end, reason = agendaEnd(start, timing, zone); reason == agendaPlaced && end.Sub(start) > agendaMaxOccurrence {
+	if !recordedEnd {
+		end, reason = agendaEnd(start, timing, zone)
+	}
+	if reason == agendaPlaced && end.Sub(start) > agendaMaxOccurrence {
 		reason = agendaBadLength
 	}
 	return start, end, reason
@@ -281,9 +306,13 @@ func isAgendaDate(date string) bool {
 	return err == nil && parsed.Year() >= 1
 }
 
-func (a *agenda) addTimed(s agendaSlot, localDate string, start, end time.Time) {
+func (a *agenda) timedTouches(start, end time.Time) bool {
 	// An event without a length is on at its start.
-	if !start.Before(a.end) || (start.Before(a.start) && !end.After(a.start)) {
+	return start.Before(a.end) && (!start.Before(a.start) || end.After(a.start))
+}
+
+func (a *agenda) addTimed(s agendaSlot, localDate string, start, end time.Time) {
+	if !a.timedTouches(start, end) {
 		return
 	}
 	a.add(s, localDate, start, dto4calendarius.AgendaEvent{

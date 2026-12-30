@@ -69,7 +69,7 @@ func TestSingleCalendarPlanChangesReferencesAndStagesModuleWrite(t *testing.T) {
 	space := NewCalendariusSpaceEntry(calendarTestSpace)
 	var empty dbo4calendarius.SingleCalendarProjection
 	undated := dbo4calendarius.SingleCalendarProjection{Ref: &dbo4calendarius.SingleCalendarRef{}}
-	long := dbo4calendarius.SingleCalendarProjection{Ref: &dbo4calendarius.SingleCalendarRef{DateMin: calendarTestDate, DateMax: "2027-05-01"}}
+	long := dbo4calendarius.SingleCalendarProjection{Ref: &dbo4calendarius.SingleCalendarRef{DateMin: new(calendarTestDate), DateMax: new("2027-05-01")}}
 	short := newSingleTestProjection("short")
 
 	writeTestProjection(t, db, calendarTestEvent, empty, undated)
@@ -183,7 +183,7 @@ func TestSingleCalendarPlanCapacityStopsGrowingDocuments(t *testing.T) {
 	oversizeID := strings.Repeat("x", 65536)
 	err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		next := dbo4calendarius.SingleCalendarProjection{Ref: &dbo4calendarius.SingleCalendarRef{
-			DateMin: overlong, DateMax: overlong,
+			DateMin: new(overlong), DateMax: new(overlong),
 		}}
 		return WriteSingleCalendarChange(ctx, tx, nil, calendarTestSpace, oversizeID, empty, next)
 	})

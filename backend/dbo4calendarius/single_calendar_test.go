@@ -29,7 +29,7 @@ func TestProjectSingleCalendar(t *testing.T) {
 	}{
 		"all-day inclusive":                 {calendarTiming(day, "", "2027-03-29", ""), []string{day, "2027-03-28", "2027-03-29"}, nil},
 		"seven dates":                       {calendarTiming(day, "", "2027-04-02", ""), []string{day, "2027-03-28", "2027-03-29", "2027-03-30", "2027-03-31", "2027-04-01", "2027-04-02"}, nil},
-		"eight dates":                       {calendarTiming(day, "", "2027-04-03", ""), nil, &SingleCalendarRef{DateMin: day, DateMax: "2027-04-03"}},
+		"eight dates":                       {calendarTiming(day, "", "2027-04-03", ""), nil, &SingleCalendarRef{DateMin: new(day), DateMax: new("2027-04-03")}},
 		"first and terminal date":           {calendarTiming(day, "22:30", "2027-03-29", "01:30"), []string{day, "2027-03-28", "2027-03-29"}, nil},
 		"implicit overnight":                {calendarTiming(day, "23:30", "", "01:30"), []string{day, "2027-03-28"}, nil},
 		"midnight end is exclusive":         {calendarTiming(day, "23:30", "", "24:00"), []string{day}, nil},
@@ -105,14 +105,16 @@ func TestSingleCalendarHandlesLegacyMissingAndMultipleSlots(t *testing.T) {
 
 func TestSingleCalendarRefOverlap(t *testing.T) {
 	const first, last = "2027-03-27", "2027-03-30"
-	assert.True(t, (SingleCalendarRef{first, last}).Overlaps(last, last))
-	assert.True(t, (SingleCalendarRef{first, last}).Overlaps(first, first))
-	assert.False(t, (SingleCalendarRef{first, last}).Overlaps("2027-04-01", "2027-04-04"))
-	assert.False(t, (SingleCalendarRef{first, last}).Overlaps("2027-03-01", "2027-03-04"))
-	assert.False(t, (SingleCalendarRef{last, first}).Overlaps(first, last))
-	assert.False(t, (SingleCalendarRef{DateMin: first}).Overlaps(first, last))
-	assert.False(t, (SingleCalendarRef{DateMax: last}).Overlaps(first, last))
+	assert.True(t, (SingleCalendarRef{new(first), new(last)}).Overlaps(last, last))
+	assert.True(t, (SingleCalendarRef{new(first), new(last)}).Overlaps(first, first))
+	assert.False(t, (SingleCalendarRef{new(first), new(last)}).Overlaps("2027-04-01", "2027-04-04"))
+	assert.False(t, (SingleCalendarRef{new(first), new(last)}).Overlaps("2027-03-01", "2027-03-04"))
+	assert.False(t, (SingleCalendarRef{new(last), new(first)}).Overlaps(first, last))
+	assert.False(t, (SingleCalendarRef{DateMin: new(first)}).Overlaps(first, last))
+	assert.False(t, (SingleCalendarRef{DateMax: new(last)}).Overlaps(first, last))
 	assert.False(t, (SingleCalendarRef{}).Overlaps(first, last))
+	assert.True(t, (SingleCalendarRef{}).Undated())
+	assert.False(t, (SingleCalendarRef{DateMax: new("")}).Undated())
 }
 
 func TestTimedSlotClockSemantics(t *testing.T) {

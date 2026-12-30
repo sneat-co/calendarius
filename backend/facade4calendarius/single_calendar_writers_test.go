@@ -34,7 +34,7 @@ func TestSingleCalendarEventContractMovesBetweenReferenceAndDay(t *testing.T) {
 		require.NoError(t, h.db.Get(ctx, space.Record))
 		return space.Data
 	}
-	require.Equal(t, dbo4calendarius.SingleCalendarRef{DateMin: first, DateMax: last}, getSpace().SingleRefs[id])
+	require.Equal(t, dbo4calendarius.SingleCalendarRef{DateMin: new(first), DateMax: new(last)}, getSpace().SingleRefs[id])
 	updated, err := f.UpdateEventHappening(ctx, providerPrimaryUser, providerPrimarySpace, id, calendariusmodels.UpdateEventHappeningRequest{
 		RequestID: "calendar-shorten", ExpectedVersion: result.Event.Version, EndDate: &shortEnd,
 	})
@@ -49,7 +49,7 @@ func TestSingleCalendarEventContractMovesBetweenReferenceAndDay(t *testing.T) {
 		RequestID: "calendar-lengthen", ExpectedVersion: updated.Event.Version, EndDate: &last,
 	})
 	require.NoError(t, err)
-	require.Equal(t, dbo4calendarius.SingleCalendarRef{DateMin: first, DateMax: last}, getSpace().SingleRefs[id])
+	require.Equal(t, dbo4calendarius.SingleCalendarRef{DateMin: new(first), DateMax: new(last)}, getSpace().SingleRefs[id])
 	for _, date := range []string{first, shortEnd} {
 		day := dbo4calendarius.NewCalendarDayEntry(providerPrimarySpace, date)
 		require.NoError(t, h.db.Get(ctx, day.Record))
@@ -83,7 +83,7 @@ func TestSingleCalendarFirestoreWireFields(t *testing.T) {
 	}, fieldPaths(dbo4calendarius.CalendarDayDbo{Singles: map[string]*dbo4calendarius.SingleCalendarBrief{"e": brief}}))
 	require.ElementsMatch(t, []string{"singleRefs", "singleRefs.u", "singleRefs.long", "singleRefs.long.dateMin", "singleRefs.long.dateMax"},
 		fieldPaths(dbo4calendarius.CalendariusSpaceDbo{SingleRefs: map[string]dbo4calendarius.SingleCalendarRef{
-			"u": {}, "long": {DateMin: "2027-01-01", DateMax: "2027-01-10"},
+			"u": {}, "long": {DateMin: new("2027-01-01"), DateMax: new("2027-01-10")},
 		}}))
 }
 

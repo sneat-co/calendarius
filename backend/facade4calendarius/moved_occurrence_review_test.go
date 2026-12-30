@@ -290,7 +290,7 @@ func TestFirstLegacyMoveRejectsAnInvalidBaseZone(t *testing.T) {
 	require.ErrorIs(t, db.Get(ctx, dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, destination).Record), record.ErrRecordNotFound)
 }
 
-func TestRevokeLegacyCrossDayCancellationChecksNormalizedSourceSize(t *testing.T) {
+func TestRevokeLegacyCrossDayCancellationLeavesCopiedDateUnindexed(t *testing.T) {
 	ctx, db, id := seedHappeningEdit(t, true)
 	setTimingSpaceZone(t, ctx, db, "Europe/Dublin")
 	target := slotTimingTarget(id)
@@ -307,13 +307,13 @@ func TestRevokeLegacyCrossDayCancellationChecksNormalizedSourceSize(t *testing.T
 	padMoveSource(t, source.Data, reservationDayBytesMax-1)
 	saveTimingRecord(t, ctx, db, source.Record)
 	user := facade.NewContextWithUserID(ctx, pricesTestUserID)
-	require.ErrorContains(t, RevokeHappeningCancellation(user, dto4calendarius.CancelHappeningRequest{
+	require.NoError(t, RevokeHappeningCancellation(user, dto4calendarius.CancelHappeningRequest{
 		HappeningRequest: HappeningEditRequest{SpaceID: target.SpaceID, HappeningID: id}.target(),
 		Date:             target.Date, SlotID: target.SlotID,
-	}), "calendar day is full")
+	}))
 	require.ErrorIs(t, db.Get(ctx, dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, destination).Record), record.ErrRecordNotFound)
 	require.NoError(t, db.Get(ctx, source.Record))
 	_, current := source.Data.GetAdjustment(id, target.SlotID)
-	require.NotNil(t, current.Cancellation)
+	require.Nil(t, current.Cancellation)
 	require.Empty(t, current.Adjustment.End.Time)
 }

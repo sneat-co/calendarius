@@ -161,7 +161,7 @@ func (a *agenda) readCalendar(ctx context.Context, tx dal.ReadTransaction, space
 	}
 	for id, ref := range space.Data.SingleRefs {
 		switch {
-		case ref.DateMin == "" && ref.DateMax == "":
+		case ref.Undated():
 			// Active and canceled undated Events are diagnosed by key without
 			// loading their title, details or any unrelated full record.
 			a.addUnreadable(id, "", "", agendaNoDate)
@@ -188,6 +188,21 @@ func (a *agenda) readCalendar(ctx context.Context, tx dal.ReadTransaction, space
 		return movedBrief(moved) != nil
 	}); err != nil {
 		return fmt.Errorf("load moved occurrence sources: %w", err)
+	}
+	var overrideHappenings []record.Record
+	for i := range weekly {
+		s := &weekly[i]
+		a.includeWeeklyOverrides(s, days)
+		if len(s.dates) != 0 && happenings[s.eventID] == nil {
+			happening := dbo4calendarius.NewHappeningEntry(spaceID, s.eventID)
+			happenings[s.eventID] = happening.Data
+			overrideHappenings = append(overrideHappenings, happening.Record)
+		}
+	}
+	if len(overrideHappenings) != 0 {
+		if err := tx.GetMulti(ctx, overrideHappenings); err != nil {
+			return fmt.Errorf("load legacy cancellations for occurrence adjustments: %w", err)
+		}
 	}
 	for _, s := range weekly {
 		if len(s.dates) != 0 {

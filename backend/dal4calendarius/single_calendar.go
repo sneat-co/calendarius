@@ -96,7 +96,7 @@ func PlanSingleCalendarChange(ctx context.Context, tx dal.ReadTransaction, space
 		return plan, fmt.Errorf("load Calendarius Space: %w", err)
 	}
 	current, exists := space.Data.SingleRefs[eventID]
-	if (after.Ref == nil && !exists) || (after.Ref != nil && exists && current == *after.Ref) {
+	if (after.Ref == nil && !exists) || (after.Ref != nil && exists && reflect.DeepEqual(current, *after.Ref)) {
 		return plan, nil
 	}
 	nextSpace := *space.Data

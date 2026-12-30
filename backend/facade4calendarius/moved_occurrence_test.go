@@ -408,6 +408,7 @@ func TestRecurringPartialDayFindsAnEarlierSameDayAdjustment(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, events, 1)
 	require.Equal(t, "09:00", events[0].Start.UTC().Format("15:04"))
+	require.Equal(t, "10:00", events[0].End.UTC().Format("15:04"))
 	require.Equal(t, []string{"2027-01-02", target.Date}, counts.keys)
 	events, err = r.ExpandOccurrences(ctx, target.SpaceID, id, "UTC", from.Add(4*time.Hour), from.Add(5*time.Hour))
 	require.NoError(t, err)
@@ -532,26 +533,68 @@ func TestMoveSnapshotRejectsInvalidClockAndZone(t *testing.T) {
 			}}
 			tc.set(base, move)
 			err := syncMovedOccurrence(context.Background(), nil, pricesTestSpaceID, "h", "s", "2027-01-03", "",
-				base, &dbo4calendarius.SlotAdjustment{Adjustment: move}, time.UTC)
+				base, &dbo4calendarius.SlotAdjustment{Adjustment: move}, time.UTC, true)
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
-	_, err := snapshotMovedOccurrence("h", "s", "2027-01-03", nil, nil, time.UTC)
+	err := normalizeOccurrenceTiming(nil, nil, time.UTC, true)
 	require.ErrorContains(t, err, "selected slot is unavailable")
 }
 
-func TestSlotTimingRequiresKnownZoneForLegacyCrossDaySource(t *testing.T) {
+func TestLegacyCopiedDateRemainsOrdinaryThroughEditingAndCancellation(t *testing.T) {
 	ctx, db, id := seedHappeningEdit(t, true)
 	target := slotTimingTarget(id)
 	target.Date = "2027-01-03"
+	const copiedDate = "2027-02-03"
 	day := dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, target.Date)
 	day.Data.HappeningIDs = append(day.Data.HappeningIDs, id)
 	adjusted := slotAdjustmentForWrite(day.Data, id, target.SlotID)
 	adjusted.Adjustment = &dbo4calendarius.HappeningSlot{HappeningSlotTiming: dbo4calendarius.HappeningSlotTiming{
-		Timing: dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Date: "2027-02-03", Time: "12:00"}},
+		Timing:  dbo4calendarius.Timing{Start: dbo4calendarius.DateTime{Date: copiedDate, Time: "09:00"}},
+		Repeats: dbo4calendarius.RepeatPeriodOnce,
 	}}
 	saveTimingRecord(t, ctx, db, day.Record)
-	require.Contains(t, loadTimingView(t, ctx, target).Reason, "Set the Space time zone")
+
+	// Neither cancellation path nor a time edit needs the copied date key.
+	noCopiedDate := financialOccurrenceMockTxDB{DB: db, txWrapper: func(tx dal.ReadwriteTransaction) dal.ReadwriteTransaction {
+		return failMoveWriteTx{ReadwriteTransaction: tx, date: copiedDate, err: errors.New("unexpected copied-date read"), failRead: true}
+	}}
+	failingCtx := facade.WithSneatDB(ctx, noCopiedDate)
+	user := facade.NewContextWithUserID(failingCtx, pricesTestUserID)
+	request := dto4calendarius.CancelHappeningRequest{
+		HappeningRequest: HappeningEditRequest{SpaceID: target.SpaceID, HappeningID: id}.target(),
+		Date:             target.Date, SlotID: target.SlotID,
+	}
+	view := loadTimingView(t, failingCtx, target)
+	require.Empty(t, view.Reason)
+	require.Equal(t, target.Date, view.Schedule.StartDate)
+	require.Equal(t, "09:00", view.Schedule.StartTime)
+	require.Equal(t, copiedDate, view.Adjustment.StartDate)
+	require.True(t, view.CanRestore)
+	require.NoError(t, CancelHappening(user, request))
+	require.NotEmpty(t, loadTimingView(t, failingCtx, target).Reason)
+	require.NoError(t, RevokeHappeningCancellation(user, request))
+	require.NoError(t, rsFacade(noCopiedDate).CancelOccurrence(ctx, pricesTestUserID, target.SpaceID, id,
+		target.SlotID, target.Date, "test cancel", "legacy-cancel"))
+	require.NoError(t, RevokeHappeningCancellation(user, request))
+
+	view = loadTimingView(t, failingCtx, target)
+	require.Equal(t, copiedDate, view.Adjustment.StartDate)
+	require.NoError(t, SaveSlotTiming(failingCtx, pricesTestUserID, SlotTimingChange{
+		SlotTimingTarget: target, Revision: view.Revision, Restore: true,
+	}))
+	require.Equal(t, "12:00", loadTimingView(t, failingCtx, target).Schedule.StartTime)
+
+	// Simulate the old editor again, then keep the selected occurrence's day
+	// when changing the clock with no Space timezone configured.
+	saveTimingRecord(t, ctx, db, day.Record)
+	view = loadTimingView(t, failingCtx, target)
+	view.Schedule.StartTime, view.Schedule.EndTime = "10:00", "11:00"
+	require.NoError(t, SaveSlotTiming(failingCtx, pricesTestUserID, SlotTimingChange{
+		SlotTimingTarget: target, Revision: view.Revision, Schedule: &view.Schedule,
+	}))
+	require.Equal(t, "10:00", loadTimingView(t, failingCtx, target).Schedule.StartTime)
+	require.ErrorIs(t, db.Get(ctx, dbo4calendarius.NewCalendarDayEntry(pricesTestSpaceID, copiedDate).Record), record.ErrRecordNotFound)
 }
 
 func TestSlotTimingNormalizesSpringGapAndKeepsLocalEnd(t *testing.T) {

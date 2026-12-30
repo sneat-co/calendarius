@@ -49,13 +49,19 @@ func (v SingleCalendarBrief) HappeningBase() HappeningBase {
 // SingleCalendarRef addresses a long or unscheduled happening by ID. Both
 // bounds are inclusive civil dates, or both are absent for an undated event.
 type SingleCalendarRef struct {
-	DateMin string `json:"dateMin,omitempty" firestore:"dateMin,omitempty"`
-	DateMax string `json:"dateMax,omitempty" firestore:"dateMax,omitempty"`
+	DateMin *string `json:"dateMin,omitempty" firestore:"dateMin,omitempty"`
+	DateMax *string `json:"dateMax,omitempty" firestore:"dateMax,omitempty"`
+}
+
+// Undated requires both bounds to be absent. A malformed partial reference is
+// ignored by the agenda, even if its only present bound is an empty string.
+func (v SingleCalendarRef) Undated() bool {
+	return v.DateMin == nil && v.DateMax == nil
 }
 
 func (v SingleCalendarRef) Overlaps(first, last string) bool {
-	return isCalendarDate(v.DateMin) && isCalendarDate(v.DateMax) &&
-		v.DateMin <= v.DateMax && v.DateMin <= last && v.DateMax >= first
+	return v.DateMin != nil && v.DateMax != nil && isCalendarDate(*v.DateMin) && isCalendarDate(*v.DateMax) &&
+		*v.DateMin <= *v.DateMax && *v.DateMin <= last && *v.DateMax >= first
 }
 
 type SingleCalendarProjection struct {
@@ -75,7 +81,7 @@ func ProjectSingleCalendar(spaceID coretypes.SpaceID, h *HappeningDbo) SingleCal
 	if h == nil || h.Type != HappeningTypeSingle || (h.Status != HappeningStatusActive && h.Status != HappeningStatusCanceled) {
 		return SingleCalendarProjection{}
 	}
-	bound := SingleCalendarRef{}
+	bound := singleCalendarBounds{}
 	slots := make(map[string]slotCalendarRange, len(h.Slots))
 	for id, slot := range h.Slots {
 		first, last := singleSlotDates(slot)
@@ -86,39 +92,39 @@ func ProjectSingleCalendar(spaceID coretypes.SpaceID, h *HappeningDbo) SingleCal
 		slots[id] = slotCalendarRange{first: first, last: last, slot: brief}
 		extendSingleBounds(&bound, first, last)
 	}
-	if bound.DateMin == "" {
+	if bound.first == "" {
 		for _, date := range h.Dates {
 			if isCalendarDate(date) {
 				extendSingleBounds(&bound, date, date)
 			}
 		}
 	}
-	if bound.DateMin == "" {
+	if bound.first == "" {
 		if h.Kind == HappeningKindEvent {
-			return SingleCalendarProjection{Ref: &bound}
+			return SingleCalendarProjection{Ref: &SingleCalendarRef{}}
 		}
 		return SingleCalendarProjection{}
 	}
-	if end := addCalendarDays(bound.DateMin, singleDayLimit-1); isCalendarDate(end) && bound.DateMax > end {
-		return SingleCalendarProjection{Ref: &bound}
+	if end := addCalendarDays(bound.first, singleDayLimit-1); isCalendarDate(end) && bound.last > end {
+		return SingleCalendarProjection{Ref: &SingleCalendarRef{DateMin: &bound.first, DateMax: &bound.last}}
 	}
 
 	contactIDs := singleCalendarContactIDs(spaceID, h)
 	days := make(map[string]*SingleCalendarBrief)
-	for date := bound.DateMin; ; date = addCalendarDays(date, 1) {
+	for date := bound.first; ; date = addCalendarDays(date, 1) {
 		brief := &SingleCalendarBrief{
 			Type: h.Type, Kind: h.Kind, Status: h.Status, Title: h.Title,
 			Slots: make(map[string]*SingleCalendarSlot), ContactIDs: &contactIDs,
 		}
 		for id, slot := range slots {
-			if (slot.first == "" && date == bound.DateMin) || (slot.first <= date && date <= slot.last) {
+			if (slot.first == "" && date == bound.first) || (slot.first <= date && date <= slot.last) {
 				brief.Slots[id] = slot.slot
 			}
 		}
 		if len(brief.Slots) != 0 || len(slots) == 0 {
 			days[date] = brief
 		}
-		if date == bound.DateMax {
+		if date == bound.last {
 			break
 		}
 	}
@@ -143,10 +149,14 @@ func singleCalendarContactIDs(spaceID coretypes.SpaceID, h *HappeningDbo) []stri
 	return contacts
 }
 
-func extendSingleBounds(bounds *SingleCalendarRef, first, last string) {
+type singleCalendarBounds struct {
+	first, last string
+}
+
+func extendSingleBounds(bounds *singleCalendarBounds, first, last string) {
 	if first != "" {
-		bounds.DateMin = min(cmp.Or(bounds.DateMin, first), first)
-		bounds.DateMax = max(bounds.DateMax, last)
+		bounds.first = min(cmp.Or(bounds.first, first), first)
+		bounds.last = max(bounds.last, last)
 	}
 }
 

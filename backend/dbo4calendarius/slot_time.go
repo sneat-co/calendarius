@@ -2,9 +2,11 @@ package dbo4calendarius
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sneat-co/sneat-go-core/validate"
 	"github.com/strongo/validation"
@@ -123,6 +125,19 @@ type Timing struct {
 	TimeZone     string `json:"timeZone,omitempty" firestore:"timeZone,omitempty"`
 	UTCOffset    string `json:"utcOffset,omitempty" firestore:"utcOffset,omitempty"`
 	EndUTCOffset string `json:"endUTCOffset,omitempty" firestore:"endUTCOffset,omitempty"`
+}
+
+// SnapshotEnd uses recorded elapsed minutes only when they reproduce the
+// complete stored local endpoint. This resolves either end of a DST fold
+// without changing how incomplete legacy adjustments are interpreted.
+func (v Timing) SnapshotEnd(start time.Time) (time.Time, bool) {
+	if v.TimeZone == "" || v.TimeZone != start.Location().String() || v.UTCOffset != "" || v.EndUTCOffset != "" ||
+		start.Format(editLocalClock) != v.Start.Date+"T"+v.Start.Time ||
+		v.DurationInMinutes < 0 || int64(v.DurationInMinutes) > math.MaxInt64/int64(time.Minute) {
+		return time.Time{}, false
+	}
+	end := start.Add(time.Duration(v.DurationInMinutes) * time.Minute)
+	return end, end.Format(editLocalClock) == v.End.Date+"T"+v.End.Time
 }
 
 // Validate returns error if not valid
