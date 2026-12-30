@@ -107,6 +107,10 @@ func newAgenda(request dto4calendarius.AgendaRequest, spaceZone string) (*agenda
 	if err != nil {
 		return nil, validation.NewErrBadRequestFieldValue("timeZone", "is required, because the time zone of the space is not valid")
 	}
+	return agendaInZone(request, zone, spaceZone), nil
+}
+
+func agendaInZone(request dto4calendarius.AgendaRequest, zone *time.Location, spaceZone string) *agenda {
 	a := &agenda{
 		from: request.From, to: request.To, zone: zone, fallback: zone,
 		firstDate: addDays(request.From, -agendaMarginDays),
@@ -117,7 +121,7 @@ func newAgenda(request dto4calendarius.AgendaRequest, spaceZone string) (*agenda
 	if spaceLocation, err := calendariusmodels.LoadRecurringTimeZone(spaceZone); err == nil {
 		a.fallback = spaceLocation
 	}
-	return a, nil
+	return a
 }
 
 // readRecurring adds the recurring happenings. The Calendarius Space record

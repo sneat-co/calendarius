@@ -1,0 +1,184 @@
+import { TestBed } from "@angular/core/testing";
+import { SneatApiService } from "@sneat/api";
+import { SneatAuthStateService } from "@sneat/auth-core";
+import { BehaviorSubject, Subject, of, throwError } from "rxjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CalendarConnectionsComponent } from "./calendar-connections.component";
+
+const status = {
+  appleAvailable: true,
+  zone: "Europe/Dublin",
+  from: "2026-03-01",
+  to: "2026-09-27",
+  choices: [
+    {
+      id: "piano",
+      title: "Private piano",
+      start: "2026-03-08T10:00:00+00:00",
+      end: "2026-03-08T11:00:00+00:00",
+    },
+  ],
+};
+const apple = { id: "generation", showTitle: false, happeningIDs: ["piano"] };
+const link = "https://calendar.example/subscription.ics?k=opaque";
+function render() {
+  const post = vi.fn().mockReturnValue(of(status));
+  const authUser = new BehaviorSubject({ uid: "a" });
+  TestBed.configureTestingModule({
+    imports: [CalendarConnectionsComponent],
+    providers: [
+      { provide: SneatApiService, useValue: { post } },
+      { provide: SneatAuthStateService, useValue: { authUser } },
+    ],
+  });
+  const fixture = TestBed.createComponent(CalendarConnectionsComponent);
+  const set = (space: string) => {
+    fixture.componentRef.setInput("spaceID", space);
+    fixture.detectChanges();
+  };
+  set("family");
+  const page: HTMLElement = fixture.nativeElement;
+  const button = (label: string) =>
+    Array.from(page.querySelectorAll("button")).find((b) =>
+      b.textContent?.trim().startsWith(label),
+    )!;
+  const click = (label: string) => {
+    button(label).click();
+    fixture.detectChanges();
+  };
+  const check = (index: number) => {
+    page
+      .querySelectorAll<HTMLInputElement>("input[type=checkbox]")
+      [index].click();
+    fixture.detectChanges();
+  };
+  return { post, authUser, fixture, set, page, button, click, check };
+}
+describe("Private subscriptions", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  it("requires a selection, previews Busy and issues one private link", async () => {
+    const { post, page, click, check, fixture, button } = render();
+    expect(post).not.toHaveBeenCalled();
+    click("Calendars");
+    click("Subscribe");
+    expect(button("Preview").disabled).toBe(true);
+    check(1);
+    click("Preview");
+    expect(page.textContent).not.toContain("Private piano");
+    expect(page.textContent).toContain("Busy");
+    expect(post).toHaveBeenCalledTimes(1);
+    const pending = new Subject<unknown>();
+    post.mockReturnValueOnce(pending);
+    click("Create");
+    click("Create");
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenLastCalledWith(
+      "calendar/connections",
+      expect.objectContaining({
+        spaceID: "family",
+        action: "apple_create",
+        showTitle: false,
+        happeningIDs: ["piano"],
+      }),
+    );
+    pending.next({ appleAvailable: true, apple, issuedURL: link });
+    fixture.detectChanges();
+    expect(page.querySelector("input")?.value).toBe(link);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    click("Copy");
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(writeText).toHaveBeenCalledWith(link);
+    expect(page.textContent).toContain("Link copied");
+    click("Hide");
+    expect(page.textContent).toContain("No fetch recorded");
+    expect(page.querySelector("input")).toBeNull();
+    click("Close");
+    expect(document.activeElement).toBe(button("Calendars"));
+  });
+  it("reloads after an uncertain create without issuing a second URL", () => {
+    const { post, click, check, page } = render();
+    click("Calendars");
+    click("Subscribe");
+    check(0);
+    check(1);
+    click("Preview");
+    expect(page.textContent).toContain("Private piano");
+    post.mockReturnValueOnce(throwError(() => new Error("private")));
+    click("Create");
+    expect(page.textContent).toContain("Couldn’t confirm");
+    post.mockReturnValueOnce(of({ ...status, apple }));
+    click("Reload");
+    expect(page.textContent).toContain("connection changed");
+    expect(post.mock.calls.map((c) => c[1].action)).toEqual([
+      "status",
+      "apple_create",
+      "status",
+    ]);
+    click("Replace link");
+    click("Preview");
+    expect(page.textContent).toContain("every device");
+    post.mockReturnValueOnce(
+      of({
+        appleAvailable: true,
+        apple: { ...apple, id: "next" },
+        issuedURL: link,
+      }),
+    );
+    click("Replace private");
+    expect(post.mock.calls.at(-1)?.[1].connectionID).toBe("generation");
+    click("Hide");
+    click("Revoke");
+    click("Cancel");
+    click("Revoke");
+    click("Revoke link");
+    expect(post.mock.calls.at(-1)?.[1]).toEqual({
+      spaceID: "family",
+      connectionID: "next",
+      action: "apple_remove",
+    });
+    expect(page.textContent).toContain("Link revoked");
+  });
+  it("clears private results on account or Space changes", () => {
+    const { post, page, click, check, fixture, set, authUser } = render();
+    click("Calendars");
+    click("Subscribe");
+    check(1);
+    click("Preview");
+    const pending = new Subject<unknown>();
+    post.mockReturnValueOnce(pending);
+    click("Create");
+    authUser.next({ uid: "b" });
+    fixture.detectChanges();
+    pending.next({ ...status, apple, issuedURL: link });
+    fixture.detectChanges();
+    expect(page.querySelector("input")).toBeNull();
+    expect(page.querySelector("section")).toBeNull();
+    click("Calendars");
+    click("Subscribe");
+    set("other");
+    expect(page.textContent).not.toContain("Private piano");
+  });
+  it("preserves a limited selection on retry and clears pending disclosures on close", () => {
+    const { post, click, check, page, fixture } = render();
+    click("Calendars");
+    click("Subscribe");
+    check(1);
+    click("Preview");
+    post.mockReturnValueOnce(throwError(() => new Error()));
+    click("Create");
+    click("Reload");
+    expect(page.textContent).toContain("1 selected");
+    const pending = new Subject<unknown>();
+    post.mockReturnValueOnce(pending);
+    click("Create");
+    click("Close");
+    pending.next({ ...status, apple, issuedURL: link });
+    fixture.detectChanges();
+    expect(page.querySelector("section")).toBeNull();
+  });
+});

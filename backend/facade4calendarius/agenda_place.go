@@ -56,6 +56,7 @@ type agenda struct {
 	// fallback is the zone of events that have none.
 	fallback *time.Location
 
+	publishing bool
 	items      []agendaItem
 	unreadable []dto4calendarius.AgendaUnreadable
 }
@@ -84,12 +85,20 @@ func (a *agenda) addHappening(eventID string, happening *dbo4calendarius.Happeni
 	if happening.Status == dbo4calendarius.HappeningStatusDeleted || happening.Status == dbo4calendarius.HappeningStatusArchived {
 		return nil
 	}
+	if a.publishing && (happening.Status != dbo4calendarius.HappeningStatusActive || happening.Cancellation != nil) {
+		return nil
+	}
 	if len(happening.Slots) == 0 {
 		a.addUnreadable(eventID, happening.Title, "", agendaNoDate)
 	}
 	for slotID, slot := range happening.Slots {
 		if slot == nil {
 			a.addUnreadable(eventID, happening.Title, "", agendaEmpty)
+			continue
+		}
+		if a.publishing && (slot.Start.Time == "" && (slot.End.Time != "" || slot.DurationInMinutes != 0) ||
+			slot.Start.Time != "" && slot.End.Time == "" && slot.DurationInMinutes <= 0) {
+			a.addUnreadable(eventID, happening.Title, "", agendaBadLength)
 			continue
 		}
 		s := agendaSlot{

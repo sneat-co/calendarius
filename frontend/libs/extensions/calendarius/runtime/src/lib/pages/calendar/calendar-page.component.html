@@ -46,6 +46,9 @@
 </ion-header>
 
 <ion-content class="cardy">
+  @if (space.id) {
+    <sneat-calendar-connections [spaceID]="space.id" [spaceTitle]="space.brief?.title" />
+  }
   <sneat-calendar
     [$space]="$space()"
     [tab]="$tab()"
