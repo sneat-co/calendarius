@@ -59,7 +59,8 @@ func SlotDuration(slot *HappeningSlot) time.Duration {
 // original occurrence of the weekly slot and returns its start instant.
 func WeeklyOccurrenceStart(slot *HappeningSlot, date string, loc *time.Location) (time.Time, bool) {
 	day, err := time.Parse(time.DateOnly, date)
-	if err != nil || slot.Repeats != RepeatPeriodWeekly || (slot.Start.Date != "" && date < slot.Start.Date) {
+	if err != nil || slot.Repeats != RepeatPeriodWeekly || (slot.Start.Date != "" && date < slot.Start.Date) ||
+		(slot.End.Date != "" && date > slot.End.Date) {
 		return time.Time{}, false
 	}
 	hour, minute, err := parseHHMM(slot.Start.Time)
@@ -84,31 +85,35 @@ func WeeklyOccurrenceStart(slot *HappeningSlot, date string, loc *time.Location)
 			return time.Time{}, false
 		}
 	}
-	return calendariusmodels.ResolveLocalTime(day.Year(), day.Month(), day.Day(), hour, minute, loc), true
+	const dayMinutes = 24 * 60
+	minutes := hour*60 + minute
+	day = day.AddDate(0, 0, minutes/dayMinutes)
+	minutes %= dayMinutes
+	return calendariusmodels.ResolveLocalTime(day.Year(), day.Month(), day.Day(), minutes/60, minutes%60, loc), true
 }
 
-// originalOccurrences walks local dates covering [from, to) in loc and
-// returns (date, start) for every original occurrence starting in the range.
-func originalOccurrences(slot *HappeningSlot, from, to time.Time, loc *time.Location) (dates []string, starts []time.Time) {
-	y, m, d := from.In(loc).Date()
-	for day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC); ; day = day.AddDate(0, 0, 1) {
-		date := day.Format(time.DateOnly)
-		if dayStart := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc); !dayStart.Before(to) {
-			return
-		}
-		if start, ok := WeeklyOccurrenceStart(slot, date, loc); ok && !start.Before(from) && start.Before(to) {
-			dates = append(dates, date)
-			starts = append(starts, start)
-		}
-	}
+// ordinaryViewDates includes the original day of a legacy clock that carries
+// past midnight, in addition to the local days intersecting the window.
+func ordinaryViewDates(slot *HappeningSlot, from, to time.Time, loc *time.Location) []string {
+	minutes, _ := ClockMinutes(slot.Start.Time)
+	return MovedViewDates(from.In(loc).AddDate(0, 0, -minutes/(24*60)), to, loc)
 }
 
 // RecurringCandidateDates returns the sorted unique local dates whose day
-// records may affect an expansion of [from, to): original occurrences up to
-// OccurrenceRescheduleMaxShift outside the window (they may be moved in).
+// records are needed for ordinary occurrences starting in [from, to).
 func RecurringCandidateDates(slots map[string]*HappeningSlot, from, to time.Time, fallback *time.Location) ([]string, error) {
-	shift := calendariusmodels.OccurrenceRescheduleMaxShift
+	return recurringDateKeys(slots, from, to, fallback, false)
+}
+
+// RecurringDisplayDates includes the destination dates as well as ordinary
+// occurrence keys. Days are deduplicated across slots and zones.
+func RecurringDisplayDates(slots map[string]*HappeningSlot, from, to time.Time, fallback *time.Location) ([]string, error) {
+	return recurringDateKeys(slots, from, to, fallback, true)
+}
+
+func recurringDateKeys(slots map[string]*HappeningSlot, from, to time.Time, fallback *time.Location, includeDestination bool) ([]string, error) {
 	set := make(map[string]bool)
+	haveWeekly := false
 	for _, slot := range slots {
 		if slot == nil || slot.Repeats != RepeatPeriodWeekly {
 			continue
@@ -117,8 +122,15 @@ func RecurringCandidateDates(slots map[string]*HappeningSlot, from, to time.Time
 		if err != nil {
 			return nil, err
 		}
-		dates, _ := originalOccurrences(slot, from.Add(-shift), to.Add(shift), loc)
-		for _, date := range dates {
+		haveWeekly = true
+		for _, date := range ordinaryViewDates(slot, from, to, loc) {
+			if _, scheduled := WeeklyOccurrenceStart(slot, date, loc); scheduled {
+				set[date] = true
+			}
+		}
+	}
+	if includeDestination && haveWeekly {
+		for _, date := range PossibleMovedDates(from, to) {
 			set[date] = true
 		}
 	}
@@ -142,30 +154,38 @@ func adjustedStart(slot *HappeningSlot, date string, original time.Time, loc *ti
 			return time.Time{}, fmt.Errorf("adjustment time zone: %w", err)
 		}
 	}
-	newDate, newTime := adjustment.Start.Date, adjustment.Start.Time
-	if newDate == "" {
-		newDate = date
+	if adjustment.Start.Date != "" {
+		if _, err := time.Parse(time.DateOnly, adjustment.Start.Date); err != nil {
+			return time.Time{}, fmt.Errorf("adjustment date: %w", err)
+		}
 	}
+	// Indexed moves have already been excluded. The caller selected
+	// the effective date for any older unindexed adjustment.
+	newTime := adjustment.Start.Time
 	if newTime == "" {
 		newTime = slot.Start.Time
 	}
-	day, err := time.Parse(time.DateOnly, newDate)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("adjustment date: %w", err)
-	}
-	hour, minute, err := parseHHMM(newTime)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("adjustment time: %w", err)
-	}
-	start := calendariusmodels.ResolveLocalTime(day.Year(), day.Month(), day.Day(), hour, minute, loc)
-	if start.Sub(original).Abs() > calendariusmodels.OccurrenceRescheduleMaxShift {
-		// A stored move beyond the expansion horizon (e.g. a legacy AdjustSlot
-		// carrying the series start date) keeps the original date with the
-		// adjusted time instead of making the occurrence vanish.
-		originalDay, _ := time.Parse(time.DateOnly, date)
-		start = calendariusmodels.ResolveLocalTime(originalDay.Year(), originalDay.Month(), originalDay.Day(), hour, minute, loc)
+	start, ok := occurrenceLocalTime(DateTime{Date: date, Time: newTime}, loc)
+	if !ok {
+		return time.Time{}, fmt.Errorf("invalid adjustment time %q on %s", newTime, date)
 	}
 	return start, nil
+}
+
+// adjustedDuration keeps the base duration for a start-only edit and applies
+// an explicit duration or end on an ordinary date adjustment.
+func adjustedDuration(slot, change *HappeningSlot, start time.Time) time.Duration {
+	if change == nil || (change.DurationInMinutes == 0 && change.End.Time == "") {
+		return SlotDuration(slot)
+	}
+	timing := change.Timing
+	if end, ok := timing.SnapshotEnd(start); ok {
+		return end.Sub(start)
+	}
+	if timing.Start.Time == "" {
+		timing.Start.Time = slot.Start.Time
+	}
+	return SlotDuration(&HappeningSlot{HappeningSlotTiming: HappeningSlotTiming{Timing: timing}})
 }
 
 // LegacyCancelledDate is the date of slotID that the legacy happening-level
@@ -212,8 +232,8 @@ func ExpandRecurring(
 	if !from.Before(to) {
 		return nil, nil
 	}
-	shift := calendariusmodels.OccurrenceRescheduleMaxShift
 	var result []ExpandedOccurrence
+	zones := make(map[string]*time.Location, len(slots))
 	for slotID, slot := range slots {
 		if slot == nil || slot.Repeats != RepeatPeriodWeekly {
 			continue
@@ -222,16 +242,39 @@ func ExpandRecurring(
 		if err != nil {
 			return nil, fmt.Errorf("slot %s: %w", slotID, err)
 		}
+		zones[slotID] = loc
 		legacyCancelled := LegacyCancelledDate(legacy, slotID)
-		dates, starts := originalOccurrences(slot, from.Add(-shift), to.Add(shift), loc)
-		for i, date := range dates {
-			if date == legacyCancelled {
+		// A same-day adjustment in a different zone can move its clock
+		// into a partial window outside the base slot's civil dates.
+		dates := make(map[string]struct{})
+		for _, date := range ordinaryViewDates(slot, from, to, loc) {
+			dates[date] = struct{}{}
+		}
+		for date, day := range days {
+			if _, adjustment := day.GetAdjustment(happeningID, slotID); adjustment != nil && adjustment.Adjustment != nil {
+				dates[date] = struct{}{}
+			}
+		}
+		for date := range dates {
+			original, scheduled := WeeklyOccurrenceStart(slot, date, loc)
+			if !scheduled && days[date] != nil {
+				_, adjustment := days[date].GetAdjustment(happeningID, slotID)
+				if EffectiveOverrideDate(slot, date, adjustment) != date {
+					original, scheduled = occurrenceLocalTime(DateTime{Date: date, Time: slot.Start.Time}, loc)
+				}
+			}
+			if !scheduled || date == legacyCancelled {
 				continue
 			}
-			occurrence := ExpandedOccurrence{SlotID: slotID, LocalDate: date, OriginalStart: starts[i], Start: starts[i]}
+			occurrence := ExpandedOccurrence{SlotID: slotID, LocalDate: date, OriginalStart: original, Start: original}
+			var change *HappeningSlot
 			if day := days[date]; day != nil {
 				if _, adjustment := day.GetAdjustment(happeningID, slotID); adjustment != nil {
-					if occurrence.Start, err = adjustedStart(slot, date, starts[i], loc, adjustment.Adjustment); err != nil {
+					if HasMovedDestination(adjustment, date) {
+						continue
+					}
+					change = adjustment.Adjustment
+					if occurrence.Start, err = adjustedStart(slot, EffectiveOverrideDate(slot, date, adjustment), original, loc, change); err != nil {
 						return nil, fmt.Errorf("slot %s on %s: %w", slotID, date, err)
 					}
 					occurrence.Rescheduled = !occurrence.Start.Equal(occurrence.OriginalStart)
@@ -241,12 +284,32 @@ func ExpandRecurring(
 			if occurrence.Start.Before(from) || !occurrence.Start.Before(to) {
 				continue
 			}
-			occurrence.End = occurrence.Start.Add(SlotDuration(slot))
+			occurrence.End = occurrence.Start.Add(adjustedDuration(slot, change, occurrence.Start))
 			result = append(result, occurrence)
+		}
+	}
+	for date, day := range days {
+		for _, moved := range day.MovedHere {
+			loc := zones[moved.SlotID]
+			if moved.HappeningID != happeningID || moved.Start.Date != date || loc == nil || moved.OriginalDate == LegacyCancelledDate(legacy, moved.SlotID) {
+				continue
+			}
+			start, end, ok := moved.ResolvedTimes(days[moved.OriginalDate])
+			if !ok || start.Before(from) || !start.Before(to) {
+				continue
+			}
+			original, _ := occurrenceLocalTime(DateTime{Date: moved.OriginalDate, Time: slots[moved.SlotID].Start.Time}, loc)
+			result = append(result, ExpandedOccurrence{
+				SlotID: moved.SlotID, LocalDate: moved.OriginalDate, OriginalStart: original,
+				Start: start, End: end, Rescheduled: true, Cancelled: moved.Canceled,
+			})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].Start.Equal(result[j].Start) {
+			if result[i].SlotID == result[j].SlotID {
+				return result[i].LocalDate < result[j].LocalDate
+			}
 			return result[i].SlotID < result[j].SlotID
 		}
 		return result[i].Start.Before(result[j].Start)
