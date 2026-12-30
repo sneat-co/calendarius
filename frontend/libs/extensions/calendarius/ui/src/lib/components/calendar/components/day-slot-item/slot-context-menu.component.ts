@@ -1,5 +1,6 @@
 import {
   ChangeDetectionStrategy,
+  Input,
   Component,
   computed,
   inject,
@@ -93,7 +94,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
   public get isCancelled(): boolean {
     const slotContext = this.slotContext();
     return (
-      slotContext?.happening.brief?.status === 'canceled' ||
+      (slotContext?.happening.dbo?.status ?? slotContext?.happening.brief?.status) === 'canceled' ||
       !!slotContext?.adjustment?.canceled
     );
   }
@@ -106,7 +107,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     const occurrenceDate = this.dateID();
     const happeningID = selected?.happening.id;
     if (!space?.id || !space.type || !happeningID || selected?.happening.space?.id !== space.id ||
-      !occurrenceDate || !/^\d{4}-\d{2}-\d{2}$/.test(occurrenceDate) || this.isCancelled || selected?.happening.dbo?.status === 'canceled') {
+      !occurrenceDate || !/^\d{4}-\d{2}-\d{2}$/.test(occurrenceDate) || this.isCancelled) {
       return undefined;
     }
     const slotID = selected.slot.id;
@@ -477,4 +478,26 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     };
     return this.happeningService.removeParticipant(request);
   };
+}
+
+// Ionic controllers assign componentProps directly by default. Keep those
+// properties on the overlay host and bind the menu's signal inputs normally.
+@Component({
+  imports: [SlotContextMenuComponent],
+  selector: 'sneat-slot-context-popover',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <sneat-slot-context-menu
+      [$space]="space"
+      [contactusSpace]="contactusSpace"
+      [slotContext]="slotContext"
+      [dateID]="dateID"
+    />
+  `,
+})
+export class SlotContextPopoverComponent {
+  @Input({ required: true }) space!: ISpaceContext;
+  @Input() contactusSpace?: IContactusSpaceDboAndID;
+  @Input() slotContext?: ISlotUIContext;
+  @Input() dateID?: string;
 }

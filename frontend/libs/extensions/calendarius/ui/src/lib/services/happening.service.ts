@@ -66,6 +66,7 @@ export interface IHappeningEditView extends IHappeningRequest {
   readonly revision: string;
   readonly canEdit: boolean;
   readonly canReschedule: boolean;
+  readonly rescheduleReason?: string;
   readonly reason?: string;
   readonly schedule?: IHappeningEditSchedule;
 }

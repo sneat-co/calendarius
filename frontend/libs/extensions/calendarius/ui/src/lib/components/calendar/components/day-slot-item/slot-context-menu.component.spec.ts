@@ -97,4 +97,15 @@ describe('SlotContextMenuComponent', () => {
     await (component as unknown as { splitExpense(event: Event): Promise<void> }).splitExpense(new Event('click'));
     expect(TestBed.inject(SpaceNavService).navigateForwardToSpacePage).not.toHaveBeenCalled();
   });
+
+  it('does not open a draft for a canceled brief-only happening', async () => {
+    const space = { id: 'space1', type: 'family' };
+    fixture.componentRef.setInput('$space', space);
+    fixture.componentRef.setInput('dateID', '2027-01-03');
+    fixture.componentRef.setInput('slotContext', {
+      slot: { id: 'slot1' }, happening: { id: 'happening1', space, brief: { status: 'canceled' } },
+    });
+    await (component as unknown as { splitExpense(event: Event): Promise<void> }).splitExpense(new Event('click'));
+    expect(TestBed.inject(SpaceNavService).navigateForwardToSpacePage).not.toHaveBeenCalled();
+  });
 });

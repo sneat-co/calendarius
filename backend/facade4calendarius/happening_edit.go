@@ -45,17 +45,18 @@ type HappeningEditSchedule struct {
 }
 
 type HappeningEditView struct {
-	SpaceID       string                 `json:"spaceID"`
-	HappeningID   string                 `json:"happeningID"`
-	Title         string                 `json:"title"`
-	Summary       string                 `json:"summary"`
-	Description   string                 `json:"description"`
-	Revision      string                 `json:"revision"`
-	Scope         string                 `json:"scope"`
-	CanEdit       bool                   `json:"canEdit"`
-	CanReschedule bool                   `json:"canReschedule"`
-	Reason        string                 `json:"reason,omitempty"`
-	Schedule      *HappeningEditSchedule `json:"schedule,omitempty"`
+	SpaceID          string                 `json:"spaceID"`
+	HappeningID      string                 `json:"happeningID"`
+	Title            string                 `json:"title"`
+	Summary          string                 `json:"summary"`
+	Description      string                 `json:"description"`
+	Revision         string                 `json:"revision"`
+	Scope            string                 `json:"scope"`
+	CanEdit          bool                   `json:"canEdit"`
+	CanReschedule    bool                   `json:"canReschedule"`
+	Reason           string                 `json:"reason,omitempty"`
+	RescheduleReason string                 `json:"rescheduleReason,omitempty"`
+	Schedule         *HappeningEditSchedule `json:"schedule,omitempty"`
 }
 
 // HappeningEditRequest names only the fields to change. Scope must explicitly
@@ -142,7 +143,7 @@ func SaveHappeningEdit(ctx context.Context, userID string, request HappeningEdit
 			if !params.Happening.Record.Exists() {
 				return record.ErrRecordNotFound
 			}
-			before, err := happeningEditView(request.SpaceID, request.HappeningID, params.Happening.Data, false)
+			before, err := happeningEditView(request.SpaceID, request.HappeningID, params.Happening.Data, params.Space.Data.InviteGate != "")
 			if err != nil {
 				return err
 			}
@@ -159,7 +160,7 @@ func SaveHappeningEdit(ctx context.Context, userID string, request HappeningEdit
 			if request.Title != nil || request.Summary != nil || request.Description != nil {
 				applyHappeningTextUpdates(params, plan.text)
 			}
-			view, err = happeningEditView(request.SpaceID, request.HappeningID, params.Happening.Data, false)
+			view, err = happeningEditView(request.SpaceID, request.HappeningID, params.Happening.Data, params.Space.Data.InviteGate != "")
 			return err
 		})
 	if err != nil {
@@ -213,16 +214,37 @@ func happeningEditView(spaceID, happeningID string, h *dbo4calendarius.Happening
 	default:
 		view.CanEdit = true
 	}
-	_, slot := ordinaryEditSlot(h)
-	if slot != nil {
-		endDate := slot.End.Date
-		if endDate == "" {
-			endDate = slot.Start.Date
-		}
-		view.Schedule = &HappeningEditSchedule{StartDate: slot.Start.Date, StartTime: slot.Start.Time, EndDate: endDate, EndTime: slot.End.Time}
-		view.CanReschedule = view.CanEdit && len(h.Prices) == 0 && slot.Pricing == nil && slot.TimeZone == "" && slot.UTCOffset == "" && slot.EndUTCOffset == "" && slot.DurationInMinutes == 0
+	if view.Scope == HappeningEditSingle {
+		_, slot := ordinaryEditSlot(h)
+		view.Schedule, view.RescheduleReason = happeningEditSchedule(h, slot)
+		view.CanReschedule = view.CanEdit && view.RescheduleReason == ""
 	}
 	return view, nil
+}
+
+func happeningEditSchedule(h *dbo4calendarius.HappeningDbo, slot *dbo4calendarius.HappeningSlot) (*HappeningEditSchedule, string) {
+	const incomplete = "A complete start and end are required to edit the schedule here."
+	if slot == nil {
+		return nil, incomplete
+	}
+	schedule := &HappeningEditSchedule{StartDate: slot.Start.Date, StartTime: slot.Start.Time, EndDate: slot.End.Date, EndTime: slot.End.Time}
+	if schedule.EndDate == "" {
+		// Use the same implicit overnight convention as the agenda. A missing
+		// end time stays missing in the read-only summary.
+		schedule.EndDate = schedule.StartDate
+		start, startOK := dbo4calendarius.ClockMinutes(schedule.StartTime)
+		end, endOK := dbo4calendarius.ClockMinutes(schedule.EndTime)
+		if startOK && endOK && end < start && slot.EndUTCOffset == "" && isAgendaDate(schedule.StartDate) {
+			schedule.EndDate = addDays(schedule.StartDate, 1)
+		}
+	}
+	if len(h.Prices) != 0 || slot.Pricing != nil {
+		return schedule, "Change the schedule in the flow that manages this priced happening."
+	}
+	if slot.TimeZone != "" || slot.UTCOffset != "" || slot.EndUTCOffset != "" || slot.DurationInMinutes != 0 {
+		return schedule, "Use the calendar time controls for schedules with a time zone, offset or duration."
+	}
+	return schedule, schedule.restriction()
 }
 
 func ordinaryEditSlot(h *dbo4calendarius.HappeningDbo) (string, *dbo4calendarius.HappeningSlot) {
@@ -291,12 +313,24 @@ func planHappeningEdit(before HappeningEditView, happening *dbo4calendarius.Happ
 	return plan, nil
 }
 
-func (s HappeningEditSchedule) apply(slot dbo4calendarius.HappeningSlot) (dbo4calendarius.HappeningSlot, error) {
+func (s HappeningEditSchedule) restriction() string {
 	const dateTime = "2006-01-02T15:04"
 	start, startErr := time.Parse(dateTime, s.StartDate+"T"+s.StartTime)
 	end, endErr := time.Parse(dateTime, s.EndDate+"T"+s.EndTime)
 	if startErr != nil || endErr != nil || !end.After(start) {
-		return slot, validation.NewErrBadRequestFieldValue("schedule", "enter a valid date and time with the end after the start")
+		return "Enter a complete date and time range with the end after the start."
+	}
+	// The current index stores the start and end dates only. Single-day
+	// and consecutive dates are the ranges it can represent completely.
+	if s.EndDate > start.AddDate(0, 0, 1).Format(time.DateOnly) {
+		return "This editor supports a single day or two consecutive dates."
+	}
+	return ""
+}
+
+func (s HappeningEditSchedule) apply(slot dbo4calendarius.HappeningSlot) (dbo4calendarius.HappeningSlot, error) {
+	if reason := s.restriction(); reason != "" {
+		return slot, validation.NewErrBadRequestFieldValue("schedule", reason)
 	}
 	slot.Start = dbo4calendarius.DateTime{Date: s.StartDate, Time: s.StartTime}
 	slot.End = dbo4calendarius.DateTime{Date: s.EndDate, Time: s.EndTime}

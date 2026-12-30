@@ -3,10 +3,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  Input,
+  afterNextRender,
   OnInit,
   computed,
   inject,
-  input,
+  viewChild,
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -72,6 +76,7 @@ function dateAndTime(date?: string, time?: string): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./happening-title-modal.component.html",
   selector: "sneat-happening-title-modal",
+  host: { "(ionViewDidEnter)": "onPresented()" },
   styles: `
     .scope,
     .notice {
@@ -79,7 +84,7 @@ function dateAndTime(date?: string, time?: string): string {
     }
     .times {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
     }
     .changes {
       margin: 1rem;
@@ -100,7 +105,7 @@ function dateAndTime(date?: string, time?: string): string {
       flex-wrap: wrap;
       justify-content: flex-end;
       gap: 0.25rem;
-      padding: 0 0.5rem;
+      padding: 0.25rem 0.75rem;
     }
   `,
 })
@@ -108,8 +113,18 @@ export class HappeningTitleModalComponent
   extends SneatBaseModalComponent
   implements OnInit
 {
-  readonly happening = input.required<IHappeningContext | undefined>();
-  readonly spaceTitle = input("");
+  @Input({ required: true }) happening?: IHappeningContext;
+  @Input() spaceTitle = "";
+
+  private readonly injector = inject(Injector);
+  private readonly titleInput = viewChild<IonInput>("titleInput");
+  private readonly statusHeading =
+    viewChild<ElementRef<HTMLElement>>("statusHeading");
+  private readonly errorNotice =
+    viewChild<ElementRef<HTMLElement>>("errorNotice");
+  private readonly modalHeading =
+    viewChild("modalHeading", { read: ElementRef<HTMLElement> });
+  private presented = false;
 
   private readonly happeningService = inject(HappeningService);
   private readonly destroyRef = inject(DestroyRef);
@@ -125,6 +140,8 @@ export class HappeningTitleModalComponent
     undefined,
   );
   protected readonly busy = signal(false);
+  protected readonly saving = signal(false);
+  protected readonly saveFailed = signal(false);
   protected readonly stale = signal(false);
   protected readonly error = signal("");
 
@@ -185,13 +202,43 @@ export class HappeningTitleModalComponent
     this.reload();
   }
 
+  protected onPresented(): void {
+    this.presented = true;
+    this.focusCurrentStep();
+  }
+
+  private focusCurrentStep(): void {
+    if (!this.presented) {
+      return;
+    }
+    afterNextRender(
+      () => {
+        const error = this.errorNotice();
+        const heading = this.statusHeading();
+        const title = this.titleInput();
+        if (error || heading) {
+          (error ?? heading)?.nativeElement.focus();
+        } else if (title) {
+          // A rebuilt Ionic input exposes its native element after hydration.
+          void title.getInputElement().then((element) => {
+            if (this.titleInput() === title && element.isConnected) {
+              element.focus();
+            }
+          });
+        } else {
+          this.modalHeading()?.nativeElement.focus();
+        }
+      },
+      { injector: this.injector },
+    );
+  }
+
   protected reload(): void {
-    const happening = this.happening();
+    const happening = this.happening;
     if (!happening?.id || !happening.space?.id || this.busy()) {
       return;
     }
     this.error.set("");
-    this.stale.set(false);
     this.backToEdit();
     this.busy.set(true);
     this.happeningService
@@ -203,6 +250,7 @@ export class HappeningTitleModalComponent
       .subscribe({
         next: (view) => {
           this.original.set(view);
+          this.stale.set(false);
           this.form.reset({
             title: view.title,
             summary: view.summary,
@@ -211,6 +259,7 @@ export class HappeningTitleModalComponent
             series: false,
           });
           this.busy.set(false);
+          this.focusCurrentStep();
         },
         error: (error: unknown) =>
           this.failed(error, "Could not load this happening. Try again."),
@@ -226,12 +275,14 @@ export class HappeningTitleModalComponent
     }
     if (this.form.invalid || !title.trim()) {
       this.error.set("Enter a title and check the text lengths.");
+      this.focusCurrentStep();
       return;
     }
     if (before.scope === "series" && !series) {
       this.error.set(
         "Choose “Apply to the entire series” to review these changes.",
       );
+      this.focusCurrentStep();
       return;
     }
     const changeSchedule =
@@ -260,6 +311,7 @@ export class HappeningTitleModalComponent
           this.preview.set(view);
           this.reviewedRequest.set(request);
           this.busy.set(false);
+          this.focusCurrentStep();
         },
         error: (error: unknown) =>
           this.failed(
@@ -272,7 +324,9 @@ export class HappeningTitleModalComponent
   protected backToEdit(): void {
     this.preview.set(undefined);
     this.reviewedRequest.set(undefined);
+    this.saveFailed.set(false);
     this.error.set("");
+    this.focusCurrentStep();
   }
 
   protected save(): void {
@@ -282,13 +336,17 @@ export class HappeningTitleModalComponent
     }
     this.error.set("");
     this.busy.set(true);
+    this.saving.set(true);
+    this.saveFailed.set(false);
     this.happeningService
       .saveHappeningEdit(request)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (view) => {
           this.saved.set(view);
+          this.saving.set(false);
           this.busy.set(false);
+          this.focusCurrentStep();
         },
         error: (error: unknown) =>
           this.failed(
@@ -304,6 +362,9 @@ export class HappeningTitleModalComponent
 
   private failed(error: unknown, fallback: string): void {
     this.busy.set(false);
+    this.saveFailed.set(this.saving());
+    this.saving.set(false);
+    this.focusCurrentStep();
     if (error instanceof HttpErrorResponse && error.status === 409) {
       this.stale.set(true);
       this.error.set(
@@ -311,6 +372,7 @@ export class HappeningTitleModalComponent
       );
       return;
     }
+    this.errorLogger.logError(error, fallback);
     this.error.set(fallback);
   }
 }

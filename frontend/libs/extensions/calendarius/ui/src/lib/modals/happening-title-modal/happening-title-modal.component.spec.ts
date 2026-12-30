@@ -3,13 +3,20 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { ModalController } from "@ionic/angular";
 import { ErrorLogger } from "@sneat/core";
 import { ClassName } from "@sneat/ui";
-import { of, throwError } from "rxjs";
+import { NEVER, of, throwError } from "rxjs";
 import {
   HappeningService,
   IHappeningEditRequest,
   IHappeningEditView,
 } from "../../services/happening.service";
 import { HappeningTitleModalComponent } from "./happening-title-modal.component";
+
+const originalSchedule = {
+  startDate: "2027-01-03",
+  startTime: "12:00",
+  endDate: "2027-01-03",
+  endTime: "13:00",
+};
 
 const original: IHappeningEditView = {
   spaceID: "test-space",
@@ -21,12 +28,7 @@ const original: IHappeningEditView = {
   revision: "original",
   canEdit: true,
   canReschedule: true,
-  schedule: {
-    startDate: "2027-01-03",
-    startTime: "12:00",
-    endDate: "2027-01-03",
-    endTime: "13:00",
-  },
+  schedule: originalSchedule,
 };
 
 function previewValues(request: IHappeningEditRequest): IHappeningEditView {
@@ -203,5 +205,48 @@ describe("HappeningTitleModalComponent", () => {
     click("Review changes");
     expect(preview.mock.calls[1][0].revision).toBe("new revision");
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Reload latest after a failed save and logs the error", async () => {
+    const error = new HttpErrorResponse({ status: 500 });
+    save.mockReturnValueOnce(throwError(() => error));
+    await open();
+    edit("title", "Draft title");
+    click("Review changes");
+    click("Save changes");
+    expect(TestBed.inject(ErrorLogger).logError).toHaveBeenCalledWith(
+      error,
+      expect.stringContaining("Could not confirm"),
+    );
+    click("Reload latest");
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows cancellation while a load is outstanding", async () => {
+    get.mockReturnValueOnce(NEVER);
+    await open();
+    click("Cancel");
+    expect(dismiss).toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("shows the available details and reason when schedule editing is restricted", async () => {
+    get.mockReturnValueOnce(
+      of({
+        ...original,
+        canReschedule: false,
+        rescheduleReason: "A complete end is required.",
+        schedule: { ...originalSchedule, endTime: "" },
+      }),
+    );
+    await open();
+    expect(fixture.nativeElement.textContent).toContain("Time unspecified");
+    expect(fixture.nativeElement.textContent).toContain(
+      "A complete end is required.",
+    );
+    expect(
+      fixture.nativeElement.querySelector('[formcontrolname="endTime"]'),
+    ).toBeNull();
   });
 });

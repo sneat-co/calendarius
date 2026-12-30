@@ -1,7 +1,7 @@
 <ion-header>
-  <ion-toolbar>
-    <ion-title
-      ><small>{{ spaceTitle() || "Calendar" }}</small
+  <ion-toolbar color="light">
+    <ion-title #modalHeading tabindex="-1"
+      ><small>{{ spaceTitle || "Calendar" }}</small
       ><br />{{
         saved()?.title || original()?.title || "Edit happening"
       }}</ion-title
@@ -10,10 +10,12 @@
 </ion-header>
 <ion-content>
   @if (error()) {
-    <p class="notice" role="alert">{{ error() }}</p>
+    <p #errorNotice class="notice" role="alert" tabindex="-1">{{ error() }}</p>
   }
   @if (saved(); as happening) {
-    <p class="notice" role="status">Changes saved.</p>
+    <p #statusHeading class="notice" role="status" tabindex="-1">
+      Changes saved.
+    </p>
     <dl class="changes">
       @if (happening.summary) {
         <dt>Summary</dt>
@@ -31,6 +33,7 @@
       }
     </dl>
   } @else if (preview(); as happening) {
+    <h2 #statusHeading class="notice" tabindex="-1">Review changes</h2>
     @if (happening.scope === "series") {
       <p class="scope">These text changes apply to the entire series.</p>
     }
@@ -54,6 +57,7 @@
       <form [formGroup]="form" (ngSubmit)="review()">
         <ion-item
           ><ion-input
+            #titleInput
             label="Title"
             labelPlacement="stacked"
             formControlName="title"
@@ -119,13 +123,28 @@
         }
       </form>
     } @else {
-      <p class="notice">{{ happening.reason }}</p>
+      <p #statusHeading class="notice" tabindex="-1">{{ happening.reason }}</p>
+    }
+    @if (!happening.canReschedule && happening.scope === "single") {
+      @if (happening.schedule; as schedule) {
+        <dl class="changes">
+          <dt>Starts</dt>
+          <dd>
+            {{ schedule.startDate }}
+            {{ schedule.startTime || "Time unspecified" }}
+          </dd>
+          <dt>Ends</dt>
+          <dd>
+            {{ schedule.endDate }} {{ schedule.endTime || "Time unspecified" }}
+          </dd>
+        </dl>
+      }
+      @if (happening.rescheduleReason) {
+        <p class="notice">{{ happening.rescheduleReason }}</p>
+      }
     }
   }
-  @if (
-    (saved() || (original() && !original()?.canEdit)) && happening();
-    as current
-  ) {
+  @if (original() && !original()?.canEdit && happening; as current) {
     <sneat-happening-rsvp [happening]="current" />
   }
   @if (busy()) {
@@ -136,12 +155,12 @@
   }
 </ion-content>
 <ion-footer>
-  <ion-toolbar>
+  <ion-toolbar color="light">
     <div class="actions">
       @if (saved()) {
         <ion-button (click)="finish()">Done</ion-button>
       } @else {
-        <ion-button fill="clear" [disabled]="busy()" (click)="close()"
+        <ion-button fill="clear" [disabled]="saving()" (click)="close()"
           >Cancel</ion-button
         >
         @if (stale() || (!original() && !!error())) {
@@ -149,6 +168,11 @@
             >Reload latest</ion-button
           >
         } @else if (preview()) {
+          @if (saveFailed()) {
+            <ion-button [disabled]="busy()" (click)="reload()"
+              >Reload latest</ion-button
+            >
+          }
           <ion-button fill="outline" [disabled]="busy()" (click)="backToEdit()"
             >Back to edit</ion-button
           >

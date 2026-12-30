@@ -128,22 +128,28 @@ export class DaySlotItemComponent extends WithSpaceInput {
     event?.preventDefault();
     event?.stopPropagation();
 
-    // Need to import dynamically due to circular depndency with DaySlotItemComponent
-    import('./slot-context-menu.component').then(async (m) => {
-      const slotContext = this.$slotContext();
+    const trigger = event?.currentTarget;
+    try {
+      // The popover renders DaySlotItemComponent in its own header.
+      const { SlotContextPopoverComponent } = await import('./slot-context-menu.component');
       const popoverOptions: PopoverOptions = {
-        component: m.SlotContextMenuComponent,
+        component: SlotContextPopoverComponent,
         componentProps: {
-          $space: this.$space,
-          slotContext,
+          space: this.$space(),
+          contactusSpace: this.contactusSpace(),
+          slotContext: this.$slotContext(),
           dateID: this.dateID(),
-          // state: stateOutput,
         },
         event,
       };
-
       const popover = await this.popoverController.create(popoverOptions);
       await popover.present(event);
-    });
+      await popover.onDidDismiss();
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
+        trigger.focus();
+      }
+    } catch (error) {
+      this.errorLogger.logError(error, 'Could not open calendar actions');
+    }
   }
 }

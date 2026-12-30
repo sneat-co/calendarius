@@ -303,3 +303,80 @@ func (tx editFaultTx) Get(ctx context.Context, r record.Record) error {
 	}
 	return nil
 }
+
+func TestHappeningEdit_RejectsGatedSpaceSaveWithCurrentRevision(t *testing.T) {
+	ctx, db, id := seedHappeningEdit(t, false)
+	space := dbo4spaceus.NewSpaceEntry(pricesTestSpaceID)
+	require.NoError(t, db.Get(ctx, space.Record))
+	space.Data.InviteGate = "product_owner"
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, space.Record)
+	}))
+	before, err := GetHappeningEdit(ctx, pricesTestUserID, string(pricesTestSpaceID), id)
+	require.NoError(t, err)
+	require.NotEmpty(t, before.Revision)
+	require.False(t, before.CanEdit)
+	request := reviewedHappeningEdit(before)
+	title := "Should remain gated"
+	request.Title = &title
+	_, err = PreviewHappeningEdit(ctx, pricesTestUserID, request)
+	require.ErrorIs(t, err, ErrHappeningEditUnavailable)
+	_, err = SaveHappeningEdit(ctx, pricesTestUserID, request)
+	require.ErrorIs(t, err, facade.ErrUnauthorized)
+	after, err := GetHappeningEdit(ctx, pricesTestUserID, string(pricesTestSpaceID), id)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+func TestHappeningEdit_ReschedulesLegacyOvernightAndIndexesBothDates(t *testing.T) {
+	ctx, db, id := seedHappeningEdit(t, false)
+	rec := dbo4calendarius.NewHappeningEntry(pricesTestSpaceID, id)
+	require.NoError(t, db.Get(ctx, rec.Record))
+	slot := rec.Data.Slots["s1"]
+	slot.Start.Time, slot.End.Time, slot.End.Date = "23:00", "01:00", ""
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, rec.Record)
+	}))
+	before, err := GetHappeningEdit(ctx, pricesTestUserID, string(pricesTestSpaceID), id)
+	require.NoError(t, err)
+	require.True(t, before.CanReschedule)
+	require.Equal(t, "2027-01-04", before.Schedule.EndDate)
+	request := reviewedHappeningEdit(before)
+	request.Schedule = &HappeningEditSchedule{StartDate: "2027-01-05", StartTime: "23:00", EndDate: "2027-01-07", EndTime: "01:00"}
+	_, err = PreviewHappeningEdit(ctx, pricesTestUserID, request)
+	require.ErrorContains(t, err, "two consecutive dates")
+	_, err = SaveHappeningEdit(ctx, pricesTestUserID, request)
+	require.ErrorContains(t, err, "two consecutive dates")
+	request.Schedule.EndDate = "2027-01-06"
+	_, err = SaveHappeningEdit(ctx, pricesTestUserID, request)
+	require.NoError(t, err)
+	require.NoError(t, db.Get(ctx, rec.Record))
+	require.Equal(t, []string{"2027-01-05", "2027-01-06"}, rec.Data.Dates)
+}
+
+func TestHappeningEdit_ExplainsReadOnlySchedules(t *testing.T) {
+	h := new(dbo4calendarius.HappeningDbo)
+	h.Type, h.Status = dbo4calendarius.HappeningTypeSingle, dbo4calendarius.HappeningStatusActive
+	slot := &dbo4calendarius.HappeningSlot{}
+	slot.Repeats = dbo4calendarius.RepeatPeriodOnce
+	slot.Start = dbo4calendarius.DateTime{Date: "2027-01-03", Time: "12:00"}
+	for _, tc := range []struct {
+		name   string
+		modify func()
+		want   string
+	}{
+		{"missing slot", func() { h.Slots = nil }, "complete start and end"},
+		{"incomplete", func() { h.Slots = map[string]*dbo4calendarius.HappeningSlot{"s1": slot} }, "complete date and time"},
+		{"overnight with offset", func() { slot.TimeZone = "Europe/Dublin"; slot.End.Time = "10:00" }, "time zone"},
+		{"priced", func() { h.Prices = []*dbo4calendarius.HappeningPrice{{}} }, "priced happening"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.modify()
+			view, err := happeningEditView("space1", "fixture", h, false)
+			require.NoError(t, err)
+			require.True(t, view.CanEdit)
+			require.False(t, view.CanReschedule)
+			require.Contains(t, view.RescheduleReason, tc.want)
+		})
+	}
+}
