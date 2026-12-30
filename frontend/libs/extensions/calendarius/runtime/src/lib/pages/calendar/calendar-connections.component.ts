@@ -16,6 +16,12 @@ import { SneatApiService } from "@sneat/api";
 import { SneatAuthStateService } from "@sneat/auth-core";
 import { map, Observable, Subscription, take, timeout } from "rxjs";
 
+import {
+  CalendarConsent,
+  GoogleAction,
+  GoogleResult,
+  GoogleStatus,
+} from "./google-consent";
 type Phase = "status" | "choose" | "confirm" | "remove" | "issued";
 type Action = "status" | "apple_create" | "apple_rotate" | "apple_remove";
 interface Choice {
@@ -29,6 +35,7 @@ interface OtherLink {
   spaceID: string;
 }
 interface Status {
+  google?: GoogleStatus;
   offset?: number;
   more?: boolean;
   limited?: boolean;
@@ -96,6 +103,19 @@ export class CalendarConnectionsComponent implements OnDestroy {
     ),
   );
   private request?: Subscription;
+  private readonly consent = new CalendarConsent();
+  protected readonly publishingGoogle = signal(false);
+  protected readonly stop = signal<
+    "disconnect" | "revoke_now" | "stop_publish" | "stop_read" | undefined
+  >(undefined);
+  protected readonly recovery = signal("");
+  protected readonly waiting = signal(false);
+  protected readonly overlap = signal(false);
+  protected readonly secondRoute = computed(() =>
+    this.publishingGoogle()
+      ? !!this.status()?.apple
+      : !!this.status()?.google?.publishing,
+  );
 
   constructor() {
     effect(() => {
@@ -111,6 +131,12 @@ export class CalendarConnectionsComponent implements OnDestroy {
     this.problemBeforeReload = undefined;
     this.other.set(undefined);
     this.request?.unsubscribe();
+    this.consent.close();
+    this.waiting.set(false);
+    this.stop.set(undefined);
+    this.publishingGoogle.set(false);
+    this.recovery.set("");
+    this.overlap.set(false);
     this.expanded.set(false);
     this.busy.set(false);
     this.status.set(undefined);
@@ -139,15 +165,24 @@ export class CalendarConnectionsComponent implements OnDestroy {
     if (phase !== "issued") this.issued.set("");
     if (phase !== "remove") this.other.set(undefined);
     if (phase !== "confirm") this.previewData.set(undefined);
+    this.stop.set(undefined);
+    this.overlap.set(false);
     this.phase.set(phase);
     requestAnimationFrame(() => this.heading()?.nativeElement.focus());
   }
-  protected edit() {
-    const apple = this.status()?.apple;
+  protected edit(google = false) {
+    this.publishingGoogle.set(google);
+    const state = this.status();
+    const apple = google
+      ? state?.google?.publishing
+        ? state.google
+        : undefined
+      : state?.apple;
     this.selected.set(apple?.happeningIDs ?? []);
     this.all.set(!!apple && !apple.happeningIDs?.length);
     this.titles.set(!!apple?.showTitle);
     this.step("choose");
+    if (google) this.send("status", true);
   }
   protected select(id: string, checked: boolean) {
     this.selected.update((ids) =>
@@ -173,7 +208,8 @@ export class CalendarConnectionsComponent implements OnDestroy {
   ) {
     const spaceID = this.spaceID(),
       owner = this.owner(),
-      current = this.status()?.apple;
+      current = this.status()?.apple,
+      googleID = this.status()?.google?.id;
     if (this.busy() || !spaceID || !owner) return;
     if (
       (action === "apple_create" || action === "apple_rotate") &&
@@ -208,7 +244,9 @@ export class CalendarConnectionsComponent implements OnDestroy {
         if (action === "status" || !value.appleAvailable) {
           if (
             (discover || preview) &&
-            (!value.appleAvailable || current?.id !== value.apple?.id)
+            ((!value.appleAvailable && !this.publishingGoogle()) ||
+              current?.id !== value.apple?.id ||
+              googleID !== value.google?.id)
           ) {
             this.status.set(value);
             this.step("status");
@@ -275,6 +313,81 @@ export class CalendarConnectionsComponent implements OnDestroy {
     });
   }
   private problemBeforeReload?: { id?: string; phase: Phase };
+  protected google(action: GoogleAction, state?: string, code?: string) {
+    const spaceID = this.spaceID(),
+      owner = this.owner(),
+      google = this.status()?.google;
+    if (!google || !spaceID || !owner || this.busy()) return;
+    if (action === "publish" && !this.all() && !this.selected().length) return;
+    const begin = action === "begin_publish" || action === "begin_read";
+    if (begin && !this.consent.open()) {
+      this.problem.set(
+        "Allow pop-ups to connect your account, then try again.",
+      );
+      return;
+    }
+    this.problem.set("");
+    this.notice.set("");
+    this.busy.set(true);
+    const request: Observable<GoogleResult> = this.api.post("calendar/google", {
+      action,
+      spaceID,
+      connectionID: google.id,
+      ...(action === "finish" ? { state, code } : {}),
+      ...(action === "recover" ? { calendarID: this.recovery().trim() } : {}),
+      ...(action === "publish"
+        ? {
+            entireSpace: this.all(),
+            showTitle: this.titles(),
+            happeningIDs: this.all() ? [] : this.selected(),
+          }
+        : {}),
+    });
+    this.request = request.pipe(timeout(45000), take(1)).subscribe({
+      next: (result) => {
+        if (this.spaceID() !== spaceID || this.owner() !== owner) return;
+        this.status.update((previous) =>
+          previous ? { ...previous, google: result.status } : previous,
+        );
+        if (begin) {
+          this.waiting.set(true);
+          this.consent.wait(result, (token, authCode) => {
+            this.waiting.set(false);
+            this.busy.set(false);
+            if (!token || !authCode) {
+              this.notice.set(
+                "Connection cancelled. Existing calendars are unchanged.",
+              );
+              return;
+            }
+            this.google("finish", token, authCode);
+          });
+          return;
+        }
+        this.busy.set(false);
+        this.step("status");
+        this.recovery.set("");
+        if (action === "publish")
+          this.notice.set(
+            "Sharing saved. Check status after Google refreshes.",
+          );
+        if (
+          action === "stop_publish" ||
+          action === "disconnect" ||
+          action === "revoke_now"
+        )
+          this.notice.set("Stopping updates. Refresh status to check cleanup.");
+      },
+      error: () => {
+        this.consent.close();
+        this.busy.set(false);
+        this.stop.set(undefined);
+        this.problem.set(
+          "Couldn’t confirm the Google change. Reload status before trying again. Reconnect using the original Google account.",
+        );
+      },
+    });
+  }
   protected async copy() {
     const link = this.issued();
     this.problem.set("");

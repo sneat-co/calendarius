@@ -16,11 +16,18 @@
     [attr.aria-busy]="busy()"
   >
     <h2 #heading tabindex="-1">
-      {{ spaceTitle() || "This Space" }} · Apple Calendar
+      {{ spaceTitle() || "This Space" }} ·
+      {{
+        phase() === "status"
+          ? "Calendars"
+          : publishingGoogle()
+            ? "Google Calendar"
+            : "Apple Calendar"
+      }}
     </h2>
     <p>Signed in as {{ account() }}</p>
     @if (status(); as state) {
-      @if (!state.appleAvailable) {
+      @if (!state.appleAvailable && !state.google) {
         <p>
           Subscriptions are unavailable. Open a happening to download a calendar
           file.
@@ -29,79 +36,248 @@
         @if (state.problem) {
           <p role="alert">{{ state.problem }}</p>
         }
-        @if (state.paused) {
-          <p role="alert">{{ state.paused }}</p>
+        @if ((previewData() || state).paused; as pause) {
+          <p role="alert">{{ pause }}</p>
         }
         @for (warning of (previewData() || state).warnings; track $index) {
           <p>Skipped {{ warning }}. Check the happening to include it.</p>
         }
         @switch (phase()) {
           @case ("status") {
-            @if (state.otherLinks?.length) {
-              <details>
-                <summary>My links in other Spaces</summary>
-                @for (link of state.otherLinks; track link.id) {
-                  <button
-                    type="button"
-                    class="danger"
-                    [disabled]="busy()"
-                    (click)="removeOther(link)"
-                  >
-                    Revoke link for Space {{ link.spaceID }}…
-                  </button>
+            @if (state.google; as g) {
+              <h3>Google Calendar</h3>
+              @if (g.email) {
+                <p>{{ g.email }}</p>
+              }
+              @if (g.problem) {
+                <p role="alert">{{ g.problem }}</p>
+              }
+              @if (stop(); as action) {
+                @if (action === "stop_publish") {
+                  <p>
+                    Stop sharing this Space and remove managed entries from
+                    Google? Other Spaces and private calendars stay connected.
+                  </p>
+                } @else if (action === "stop_read") {
+                  <p>
+                    Hide all private Google events and end their manual links?
+                    Imported happenings and outgoing updates will stay.
+                  </p>
+                } @else {
+                  <p>
+                    Disconnect this Google account across all Spaces and end
+                    manual links? Google may remove permissions for other apps
+                    in this project. Previously downloaded files and cached
+                    entries may remain.
+                  </p>
+                  @if (action === "revoke_now") {
+                    <p>
+                      Revoke immediately skips cleanup. Remove any remaining
+                      managed copies in Google Calendar yourself.
+                    </p>
+                  } @else {
+                    <p>
+                      Managed entries will be removed first. Cleanup can take up
+                      to 24 hours. Unrelated events and the calendar stay.
+                    </p>
+                  }
                 }
-              </details>
+                <button
+                  type="button"
+                  class="danger"
+                  [disabled]="busy()"
+                  (click)="google(action)"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="stop.set(undefined)"
+                >
+                  Cancel
+                </button>
+              } @else {
+                <fieldset [disabled]="busy()">
+                  @if (g.cleaning) {
+                    <p>
+                      Stopping updates. Previously shared entries may remain
+                      until cleanup finishes.
+                    </p>
+                  } @else if (g.pending) {
+                    <p>
+                      Setup was interrupted. In Google Calendar settings, find
+                      the Sneat App calendar and copy its Calendar ID from
+                      Integrate calendar. We’ll verify it before sending
+                      anything. A name alone cannot identify your calendar.
+                    </p>
+                    <label class="link"
+                      >Calendar ID<input
+                        type="text"
+                        autocomplete="off"
+                        [value]="recovery()"
+                        (input)="recovery.set($any($event.target).value)"
+                    /></label>
+                    <button
+                      type="button"
+                      [disabled]="!recovery().trim()"
+                      (click)="google('recover')"
+                    >
+                      Verify calendar
+                    </button>
+                  } @else if (!g.connected) {
+                    <p>
+                      Create a separate calendar managed by Sneat App. You’ll
+                      choose what to share after connecting. No events are
+                      shared yet.
+                    </p>
+                    <button
+                      type="button"
+                      [disabled]="!!state.problem"
+                      (click)="google('begin_publish')"
+                    >
+                      Connect Google Calendar
+                    </button>
+                  } @else {
+                    <p>
+                      {{
+                        g.publishing
+                          ? g.showTitle
+                            ? "Sharing titles and times"
+                            : "Sharing Busy times only"
+                          : "This Space is not being shared with Google."
+                      }}
+                    </p>
+                    @if (g.publishing) {
+                      <p>
+                        {{
+                          g.lastSuccess
+                            ? "Last successful check at " + g.lastSuccess
+                            : "Waiting for the first update"
+                        }}. Updates usually run every 15 minutes. Google may
+                        take longer to display changes.
+                      </p>
+                    }
+                    <button
+                      type="button"
+                      [disabled]="!!state.problem"
+                      (click)="edit(true)"
+                    >
+                      {{
+                        g.publishing
+                          ? "Change Google selection"
+                          : "Show in Google Calendar"
+                      }}
+                    </button>
+                    @if (g.publishing) {
+                      <button type="button" (click)="stop.set('stop_publish')">
+                        Stop sharing this Space…
+                      </button>
+                    }
+                  }
+                  @if (g.problem && g.connected && !g.cleaning) {
+                    <button type="button" (click)="google('begin_publish')">
+                      Reconnect Google
+                    </button>
+                  }
+                  @if (g.publishing || g.cleaning) {
+                    <button type="button" (click)="google('retry')">
+                      Retry delivery
+                    </button>
+                  }
+                  @if (g.reading) {
+                    <button type="button" (click)="stop.set('stop_read')">
+                      Stop reading Google…
+                    </button>
+                  }
+                  @if (g.connected || g.pending || g.reading) {
+                    @if (g.otherSpaces) {
+                      <p>Also sharing {{ g.otherSpaces }} other Space(s).</p>
+                    }
+                    @if (!g.cleaning) {
+                      <button type="button" (click)="stop.set('disconnect')">
+                        Disconnect Google…
+                      </button>
+                    }
+                    <button
+                      type="button"
+                      class="danger"
+                      (click)="stop.set('revoke_now')"
+                    >
+                      Revoke immediately…
+                    </button>
+                  }
+                </fieldset>
+              }
             }
-            @if (state.apple; as apple) {
-              <p>
-                <strong>{{
-                  state.paused || state.problem
-                    ? "Check this link"
-                    : "Link active"
-                }}</strong>
-                · {{ apple.showTitle ? "Titles and times" : "Busy only" }} ·
-                {{
-                  apple.happeningIDs?.length
-                    ? apple.happeningIDs?.length + " selected"
-                    : "Entire Space"
-                }}
-              </p>
-              <p>
-                {{
-                  apple.lastFetch
-                    ? "Last recorded fetch at " + apple.lastFetch
-                    : "No fetch recorded"
-                }}. Only one fetch per hour is recorded across all your Spaces.
-                A missing time does not mean the link failed. Apple decides when
-                to refresh and may still show older entries.
-              </p>
-              <button
-                type="button"
-                [disabled]="busy() || !!state.problem"
-                (click)="edit()"
-              >
-                Replace link or change selection
-              </button>
-              <button
-                type="button"
-                class="danger"
-                [disabled]="busy()"
-                (click)="step('remove')"
-              >
-                Revoke link…
-              </button>
-            } @else {
-              <p>
-                See this schedule in Apple Calendar. Changes go one way, from
-                this Space to Apple Calendar.
-              </p>
-              <button
-                type="button"
-                [disabled]="busy() || !!state.problem"
-                (click)="edit()"
-              >
-                Subscribe in Apple Calendar
-              </button>
+            @if (state.appleAvailable) {
+              <h3>Apple Calendar</h3>
+              @if (state.otherLinks?.length) {
+                <details>
+                  <summary>My links in other Spaces</summary>
+                  @for (link of state.otherLinks; track link.id) {
+                    <button
+                      type="button"
+                      class="danger"
+                      [disabled]="busy()"
+                      (click)="removeOther(link)"
+                    >
+                      Revoke link for Space {{ link.spaceID }}…
+                    </button>
+                  }
+                </details>
+              }
+              @if (state.apple; as apple) {
+                <p>
+                  <strong>{{
+                    state.paused || state.problem
+                      ? "Check this link"
+                      : "Link active"
+                  }}</strong>
+                  · {{ apple.showTitle ? "Titles and times" : "Busy only" }} ·
+                  {{
+                    apple.happeningIDs?.length
+                      ? apple.happeningIDs?.length + " selected"
+                      : "Entire Space"
+                  }}
+                </p>
+                <p>
+                  {{
+                    apple.lastFetch
+                      ? "Last recorded fetch at " + apple.lastFetch
+                      : "No fetch recorded"
+                  }}. Only one fetch per hour is recorded across all your
+                  Spaces. A missing time does not mean the link failed. Apple
+                  decides when to refresh and may still show older entries.
+                </p>
+                <button
+                  type="button"
+                  [disabled]="busy() || !!state.problem"
+                  (click)="edit()"
+                >
+                  Replace link or change selection
+                </button>
+                <button
+                  type="button"
+                  class="danger"
+                  [disabled]="busy()"
+                  (click)="step('remove')"
+                >
+                  Revoke link…
+                </button>
+              } @else {
+                <p>
+                  See this schedule in Apple Calendar. Changes go one way, from
+                  this Space to Apple Calendar.
+                </p>
+                <button
+                  type="button"
+                  [disabled]="busy() || !!state.problem"
+                  (click)="edit()"
+                >
+                  Subscribe in Apple Calendar
+                </button>
+              }
             }
             <button type="button" [disabled]="busy()" (click)="send('status')">
               Refresh status
@@ -116,7 +292,7 @@
                   happenings to keep the selection small.
                 </p>
               }
-              @if (state.apple?.happeningIDs?.length && !state.offset) {
+              @if (!state.offset) {
                 <button
                   type="button"
                   [disabled]="busy()"
@@ -237,28 +413,64 @@
                 will appear after refresh.
               </p>
             }
-            <p>
-              Anyone with this link can see the selected data. Keep it private.
-              If Apple Calendar already shows this schedule through Google, hide
-              one calendar to avoid duplicates.
-            </p>
-            @if (state.apple) {
-              <p>
-                <strong
-                  >Replacing the link stops updates on every device using
-                  it.</strong
-                >
-                Remove the old subscription and add the new one on each device.
-              </p>
+            @if (secondRoute()) {
+              <label
+                ><input
+                  type="checkbox"
+                  [disabled]="busy()"
+                  [checked]="overlap()"
+                  (change)="overlap.set($any($event.target).checked)"
+                />I checked whether Apple Calendar already shows Google. Share
+                through both anyway. Hide one in the Calendars list if events
+                appear twice.</label
+              >
             }
-            <button
-              type="button"
-              class="primary"
-              [disabled]="busy() || !!problem()"
-              (click)="send(state.apple ? 'apple_rotate' : 'apple_create')"
-            >
-              {{ state.apple ? "Replace private link" : "Create private link" }}
-            </button>
+            @if (publishingGoogle()) {
+              <p>
+                Publish to the managed calendar for {{ state.google?.email }}.
+                Anyone with access to that calendar may see this data. Managed
+                edits in Google can be replaced during updates. No guests will
+                be invited.
+              </p>
+              <button
+                class="primary"
+                type="button"
+                [disabled]="
+                  busy() || !!problem() || (secondRoute() && !overlap())
+                "
+                (click)="google('publish')"
+              >
+                Share with Google
+              </button>
+            } @else {
+              <p>
+                Anyone with this link can see the selected data. Keep it
+                private. If Apple Calendar already shows this schedule through
+                Google, hide one calendar to avoid duplicates.
+              </p>
+              @if (state.apple) {
+                <p>
+                  <strong
+                    >Replacing the link stops updates on every device using
+                    it.</strong
+                  >
+                  Remove the old subscription and add the new one on each
+                  device.
+                </p>
+              }
+              <button
+                type="button"
+                class="primary"
+                [disabled]="
+                  busy() || !!problem() || (secondRoute() && !overlap())
+                "
+                (click)="send(state.apple ? 'apple_rotate' : 'apple_create')"
+              >
+                {{
+                  state.apple ? "Replace private link" : "Create private link"
+                }}
+              </button>
+            }
             <button type="button" [disabled]="busy()" (click)="step('choose')">
               Back
             </button>
@@ -311,7 +523,15 @@
         }
       }
     }
-    <p role="status">{{ busy() ? "Checking connection…" : notice() }}</p>
+    <p role="status">
+      {{
+        waiting()
+          ? "Finish connecting in the Google window…"
+          : busy()
+            ? "Checking connection…"
+            : notice()
+      }}
+    </p>
     @if (problem()) {
       <p role="alert">{{ problem() }}</p>
       @if (phase() !== "issued") {
