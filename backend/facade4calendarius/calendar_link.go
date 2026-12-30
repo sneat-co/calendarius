@@ -96,7 +96,7 @@ func (c CalendarConnections) Link(ctx facade.ContextWithUser, r linkCommand) (co
 		return zero, err
 	}
 	if !c.googleEnabled() {
-		return zero, errPrivateCalendar
+		return comparison{Problem: "Google Calendar is unavailable. No changes were made."}, nil
 	}
 	var attempted string
 	err := dal4spaceus.RunModuleSpaceWorkerWithUserCtx(ctx, r.SpaceID, moduleID, new(dbo4calendarius.CalendariusSpaceDbo),

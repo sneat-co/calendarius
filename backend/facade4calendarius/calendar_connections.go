@@ -224,7 +224,24 @@ func (c CalendarConnections) Command(ctx facade.ContextWithUser, r dto4calendari
 			if r.Discover && !r.Preview {
 				result.Offset = r.Offset
 			}
-			schedule.preview(&result, sel.HappeningIDs, time.Now())
+			selected := sel.HappeningIDs
+			if r.GoogleSelection && r.Discover && !r.Preview && result.Google != nil {
+				selected = result.Google.HappeningIDs
+			}
+			schedule.preview(&result, selected, time.Now())
+			if r.GoogleSelection && r.Preview && result.Google != nil {
+				ids := make([]string, len(result.Choices))
+				for i, choice := range result.Choices {
+					ids[i] = choice.ID
+				}
+				omit, queryErr := p.Google.suppressedIDs(ctx, tx, user.GetUserID(), r.SpaceID, ids)
+				if queryErr != nil {
+					result.Problem = "Cannot check for duplicate Google events. Try the preview again."
+					return nil
+				}
+				result.Choices = slices.DeleteFunc(result.Choices, func(choice dto4calendarius.CalendarChoice) bool { return omit[choice.ID] })
+				result.ExcludedCopies = len(ids) - len(result.Choices)
+			}
 		}
 		if _, previewErr := schedule.forPublication(sel); previewErr != nil {
 			result.Paused = previewErr.Error()
