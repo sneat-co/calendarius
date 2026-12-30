@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { SneatAuthStateService } from "@sneat/auth-core";
 import { SneatApiService } from "@sneat/api";
 import { of, Subject, throwError } from "rxjs";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +9,13 @@ function render() {
   const post = vi.fn();
   TestBed.configureTestingModule({
     imports: [CalendarExternalComponent],
-    providers: [{ provide: SneatApiService, useValue: { post } }],
+    providers: [
+      {
+        provide: SneatAuthStateService,
+        useValue: { authUser: of({ uid: "u" }) },
+      },
+      { provide: SneatApiService, useValue: { post } },
+    ],
   });
   const fixture = TestBed.createComponent(CalendarExternalComponent);
   const set = (name: string, value: string | boolean) => {
