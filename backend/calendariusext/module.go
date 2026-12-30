@@ -32,10 +32,18 @@ func Extension() extension.Config {
 
 // WithCalendarConnections installs host-supplied credentials once at startup.
 func WithCalendarConnections(c facade4calendarius.CalendarConnections) extension.Config {
+	bindCalendarQueue(c)
 	facade4linkage.RegisterDboFactory(const4calendarius.ExtensionID, const4calendarius.HappeningsCollection, happeningDboFactory)
 	return extension.NewExtension(const4calendarius.ExtensionID,
 		extension.RegisterRoutes(api4calendarius.RegisterHttpRoutes),
 		extension.RegisterRoutes(api4calendarius.RegisterCalendarRoutes(c)),
 		extension.RegisterDelays(delays4calendarius.InitDelaying),
+		extension.RegisterDelays(delays4calendarius.CalendarQueue(c.DeliverGoogle)),
 	)
+}
+
+func bindCalendarQueue(c facade4calendarius.CalendarConnections) {
+	if c.Google != nil {
+		c.Google.Enqueue = delays4calendarius.EnqueueCalendar
+	}
 }
