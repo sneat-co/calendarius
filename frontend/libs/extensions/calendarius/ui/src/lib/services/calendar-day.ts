@@ -1,4 +1,4 @@
-import { computed, effect, Signal, signal } from "@angular/core";
+import { computed, effect, Signal, signal, untracked } from "@angular/core";
 import { dateToIso } from "@sneat/core";
 import { IErrorLogger } from "@sneat/core";
 import { ISpaceContext } from "@sneat/space-models";
@@ -15,7 +15,6 @@ import {
   ISlotUIContext,
   RecurringSlots,
   sortSlotItems,
-  ICalendarDayDbo,
   WeekdayCode2,
   wdCodeToWeekdayLongName,
   IHappeningContext,
@@ -23,14 +22,25 @@ import {
 } from "@sneat/extension-calendarius-contract";
 import { HappeningService } from "./happening.service";
 import { CalendarDayService } from "./calendar-day.service";
+import { matchesEndpoint, StoredTiming } from "./calendar-nav.service";
 import {
   monthlySlotOccursOn,
   RecurringSlotsWithMonthly,
+  calendarOccurrenceKey,
+  CalendarDayDboWithMoves,
+  CalendarDaySlot,
+  isCalendarAccessDenied,
+  CalendarRetryState,
+  CalendarScheduleState,
 } from "./calendar-types";
 import { runInInjectionContext, Injector, EffectRef } from "@angular/core";
 
 export interface ICalendarDayInput {
   readonly spaceID: string; // Should we use observable on ISpaceContext as we might want to use space settings?
+  readonly $accessDenied?: Signal<boolean>;
+  readonly $seriesWatchFailed?: Signal<boolean>;
+  readonly $seriesRetryState?: Signal<CalendarRetryState | undefined>;
+  readonly retrySeries?: () => void;
   readonly $recurringSlots: Signal<RecurringSlots | undefined>;
 
   // Probably can be made obsolete - to be replaced with `$recurringSlots`,
@@ -43,16 +53,8 @@ export class CalendarDay {
 
   // private recurringSlots?: RecurringSlots;
 
-  private $recurringSlots = computed(() => {
-    const inputs = this.$inputs();
-    const recurringSlots = inputs
-      .map((input) => input.$recurringSlots())
-      .filter((v) => !!v);
-    const result = recurringSlots.length ? recurringSlots[0] : undefined; // TODO: add support for multiple inputs
-    return result;
-  });
-
   private singles?: ISlotUIContext[];
+  private activeInput?: ICalendarDayInput;
 
   private _spaces: readonly ISpaceContext[] = [];
 
@@ -67,10 +69,27 @@ export class CalendarDay {
   private readonly _isLoading = signal(true);
 
   public readonly $isLoading = this._isLoading.asReadonly();
+  private readonly _accessDenied = signal(false);
+  private readonly _dayWatchFailed = signal(false);
+  private readonly _dayRetryState = signal<CalendarRetryState | undefined>(undefined);
+  public readonly $scheduleState = computed<CalendarScheduleState | undefined>(() => {
+    const input = this.$inputs()[0];
+    if (this._accessDenied() || input?.$accessDenied?.()) {
+      return "unavailable";
+    }
+    const retryStates = [this._dayRetryState(), input?.$seriesRetryState?.()];
+    if (retryStates.includes("retrying")) {
+      return "retrying";
+    }
+    if (retryStates.includes("retry-failed")) {
+      return "retry-failed";
+    }
+    return this._dayWatchFailed() || input?.$seriesWatchFailed?.() ? "stale" : undefined;
+  });
 
   // private readonly $slots = signal<ISlotUIContext[] | undefined>(undefined);
 
-  private readonly _slots = new BehaviorSubject<ISlotUIContext[] | undefined>(
+  private readonly _slots = new BehaviorSubject<CalendarDaySlot[] | undefined>(
     undefined,
   );
 
@@ -81,13 +100,14 @@ export class CalendarDay {
     // map((slots) => slots?.sort(sortSlotItems)),
   );
 
-  private calendarDayDbo?: ICalendarDayDbo | null;
+  private calendarDayDbo?: CalendarDayDboWithMoves | null;
 
-  public get slots(): ISlotUIContext[] | undefined {
+  public get slots(): CalendarDaySlot[] | undefined {
     return this._slots.value;
   }
 
   private readonly subscriptions: Subscription[] = [];
+  private daySubscription?: Subscription;
 
   private effectRef?: EffectRef;
 
@@ -112,11 +132,27 @@ export class CalendarDay {
 
     runInInjectionContext(injector, () => {
       this.effectRef = effect(() => {
-        const inputs = $inputs();
-        this.unsubscribeFromInputs();
-        inputs.forEach((input) => {
-          this.processSpaceID(input.spaceID);
-          this.subscribeForRecurrings(input.recurringSlots$);
+        // The provider exposes only the current authenticated Space. Scope all
+        // three readers to the same input so their records cannot be mixed.
+        const input = $inputs()[0];
+        const accessDenied = input?.$accessDenied?.();
+        untracked(() => {
+          this.unsubscribeFromInputs();
+          this.activeInput = input;
+          this.singles = undefined;
+          this.calendarDayDbo = undefined;
+          this._slots.next(undefined);
+          this._isLoading.set(true);
+          this._accessDenied.set(false);
+          this._dayWatchFailed.set(false);
+          this._dayRetryState.set(undefined);
+          if (accessDenied) {
+            this.clearUnavailableDay();
+          } else if (input?.spaceID) {
+            this.subscribeForSingles(input.spaceID);
+            this.subscribeForCalendarDay(input.spaceID);
+            this.subscribeForRecurrings(input.recurringSlots$);
+          }
         });
       });
     });
@@ -125,42 +161,79 @@ export class CalendarDay {
   public destroy(): void {
     this.effectRef?.destroy();
     this.unsubscribeFromInputs();
+    this.singles = undefined;
+    this.calendarDayDbo = undefined;
+    this._slots.next(undefined);
     this.destroyed$.next();
     this.destroyed$.complete();
   }
 
   private unsubscribeFromInputs(): void {
+    this.daySubscription?.unsubscribe();
+    this.daySubscription = undefined;
     this.subscriptions.forEach((subscription) => subscription.unsubscribe());
     this.subscriptions.length = 0;
   }
 
-  private readonly processSpaceID = (spaceID: string | undefined) => {
+  private clearUnavailableDay(): void {
     this.singles = undefined;
-    if (spaceID) {
-      this.subscribeForSingles(spaceID);
-      this.subscribeForCalendarDay(spaceID);
+    this.calendarDayDbo = undefined;
+    this._slots.next(undefined);
+    this._isLoading.set(false);
+    this._accessDenied.set(true);
+  }
+
+  public retrySchedule(): void {
+    const input = this.activeInput;
+    const state = this.$scheduleState();
+    if (!input || input !== this.$inputs()[0] || (state !== "stale" && state !== "retry-failed")) {
+      return;
     }
-  };
+    if (this._dayWatchFailed() && this.daySubscription?.closed) {
+      this._dayRetryState.set("retrying");
+      this.subscribeForCalendarDay(input.spaceID);
+    }
+    if (this.$scheduleState() !== "unavailable") {
+      input.retrySeries?.();
+    }
+  }
 
   private readonly subscribeForCalendarDay = (spaceID: string): void => {
-    this.subscriptions.push(
-      this.calendarDayService
+    this.daySubscription = this.calendarDayService
         .watchSpaceDay({ id: spaceID }, this.dateID)
         .pipe(takeUntil(this.destroyed$))
         .subscribe({
           next: (calendarDay) => {
-            const changed = this.calendarDayDbo != calendarDay.dbo;
-            if (changed) {
-              this.calendarDayDbo = calendarDay.dbo;
+            if (this.$scheduleState() === "unavailable") {
+              return;
+            }
+            this._dayWatchFailed.set(false);
+            this._dayRetryState.set(undefined);
+            const dbo = calendarDay?.dbo ?? null;
+            if (this.calendarDayDbo !== dbo) {
+              this.calendarDayDbo = dbo;
               this.joinRecurringsWithSinglesAndEmit();
             }
           },
-          error: this.errorLogger.logErrorHandler(
-            "Failed to load calendarDay record",
-            { show: false, feedback: false },
-          ),
-        }),
-    );
+          error: (error) => {
+            this.errorLogger.logErrorHandler("Failed to load calendarDay record", {
+              show: false,
+              feedback: false,
+            })(error);
+            if (isCalendarAccessDenied(error)) {
+              this.clearUnavailableDay();
+            } else if (this.$scheduleState() !== "unavailable") {
+              this._dayWatchFailed.set(true);
+              if (this._dayRetryState() === "retrying") {
+                this._dayRetryState.set("retry-failed");
+              }
+              // Show the ordinary schedule, marked as possibly out of date.
+              if (this.calendarDayDbo === undefined) {
+                this.joinRecurringsWithSinglesAndEmit();
+              }
+            }
+          },
+        });
   };
 
   private readonly subscribeForSingles = (spaceID: string): void => {
@@ -175,10 +248,14 @@ export class CalendarDay {
           .pipe(takeUntil(this.destroyed$))
           .subscribe({
             next: this.processSingles,
-            error: this.errorLogger.logErrorHandler(
-              `Failed to get single happenings for a given day: spaceID=${spaceID}, date=${this.dateID}`,
-              { show: false, feedback: false },
-            ),
+            error: (error) => {
+              if (isCalendarAccessDenied(error)) {
+                this.clearUnavailableDay();
+              }
+              this.errorLogger.logError(error, "Failed to get one-off happenings for the day", {
+                show: false, feedback: false,
+              });
+            },
           }),
       );
     } catch (e) {
@@ -192,6 +269,9 @@ export class CalendarDay {
   private readonly processSingles = (
     singleHappenings: IHappeningContext[],
   ): void => {
+    if (this.$scheduleState() === "unavailable") {
+      return;
+    }
     try {
       this.singles = [];
 
@@ -240,56 +320,65 @@ export class CalendarDay {
   };
 
   private joinRecurringsWithSinglesAndEmit(): void {
-    let slots: ISlotUIContext[] = [];
-
-    const recurringSlots = this.$recurringSlots();
-    const withAdjustment = (recurring: ISlotUIContext): ISlotUIContext => {
-      if (this.calendarDayDbo) {
-        const adjustment =
-          this.calendarDayDbo?.happeningAdjustments?.[recurring.happening.id]
-            ?.slots?.[recurring.slot.id];
-        // A slot adjustment holding only reservations or applied request IDs
-        // changes nothing on screen.
-        // The recurring slot is shared by every day it occurs on: project
-        // onto a fresh object, never mutate it.
-        if (adjustment?.adjustment || adjustment?.canceled) {
-          return { ...recurring, adjustment };
-        }
+    if (this.$scheduleState() === "unavailable") {
+      return;
+    }
+    const input = this.activeInput;
+    if (input !== this.$inputs()[0] || input?.$accessDenied?.()) {
+      return;
+    }
+    const recurring = input?.$recurringSlots() as RecurringSlotsWithMonthly | undefined;
+    const slots: CalendarDaySlot[] = [...(this.singles ?? [])];
+    if (!recurring || (this.calendarDayDbo === undefined && !this._dayWatchFailed())) {
+      // One-offs can render independently. Wait for both snapshots before
+      // claiming the recurring schedule is complete or that the day is empty.
+      this._slots.next(slots.length ? slots.sort(sortSlotItems) : undefined);
+      return;
+    }
+    const baseSlots = [
+      ...(recurring?.byWeekday[this.wd] ?? []),
+      ...(recurring?.monthly?.filter((slot) => monthlySlotOccursOn(slot, this.dateID)) ?? []),
+    ];
+    for (const slot of baseSlots) {
+      const adjustment = this.calendarDayDbo?.happeningAdjustments?.[slot.happening.id]
+        ?.slots?.[slot.slot.id];
+      const timing = adjustment?.adjustment;
+      // Match the backend's HasMovedDestination: old source-only adjustments
+      // can contain a copied date without a normalized destination.
+      if (timing?.start?.date && timing.start.date !== this.dateID && timing.end?.date
+        && matchesEndpoint(timing as StoredTiming, `${timing.start.date}T${timing.start.time}`, `${timing.end.date}T${timing.end.time}`)) {
+        continue;
       }
-      return recurring.adjustment
-        ? { ...recurring, adjustment: undefined }
-        : recurring;
-    };
-    const weekdaySlots =
-      recurringSlots?.byWeekday[this.wd]?.map(withAdjustment);
-    // Monthly slots carry no weekday; they belong to the day matching their
-    // anchored day of month (see monthlySlotOccursOn).
-    const monthlySlots = (
-      recurringSlots as RecurringSlotsWithMonthly | undefined
-    )?.monthly
-      ?.filter((monthly) => monthlySlotOccursOn(monthly, this.dateID))
-      .map(withAdjustment);
-
-    if (weekdaySlots?.length) {
-      slots.push(...weekdaySlots);
-    }
-    if (monthlySlots?.length) {
-      slots.push(...monthlySlots);
-    }
-    if (this.singles) {
-      slots.push(...this.singles);
+      // Reservations and applied request IDs do not change the displayed slot.
+      if (adjustment?.adjustment || adjustment?.canceled) {
+        slots.push({ ...slot, adjustment });
+      } else {
+        slots.push(slot.adjustment ? { ...slot, adjustment: undefined } : slot);
+      }
     }
 
-    // console.log(
-    // 	'SpaceDay[id=${this.isoID}, wd=${this.wd}].joinRecurringsWithSinglesAndEmit()`,
-    // 	`${weekdaySlots?.length || 0} recurrings:`, weekdaySlots,
-    // 	`${this.singles?.length || 0} singles:`, weekdaySlots,
-    // 	`=> ${slots.length} slots:`, slots);
+    const incomingKeys = new Set<string>();
+    for (const movedHere of this.calendarDayDbo?.movedHere ?? []) {
+      if (movedHere.start.date !== this.dateID || movedHere.originalDate === this.dateID) {
+        continue;
+      }
+      const base = recurring?.byHappening?.get(movedHere.happeningID)?.get(movedHere.slotID);
+      if (!base) {
+        continue;
+      }
+      const slot: CalendarDaySlot = {
+        ...base,
+        movedHere,
+        timing: { start: movedHere.start, end: movedHere.end },
+      };
+      const key = calendarOccurrenceKey(slot, this.dateID);
+      if (!incomingKeys.has(key)) {
+        incomingKeys.add(key);
+        slots.push(slot);
+      }
+    }
 
-    slots = slots.toSorted(sortSlotItems);
-    this._slots.next(slots);
-    // this.$slots.set(slots);
-
+    this._slots.next(slots.sort(sortSlotItems));
     this._isLoading.set(false);
   }
 }

@@ -1,11 +1,13 @@
 @let weekday = $weekday();
 @let day = $day();
+@let slots = day?.slots$ | async;
+@let scheduleState = day?.$scheduleState();
 
 <ion-item-divider color="light" class="sneat-tiny-end-padding">
   <ion-label (click)="onDateSelected()" tappable>
-    @if (day?.slots?.length) {
+    @if (slots?.length) {
       <b>{{ weekday.longTitle }}</b>
-    } @else if (!day?.slots?.length) {
+    } @else {
       {{ weekday.longTitle }}
     }
     @if (day?.date) {
@@ -13,19 +15,28 @@
       {{ day?.date?.getMonth() | shortMonthName }}
     }
   </ion-label>
-  @if (day?.$isLoading()) {
+  @if (!scheduleState && day?.$isLoading()) {
     <ion-spinner style="opacity: 0.2" name="lines-small" slot="end" />
   }
-  <ion-buttons slot="end">
-    <ion-button title="Add recurring" (click)="goNewHappening('recurring')">
-      <ion-icon name="duplicate-outline" />
-    </ion-button>
-    <ion-button title="Add one-timer" (click)="goNewHappening('single')">
-      <ion-icon name="add-circle-outline" />
-    </ion-button>
-  </ion-buttons>
+  @if (scheduleState !== 'unavailable') {
+    <ion-buttons slot="end">
+      <ion-button title="Add recurring" (click)="goNewHappening('recurring')">
+        <ion-icon name="duplicate-outline" />
+      </ion-button>
+      <ion-button title="Add one-timer" (click)="goNewHappening('single')">
+        <ion-icon name="add-circle-outline" />
+      </ion-button>
+    </ion-buttons>
+  }
 </ion-item-divider>
-@if (!day || day.$isLoading()) {
+<sneat-calendar-day-feedback
+  #feedback
+  [spaceID]="$space()?.id"
+  [dateID]="day?.dateID"
+  [scheduleState]="scheduleState"
+  (retry)="day?.retrySchedule()"
+/>
+@if (!scheduleState && (!day || day.$isLoading()) && !slots?.length) {
   <ion-item>
     <ion-label color="medium" style="font-style: italic"
       >Loading data for {{ weekday.longTitle }} isLoading={{
@@ -34,20 +45,23 @@
     </ion-label>
     <ion-spinner name="lines-small" slot="end" color="medium" />
   </ion-item>
-} @else if (day) {
-  @for (slot of day.slots; track slot.slot.id) {
+} @else if (scheduleState !== 'unavailable' && day) {
+  @for (slot of slots; track occurrenceKey(slot)) {
     @if (showSlot(slot, $day(), $filter())) {
       <sneat-day-slot-item
         [$space]="$space() || slot.happening.space"
         [dateID]="day.dateID"
+        [feedback]="feedback"
         [$slotContext]="slot"
       />
     }
   } @empty {
-    <ion-item lines="full">
-      <ion-label color="medium" style="font-style: italic"
-        >Nothing scheduled yet for {{ weekday.longTitle }}.
-      </ion-label>
-    </ion-item>
+    @if (!scheduleState) {
+      <ion-item lines="full">
+        <ion-label color="medium" style="font-style: italic"
+          >Nothing scheduled yet for {{ weekday.longTitle }}.
+        </ion-label>
+      </ion-item>
+    }
   }
 }

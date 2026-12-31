@@ -201,4 +201,24 @@ describe('CalendarNavService', () => {
     );
     expect(errorHandler).toHaveBeenCalled();
   });
+
+  it('opens a moved occurrence with its original and new dates', () => {
+    spaceNavServiceMock.navigateForwardToSpacePage?.mockResolvedValue(true);
+    service.navigateToHappeningPage({
+      slot: {
+        slot: { id: 'slot1' },
+        movedHere: {
+          happeningID: 'h1', slotID: 'slot1', originalDate: '2027-01-05', timeZone: 'Europe/Dublin',
+          start: { date: '2027-01-07', time: '12:00' }, end: { date: '2027-01-07', time: '13:00' },
+        },
+        happening: { id: 'h1', space: { id: 's1', type: 'family' } },
+      },
+    } as unknown as ISlotUIEvent, undefined, '2027-01-05');
+    expect(spaceNavServiceMock.navigateForwardToSpacePage).toHaveBeenCalledWith(
+      expect.anything(), 'happening/h1',
+      { state: expect.objectContaining({
+        calendarOccurrence: expect.objectContaining({ originalDate: '2027-01-05', currentDate: '2027-01-07' }),
+      }) },
+    );
+  });
 });

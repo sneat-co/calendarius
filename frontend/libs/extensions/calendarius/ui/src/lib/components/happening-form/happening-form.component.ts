@@ -199,22 +199,24 @@ export class HappeningFormComponent
   protected async editTitle(event: Event) {
     event.preventDefault();
     event.stopPropagation();
-    const modal = await this.modalController.create({
-      component: HappeningTitleModalComponent,
-      componentProps: {
-        happening: this.$happening(),
-      },
-    });
-    await modal.present();
-    // const title = (event as CustomEvent).detail.value;
-    // this.happeningTitle.setValue(title);
-    // const happening = this.$happening();
-    // if (happening.brief) {
-    // 	this.happeningChange.emit({
-    // 		...happening,
-    // 		brief: { ...happening.brief, title },
-    // 	});
-    // }
+    const trigger = event.currentTarget;
+    try {
+      const modal = await this.modalController.create({
+        component: HappeningTitleModalComponent,
+        backdropDismiss: false,
+        componentProps: {
+          happening: this.$happening(),
+          spaceTitle: this.$space()?.brief?.title ?? '',
+        },
+      });
+      await modal.present();
+      await modal.onDidDismiss();
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
+        trigger.focus();
+      }
+    } catch (error) {
+      this.errorLogger.logError(error, 'Could not open the calendar editor');
+    }
   }
 
   protected readonly happeningType = new FormControl<HappeningType>(

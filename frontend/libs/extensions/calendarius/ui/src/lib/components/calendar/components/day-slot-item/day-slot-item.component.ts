@@ -1,8 +1,10 @@
+import { DatePipe } from '@angular/common';
 import {
   Component,
   input,
   computed,
   ChangeDetectionStrategy,
+  DestroyRef,
   inject
 } from '@angular/core';
 import {
@@ -26,15 +28,18 @@ import {
   HappeningServiceModule,
 } from '../../../../services';
 import {
-  ISlotUIContext,
   SOURCE_LINKED_DATE_TASK_NAVIGATOR,
 } from '@sneat/extension-calendarius-contract';
+import { CalendarDaySlot } from '../../../../services/calendar-types';
+import { civilDate } from '../../../calendar-core';
 import { HappeningSlotModalServiceModule } from '../../../happening-slot-form/happening-slot-modal.service';
 import { HappeningSlotParticipantsComponent } from '../../../happening-slot-participants/happening-slot-participants.component';
 import { TimingBadgeComponent } from '../timing-badge/timing-badge.component';
+import { CalendarDayFeedbackComponent } from '../calendar-day/calendar-day-feedback.component';
 
 @Component({
   imports: [
+    DatePipe,
     HappeningServiceModule,
     ContactsSelectorModule,
     HappeningSlotModalServiceModule,
@@ -58,14 +63,17 @@ import { TimingBadgeComponent } from '../timing-badge/timing-badge.component';
 export class DaySlotItemComponent extends WithSpaceInput {
   private readonly popoverController = inject(PopoverController);
   private readonly calendarNavService = inject(CalendarNavService);
+  private readonly destroyRef = inject(DestroyRef);
+  private focusAfterRemoval?: () => void;
   private readonly sourceTaskNavigator = inject(
     SOURCE_LINKED_DATE_TASK_NAVIGATOR,
     { optional: true },
   );
 
-  public readonly $slotContext = input.required<ISlotUIContext>();
+  public readonly $slotContext = input.required<CalendarDaySlot>();
 
   readonly dateID = input<string | undefined>(undefined);
+  readonly feedback = input<CalendarDayFeedbackComponent>();
 
   readonly mode = input<'full' | 'brief'>('full');
   readonly color = input<'light' | undefined>(undefined);
@@ -73,9 +81,11 @@ export class DaySlotItemComponent extends WithSpaceInput {
   readonly contactusSpace = input<IContactusSpaceDboAndID | undefined>(undefined);
 
   protected readonly $isCanceled = computed(() => {
-    const { happening, adjustment } = this.$slotContext();
-    return happening?.brief?.status === 'canceled' || !!adjustment?.canceled;
+    const { happening, adjustment, movedHere } = this.$slotContext();
+    return (happening.dbo?.status ?? happening.brief?.status) === 'canceled'
+      || !!adjustment?.canceled || !!movedHere?.canceled;
   });
+  protected readonly $movedFrom = computed(() => civilDate(this.$slotContext().movedHere?.originalDate));
   protected readonly $isDateOnlyTask = computed(() => {
     const context = this.$slotContext();
     return (
@@ -88,6 +98,13 @@ export class DaySlotItemComponent extends WithSpaceInput {
 
   public constructor() {
     super();
+    this.destroyRef.onDestroy(() => this.focusAfterRemoval?.());
+  }
+
+  protected onActionsFocusOut(event: FocusEvent): void {
+    if (event.relatedTarget) {
+      this.focusAfterRemoval = undefined;
+    }
   }
 
   protected async onSlotClicked(event: Event): Promise<void> {
@@ -114,7 +131,7 @@ export class DaySlotItemComponent extends WithSpaceInput {
     this.calendarNavService.navigateToHappeningPage(
       { slot, event },
       this.$space(),
-      this.dateID(),
+      slot.movedHere?.originalDate ?? this.dateID(),
     );
   }
 
@@ -129,22 +146,64 @@ export class DaySlotItemComponent extends WithSpaceInput {
     event?.preventDefault();
     event?.stopPropagation();
 
-    // Need to import dynamically due to circular depndency with DaySlotItemComponent
-    import('./slot-context-menu.component').then(async (m) => {
-      const slotContext = this.$slotContext();
+    const trigger = event?.currentTarget;
+    const feedback = this.feedback();
+    const dateID = this.dateID();
+    const slot = this.$slotContext();
+    const announceRemoval = (message: string) => {
+      if (dateID) {
+        feedback?.announceRemoval(slot.happening.space.id, dateID, message);
+      }
+    };
+    const refocusTrigger = (afterEdit = false) => {
+      if (!this.destroyRef.destroyed && trigger instanceof HTMLElement && trigger.isConnected) {
+        const button = trigger.shadowRoot?.querySelector('button') ?? trigger;
+        button.focus();
+        if (afterEdit) {
+          this.focusAfterRemoval = () => {
+            const active = trigger.ownerDocument.activeElement;
+            if (active === trigger || active === button || active === trigger.ownerDocument.body) {
+              announceRemoval('This item is no longer shown on this day.');
+            }
+          };
+        }
+      } else if (afterEdit) {
+        announceRemoval('This item is no longer shown on this day.');
+      }
+    };
+    try {
+      // Load the occurrence actions only when opened.
+      const { SlotContextPopoverComponent } = await import('./slot-context-menu.component');
       const popoverOptions: PopoverOptions = {
-        component: m.SlotContextMenuComponent,
+        component: SlotContextPopoverComponent,
         componentProps: {
-          $space: this.$space,
-          slotContext,
-          dateID: this.dateID(),
-          // state: stateOutput,
+          space: this.$space(),
+          contactusSpace: this.contactusSpace(),
+          slotContext: slot,
+          dateID,
+          editorClosed: (role?: string) => {
+            if (role === 'occurrence-moved') {
+              announceRemoval('Occurrence moved to another day.');
+            } else {
+              refocusTrigger(true);
+            }
+          },
         },
         event,
       };
-
       const popover = await this.popoverController.create(popoverOptions);
+      popover.style.setProperty('--width', 'min(20rem, calc(100vw - 2rem))');
       await popover.present(event);
-    });
+      const { role } = await popover.onDidDismiss();
+      if (role === 'timing-restored' && slot.movedHere) {
+        announceRemoval('Original date and time restored.');
+      } else if (role === 'slot-deleted') {
+        announceRemoval('Time slot deleted.');
+      } else if (role !== 'editing') {
+        refocusTrigger();
+      }
+    } catch (error) {
+      this.errorLogger.logError(error, 'Could not open calendar actions');
+    }
   }
 }
