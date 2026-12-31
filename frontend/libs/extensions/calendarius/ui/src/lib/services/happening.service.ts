@@ -102,8 +102,6 @@ export interface ISlotTimingChange extends ISlotTimingTarget {
   readonly schedule?: IHappeningEditSchedule;
   readonly weekdays?: readonly WeekdayCode2[];
   readonly restore?: boolean;
-  /** Used only to move an occurrence in a Space without a time zone. */
-  readonly timeZone?: string;
 }
 
 export interface IUpdateHappeningTextsRequest extends IHappeningRequest {

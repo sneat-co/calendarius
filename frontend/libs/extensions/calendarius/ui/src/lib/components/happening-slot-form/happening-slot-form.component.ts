@@ -522,7 +522,7 @@ export class HappeningSlotFormComponent
       ? this.happeningService.saveSlotTiming({
         spaceID, happeningID, slotID: original.id, revision: this.revision(),
         schedule: { startDate, startTime, endDate, endTime },
-        ...(date ? { date, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } : slot.repeats === 'weekly' ? { weekdays: slot.weekdays } : {}),
+        ...(date ? { date } : slot.repeats === 'weekly' ? { weekdays: slot.weekdays } : {}),
       })
       : this.happeningService.addSlot(spaceID, happeningID, { ...slot, id: this.generateSlotID() });
     this.error.set('');

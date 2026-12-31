@@ -81,7 +81,6 @@ describe('HappeningSlotFormComponent', () => {
 
     expect(saveSlotTiming).toHaveBeenCalledWith({
       spaceID: 'space1', happeningID: 'h1', slotID: 's1', revision: 'reviewed', date: '2027-01-03',
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       schedule: { startDate: '2027-03-03', startTime: '12:00', endDate: '2027-03-03', endTime: '13:00' },
     });
     expect(dismiss).toHaveBeenCalledWith(undefined, 'occurrence-moved');
