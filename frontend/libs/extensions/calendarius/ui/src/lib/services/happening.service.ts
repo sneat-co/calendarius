@@ -341,6 +341,14 @@ export class HappeningService implements ISourceLinkedDateTaskReader {
     return this.sneatApiService.get("happenings/slot_timing", params);
   }
 
+  /**
+   * Any member can set it. It applies to the whole Space. Answers 409 when
+   * somebody has already set another one.
+   */
+  public setSpaceTimezone(spaceID: string, timezone: string): Observable<void> {
+    return this.sneatApiService.post("spaces/set_space_timezone", { spaceID, timezone, onlyIfUnset: true });
+  }
+
   public saveSlotTiming(change: ISlotTimingChange): Observable<void> {
     return this.sneatApiService.post("happenings/slot_timing", change);
   }

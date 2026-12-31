@@ -297,9 +297,17 @@
     @if (error()) {
       <ion-item>
         <ion-label color="danger" role="alert">{{ error() }}</ion-label>
-        @if (slot()?.id) {
+        @if (slot()?.id && !needsTimeZone()) {
           <ion-button slot="end" fill="clear" (click)="reloadRequested.emit()">Reload latest</ion-button>
         }
+      </ion-item>
+    }
+
+    @if (needsTimeZone() && deviceTimeZone) {
+      <ion-item>
+        <ion-button slot="end" [disabled]="isUpdating()" (click)="setTimeZoneAndSave()">
+          Use {{ deviceTimeZone }} and move
+        </ion-button>
       </ion-item>
     }
 

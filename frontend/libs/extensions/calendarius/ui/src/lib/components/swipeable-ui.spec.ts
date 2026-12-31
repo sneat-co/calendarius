@@ -74,6 +74,22 @@ describe('swipeable-ui utilities', () => {
   });
 
   describe('swipeableWeek', () => {
+    it.each([
+      [new Date(2026, 11, 31), '2026-12-28', '2027-01-03'],
+      [new Date(2027, 0, 3), '2026-12-28', '2027-01-03'],
+      [new Date(2027, 0, 4), '2027-01-04', '2027-01-10'],
+    ])('shows Monday to Sunday of the week of %s', (date, monday, sunday) => {
+      const day = (d: Date) => d.toLocaleDateString('sv-SE');
+      const destroyed$ = new Subject<void>();
+      const week = swipeableWeek('odd', new Date(2024, 0, 15), destroyed$);
+      for (const { startDate, endDate } of [
+        swipeableWeek('odd', date, destroyed$),
+        week.setDate({ date, direction: 'forward' }, showVirtualSlide),
+      ]) {
+        expect([day(startDate), day(endDate)]).toEqual([monday, sunday]);
+      }
+    });
+
     it('should create swipeable week with odd parity', () => {
       const date = new Date(2024, 0, 15); // Monday
       const destroyed$ = new Subject<void>();

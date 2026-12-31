@@ -19,14 +19,24 @@ import { CalendarScheduleState } from '../../../../services/calendar-types';
           (click)="retryClicked($event)">Try again</ion-button>
       </div>
     }
-    <p #announcement class="notice announcement" tabindex="-1" role="status" (blur)="clear()">
+    <p #announcement class="notice announcement" [class.empty]="!message()" tabindex="-1" role="status" (blur)="clear()" (click)="announcement.blur()">
       {{ message() }}
     </p>
   `,
   styles: `
+    :host { display: block; position: relative; }
     .notice { margin: .375rem 1rem; color: var(--ion-color-medium); }
-    .announcement:not(:focus) {
+    /* Out of the flow also when shown: the next press hides it, and a list that
+       moved up under the pointer would turn that press into another click. */
+    .announcement {
       position: absolute;
+      z-index: 1;
+      inset-inline: 0;
+      margin: 0;
+      padding: .375rem 1rem;
+      background: var(--ion-item-background, var(--ion-background-color, #fff));
+    }
+    .announcement:not(:focus), .announcement.empty {
       width: 1px;
       height: 1px;
       padding: 0;

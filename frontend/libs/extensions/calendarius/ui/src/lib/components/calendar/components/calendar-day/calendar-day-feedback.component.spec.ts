@@ -56,5 +56,11 @@ describe('CalendarDayFeedbackComponent', () => {
     const notice = fixture.nativeElement.querySelector('[role=status]');
     expect(notice.textContent.trim()).toBe('Original date and time restored.');
     expect(document.activeElement).toBe(notice);
+
+    notice.click();
+    fixture.detectChanges();
+    expect(document.activeElement).not.toBe(notice);
+    expect(notice.textContent.trim()).toBe('');
+    expect(notice.classList).toContain('empty');
   });
 });
