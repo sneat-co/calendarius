@@ -264,10 +264,24 @@ describe('HappeningSlotFormComponent', () => {
     });
 
     it('changes nothing in the Space when the move is not valid', () => {
-      component['timing'] = { ...slot, start: { date: '2027-03-03', time: '14:00' }, end: { date: '2027-03-03', time: '13:00' } };
+      component['timing'] = { ...slot, start: { date: '2027-03-03', time: '13:00' }, end: { date: '2027-03-03', time: '13:00' } };
       button()?.click();
       expect(service.setSpaceTimezone).not.toHaveBeenCalled();
       expect(component['error']()).toContain('end after the start');
+    });
+
+    it.each([
+      ['22:00', '23:00', '2027-03-04', '2027-03-03'],
+      ['22:00', '01:00', '2027-03-03', '2027-03-04'],
+    ])('takes the end date from the times %s-%s, not from an older value', (start, end, stale, endDate) => {
+      service.setSpaceTimezone.mockReturnValue(of(undefined));
+      service.getSlotTiming.mockReturnValue(of({ revision: 'zoned', schedule }));
+      service.saveSlotTiming.mockReturnValue(of(undefined));
+      component['timing'] = { ...slot, start: { date: '2027-03-03', time: start }, end: { date: stale, time: end } };
+      button()?.click();
+      expect(service.saveSlotTiming).toHaveBeenLastCalledWith(expect.objectContaining({
+        schedule: { startDate: '2027-03-03', startTime: start, endDate, endTime: end },
+      }));
     });
 
     it('sends the person to Space settings when the server refuses the device zone', () => {

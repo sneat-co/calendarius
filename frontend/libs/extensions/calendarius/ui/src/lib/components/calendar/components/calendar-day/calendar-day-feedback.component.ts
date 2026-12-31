@@ -19,7 +19,7 @@ import { CalendarScheduleState } from '../../../../services/calendar-types';
           (click)="retryClicked($event)">Try again</ion-button>
       </div>
     }
-    <p #announcement class="notice announcement" tabindex="-1" role="status" (blur)="clear()" (click)="clear()">
+    <p #announcement class="notice announcement" [class.empty]="!message()" tabindex="-1" role="status" (blur)="clear()" (click)="announcement.blur()">
       {{ message() }}
     </p>
   `,
@@ -36,7 +36,7 @@ import { CalendarScheduleState } from '../../../../services/calendar-types';
       padding: .375rem 1rem;
       background: var(--ion-item-background, var(--ion-background-color, #fff));
     }
-    .announcement:not(:focus) {
+    .announcement:not(:focus), .announcement.empty {
       width: 1px;
       height: 1px;
       padding: 0;

@@ -520,9 +520,11 @@ export class HappeningSlotFormComponent
     const startDate = slot.start?.date || '';
     const startTime = slot.start?.time || '';
     const endTime = slot.end?.time || '';
-    const endDate = slot.end?.date || (date
-      ? (endTime < startTime ? nextCivilDay(startDate) : startDate) || ''
-      : '');
+    // An occurrence is shorter than a day, so its times decide the end date. The
+    // stored one is stale once a time has changed.
+    const endDate = (date
+      ? (endTime < startTime ? nextCivilDay(startDate) : startDate)
+      : slot.end?.date) || '';
     if (original?.id && (date || slot.repeats === 'once') &&
       (!civilDate(startDate) || !civilDate(endDate) ||
         `${endDate}T${endTime}` <= `${startDate}T${startTime}`)) {
@@ -609,6 +611,7 @@ export class HappeningSlotFormComponent
           return;
         }
         this.newRevision.set(revision);
+        this.needsTimeZone.set(false);
         this.saveChanges();
       },
       error: (err: unknown) => {
