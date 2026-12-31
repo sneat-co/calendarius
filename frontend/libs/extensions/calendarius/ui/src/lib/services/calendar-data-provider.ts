@@ -169,6 +169,10 @@ export class CalendarDataProvider {
     this.$spaces().map(
       (space): ICalendarDayInput => ({
         spaceID: space.spaceID,
+        $accessDenied: space.$accessDenied,
+        $seriesWatchFailed: space.$seriesWatchFailed,
+        $seriesRetryState: space.$seriesRetryState,
+        retrySeries: () => space.retrySeries(),
         $recurringSlots: space.$recurringSlots.asReadonly(),
         recurringSlots$: space.recurringSlots$,
       }),

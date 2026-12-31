@@ -1,54 +1,42 @@
 <ion-header>
-  <ion-toolbar color="primary">
+  <ion-toolbar color="light">
     <ion-title>
-      {{ happening().brief?.title || "Happening Slot Modal" }}
-      @if (dateID()) {
-        on {{ dateID() }}
-      }
+      {{ happening.brief?.title || "Edit schedule" }}
     </ion-title>
     <ion-buttons slot="end">
-      <ion-button (click)="close($event)" title="Close">
-        <ion-icon name="close-outline" />
-      </ion-button>
+      <ion-button (click)="close($event)" title="Close">Close</ion-button>
     </ion-buttons>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
-  <sneat-happening-slot-form
-    mode="modal"
-    [$happening]="happening()"
-    [slot]="slot()"
-    [date]="dateID()"
-    (happeningChange)="onHappeningChanged($event)"
-  />
-
-  <!--	<ion-item-group>-->
-  <!--		<ion-item-divider color="light">When</ion-item-divider>-->
-  <!--		<sneat-start-end-datetime-form-->
-  <!--			mode="single"-->
-  <!--			[timing]="adjustment?.slot || happeningSlot"-->
-  <!--			[date]="this.dateID"-->
-  <!--			(timingChange)="onTimingChanged($event)"-->
-  <!--		/>-->
-
-  <!--		<ion-item-divider color="light">Where</ion-item-divider>-->
-  <!--		<ion-item>-->
-  <!--			<ion-label position="floating">Address</ion-label>-->
-  <!--			<ion-textarea />-->
-  <!--		</ion-item>-->
-  <!--		<div class="ion-padding">-->
-  <!--			<ion-button color="primary" size="large" (click)="save($event)">-->
-  <!--				Save changes-->
-  <!--			</ion-button>-->
-  <!--			<ion-button-->
-  <!--				color="danger"-->
-  <!--				fill="clear"-->
-  <!--				class="ion-margin-horizontal"-->
-  <!--				(click)="close($event)"-->
-  <!--			>-->
-  <!--				Cancel-->
-  <!--			</ion-button>-->
-  <!--		</div>-->
-  <!--	</ion-item-group>-->
+  @if (dateID) {
+    <p class="scope">
+      This occurrence ·
+      @if (loadedSlot()?.start?.date && loadedSlot()?.start?.date !== dateID) {
+        originally
+      }
+      {{ civilDate(dateID) | date: "EEE, d MMM y" : "UTC" }}
+    </p>
+  } @else if ((happening.dbo?.type ?? happening.brief?.type) === "recurring" && slot.id) {
+    <p class="scope">Recurring schedule</p>
+  }
+  @if (loading()) {
+    <p class="scope" role="status">Loading schedule…</p>
+  } @else if (loadError(); as reason) {
+    <p #loadNotice class="scope" tabindex="-1" role="status">{{ reason }}</p>
+  } @else if (!slot.id || revision()) {
+    <!-- A keyed reload starts a fresh draft, even when the response arrives synchronously. -->
+    @for (current of [loadedSlot() ?? slot]; track current) {
+      <sneat-happening-slot-form
+        mode="modal"
+        [$happening]="happening"
+        [slot]="current"
+        [date]="dateID"
+        [revision]="revision()"
+        (reloadRequested)="reloadSlot()"
+        (happeningChange)="onHappeningChanged($event)"
+      />
+    }
+  }
 </ion-content>

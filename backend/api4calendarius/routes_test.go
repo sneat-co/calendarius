@@ -10,7 +10,7 @@ func TestRegisterHttpRoutes(t *testing.T) {
 	RegisterHttpRoutes(func(method, path string, handler http.HandlerFunc) {
 		routes[method+" "+path] = handler
 	})
-	if len(routes) != 28 {
-		t.Fatalf("expected 28 routes, got %d", len(routes))
+	if len(routes) != 33 {
+		t.Fatalf("expected 33 routes, got %d", len(routes))
 	}
 }

@@ -85,6 +85,7 @@ describe('ScheduleDayComponent', () => {
           },
         ]),
         $isLoading: signal(false),
+        $scheduleState: signal(undefined),
       },
     });
 
