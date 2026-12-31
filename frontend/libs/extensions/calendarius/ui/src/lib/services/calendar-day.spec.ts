@@ -13,12 +13,12 @@ import {
   IHappeningSlot,
   ISlotAdjustment,
   ISlotUIContext,
+  IMovedHere,
 } from "@sneat/extension-calendarius-contract";
 import {
   CalendarDayDboWithMoves,
   calendarOccurrenceKey,
   groupRecurringSlotsByWeekday,
-  IMovedHere,
   RecurringSlotsWithMonthly,
 } from "./calendar-types";
 
@@ -363,7 +363,7 @@ describe("CalendarDay", () => {
     }
 
     function normalizedTiming(move: IMovedHere) {
-      return { repeats: "once" as const, start: move.start, end: move.end, timeZone: move.timeZone };
+      return { repeats: "once" as const, start: move.start, end: move.end, timeZone: move.timeZone, durationInMinutes: 60 };
     }
 
     function createCalendar(
@@ -477,6 +477,19 @@ describe("CalendarDay", () => {
       calendar.destroy();
     });
 
+    it("keeps a legacy copy of a zoned series' first and last dates on the original Sunday", () => {
+      const calendar = createCalendar({
+        [sourceDate]: { happeningAdjustments: { lesson: { slots: {
+          weekly: { adjustment: {
+            repeats: "weekly", start: { date: "2026-09-06", time: "12:00" }, end: { date: "2027-06-27", time: "13:00" },
+            timeZone: "Europe/Dublin", durationInMinutes: 60,
+          } as IHappeningSlot },
+        } } } },
+      }, group(weekly));
+      expect(calendar.open(sourceDate).slots?.map(({ title }) => title)).toEqual(["Piano lesson"]);
+      calendar.destroy();
+    });
+
     it.each(["early", "delayed", "failed"])("resolves incoming moves against the actual CalendarSpace feed (%s)", (order) => {
       const first = new Subject<ReturnType<typeof seriesSnapshot>>();
       const retry = new Subject<ReturnType<typeof seriesSnapshot>>();
@@ -577,6 +590,25 @@ describe("CalendarDay", () => {
       expect(destination.$scheduleState()).toBeUndefined();
       expect(destination.slots?.[0].movedHere).toEqual(moved);
       expect(calendar.watchSpaceDay.mock.calls).toEqual([[space, destinationDate], [space, sourceDate], [space, destinationDate]]);
+      calendar.destroy();
+    });
+
+    it("shows the ordinary schedule as possibly out of date when the first day read fails, then applies a retry", () => {
+      const calendar = createCalendar({
+        [sourceDate]: { happeningAdjustments: { lesson: { slots: {
+          weekly: { adjustment: normalizedTiming(moved) },
+        } } } },
+      }, group(weekly));
+      const failed = new Subject<{ id: string; dbo: CalendarDayDboWithMoves | null }>();
+      calendar.watchSpaceDay.mockReturnValueOnce(failed as never);
+      const source = calendar.open(sourceDate);
+      expect(source.slots).toBeUndefined();
+      failed.error({ code: "unavailable" });
+      expect(source.slots?.map(({ title }) => title)).toEqual(["Piano lesson"]);
+      expect(source.$scheduleState()).toBe("stale");
+      source.retrySchedule();
+      expect(source.slots).toEqual([]);
+      expect(source.$scheduleState()).toBeUndefined();
       calendar.destroy();
     });
 

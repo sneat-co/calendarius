@@ -7,6 +7,7 @@ import {
   WeekdayCode2,
   IHappeningBrief,
   ICalendarDayDbo,
+  IMovedHere,
 } from "@sneat/extension-calendarius-contract";
 import { zipMapBriefsWithIDs } from "@sneat/space-models";
 
@@ -41,17 +42,6 @@ export const emptyRecurringsByWeekday = (): RecurringsByWeekday =>
 export interface RecurringSlotsWithMonthly extends RecurringSlots {
   readonly monthly: ISlotUIContext[];
   readonly byHappening: ReadonlyMap<string, ReadonlyMap<string, ISlotUIContext>>;
-}
-
-// Use the shared IMovedHere type once the new contract is released.
-export interface IMovedHere {
-  readonly happeningID: string;
-  readonly slotID: string;
-  readonly originalDate: string;
-  readonly start: Readonly<{ date: string; time: string }>;
-  readonly end: Readonly<{ date: string; time: string }>;
-  readonly timeZone: string;
-  readonly canceled?: true;
 }
 
 export type CalendarDayDboWithMoves = ICalendarDayDbo & {

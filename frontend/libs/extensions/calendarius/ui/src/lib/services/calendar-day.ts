@@ -22,6 +22,7 @@ import {
 } from "@sneat/extension-calendarius-contract";
 import { HappeningService } from "./happening.service";
 import { CalendarDayService } from "./calendar-day.service";
+import { matchesEndpoint, StoredTiming } from "./calendar-nav.service";
 import {
   monthlySlotOccursOn,
   RecurringSlotsWithMonthly,
@@ -226,6 +227,10 @@ export class CalendarDay {
               if (this._dayRetryState() === "retrying") {
                 this._dayRetryState.set("retry-failed");
               }
+              // Show the ordinary schedule, marked as possibly out of date.
+              if (this.calendarDayDbo === undefined) {
+                this.joinRecurringsWithSinglesAndEmit();
+              }
             }
           },
         });
@@ -324,7 +329,7 @@ export class CalendarDay {
     }
     const recurring = input?.$recurringSlots() as RecurringSlotsWithMonthly | undefined;
     const slots: CalendarDaySlot[] = [...(this.singles ?? [])];
-    if (!recurring || this.calendarDayDbo === undefined) {
+    if (!recurring || (this.calendarDayDbo === undefined && !this._dayWatchFailed())) {
       // One-offs can render independently. Wait for both snapshots before
       // claiming the recurring schedule is complete or that the day is empty.
       this._slots.next(slots.length ? slots.sort(sortSlotItems) : undefined);
@@ -341,7 +346,7 @@ export class CalendarDay {
       // Match the backend's HasMovedDestination: old source-only adjustments
       // can contain a copied date without a normalized destination.
       if (timing?.start?.date && timing.start.date !== this.dateID && timing.end?.date
-        && "timeZone" in timing && typeof timing.timeZone === "string" && timing.timeZone) {
+        && matchesEndpoint(timing as StoredTiming, `${timing.start.date}T${timing.start.time}`, `${timing.end.date}T${timing.end.time}`)) {
         continue;
       }
       // Reservations and applied request IDs do not change the displayed slot.

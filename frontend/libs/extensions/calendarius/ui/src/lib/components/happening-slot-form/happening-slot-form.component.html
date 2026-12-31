@@ -30,7 +30,7 @@
 @if (unsupportedSlotEdit()) {
   <p class="ion-padding-horizontal" role="status">Editing this repeat pattern is unavailable here.</p>
 } @else {
-@if ($happeningType() === "recurring" && !date()) {
+@if ($happeningType() === "recurring" && !isOccurrence()) {
   @if (repeats()) {
     <ion-grid class="ion-grid-layout">
       <ion-row>
@@ -83,7 +83,7 @@
       listLabelColor="light"
       [value]="repeats() || ''"
       [items]="repeatsOptions"
-      [isReadonly]="!!date()"
+      [isReadonly]="isOccurrence()"
       (valueChange)="onRepeatsChanged($event)"
       labelPlacement="end"
       listLabel="divider"
@@ -99,7 +99,7 @@
       label="On"
       [value]="monthlyMode()"
       [items]="monthlyModes"
-      [isReadonly]="!!date()"
+      [isReadonly]="isOccurrence()"
       (valueChange)="onMonthlyModeChanged($event)"
       labelPlacement="end"
       listLabel="divider"
@@ -261,10 +261,11 @@
   <sneat-start-end-datetime-form
     #startEndDatetimeForm
     [date]="date()"
-    [mode]="date() ? 'single' : $happeningType()"
+    [occurrence]="isOccurrence()"
+    [mode]="isOccurrence() ? 'single' : $happeningType()"
     [timing]="timing"
-    [editableStartDate]="!!revision() && !!date()"
-    [editableEndDate]="!!revision() && !date() && $happeningType() === 'single'"
+    [editableStartDate]="!!revision() && isOccurrence()"
+    [editableEndDate]="!!revision() && !isOccurrence() && $happeningType() === 'single'"
     [saving]="isUpdating() || stale()"
     [addSlotLabel]="slot()?.id ? 'Save changes' : 'Add slot'"
     (timingChange)="onTimingChanged($event)"
@@ -291,7 +292,7 @@
 
 <!--happeningType: {{happeningType}}, happens: {{happens}};-->
 
-@if (error() || (!date() && showAddSlotButton())) {
+@if (error() || (!isOccurrence() && showAddSlotButton())) {
   <ion-list lines="none">
     @if (error()) {
       <ion-item>
@@ -302,7 +303,7 @@
       </ion-item>
     }
 
-    @if (!date() && showAddSlotButton()) {
+    @if (!isOccurrence() && showAddSlotButton()) {
       <ion-item>
         <ion-button
           slot="end"

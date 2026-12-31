@@ -164,7 +164,7 @@ export class SlotContextMenuComponent extends WithSpaceInput {
     const happening = selected?.happening;
     const kind = happening?.dbo?.kind ?? happening?.brief?.kind;
     return !!selected?.slot.id && !happening?.dbo?.sourceLinkedDateTask &&
-      !!kind && ['activity', 'appointment', 'task'].includes(kind) &&
+      (!kind || ['activity', 'appointment', 'task'].includes(kind)) &&
       (this.isSeries() ? selected.slot.repeats === 'weekly' : selected.slot.repeats === 'once');
   });
 

@@ -3,7 +3,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController, PopoverController } from '@ionic/angular';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
-import { EMPTY, of } from 'rxjs';
+import { EMPTY, of, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { By } from '@angular/platform-browser';
 import { HappeningService } from '../../services/happening.service';
 
@@ -80,6 +81,7 @@ describe('HappeningSlotFormComponent', () => {
 
     expect(saveSlotTiming).toHaveBeenCalledWith({
       spaceID: 'space1', happeningID: 'h1', slotID: 's1', revision: 'reviewed', date: '2027-01-03',
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       schedule: { startDate: '2027-03-03', startTime: '12:00', endDate: '2027-03-03', endTime: '13:00' },
     });
     expect(dismiss).toHaveBeenCalledWith(undefined, 'occurrence-moved');
@@ -155,5 +157,54 @@ describe('HappeningSlotFormComponent', () => {
     component['saveChanges']();
     expect(service.updateSlot).not.toHaveBeenCalled();
     expect(service.adjustSlot).not.toHaveBeenCalled();
+  });
+
+  it('adds a weekly event from a calendar day', () => {
+    const added = vi.fn();
+    component.slotAdded.subscribe(added);
+    component.happeningChange.subscribe(added);
+    fixture.componentRef.setInput('$happening', { id: '', space: { id: 'space1' }, brief: { type: 'recurring', slots: {} } });
+    fixture.componentRef.setInput('wd', 'mo');
+    fixture.componentRef.setInput('date', '2027-01-04');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('sneat-select-from-list[label=Repeats]')).not.toBeNull();
+    component['onRepeatsChanged']('weekly');
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(StartEndDatetimeFormComponent)).componentInstance as StartEndDatetimeFormComponent;
+    expect(form.mode()).toBe('recurring');
+    expect(form.occurrence()).toBe(false);
+    form['startTime'].setValue('12:00');
+    form['onStartTimeChanged']();
+    component['applyChanges']();
+    expect(component['error']()).toBe('');
+    expect(added).toHaveBeenCalled();
+    const slots = Object.values(added.mock.calls.at(-1)?.[0].brief?.slots ?? { s: added.mock.calls.at(-1)?.[0] });
+    expect(slots[0]).toEqual(expect.objectContaining({
+      repeats: 'weekly', weekdays: ['mo'], start: expect.objectContaining({ time: '12:00' }),
+    }));
+  });
+
+  it('suggests the calendar day for a new one-off and lets the person change it', () => {
+    fixture.componentRef.setInput('$happening', { id: '', space: { id: 'space1' }, brief: { type: 'single', slots: {} } });
+    fixture.componentRef.setInput('date', '2027-01-07');
+    fixture.detectChanges();
+    const child = fixture.debugElement.query(By.directive(StartEndDatetimeFormComponent));
+    expect((child.componentInstance as StartEndDatetimeFormComponent)['startDate'].value).toBe('2027-01-07');
+    expect(child.nativeElement.querySelector('ion-input[aria-label="Start date"]')).not.toBeNull();
+  });
+
+  it('explains why an occurrence cannot move in a Space without a time zone', () => {
+    Object.assign(fixture.debugElement.injector.get(HappeningService), {
+      saveSlotTiming: () => throwError(() => new HttpErrorResponse({ status: 412 })),
+    });
+    fixture.componentRef.setInput('$happening', { id: 'h1', space: { id: 'space1' }, brief: { type: 'recurring' } });
+    fixture.componentRef.setInput('date', '2027-01-03');
+    fixture.componentRef.setInput('revision', 'reviewed');
+    fixture.componentRef.setInput('slot', {
+      id: 's1', repeats: 'weekly', start: { date: '2027-02-03', time: '12:00' }, end: { date: '2027-02-03', time: '13:00' },
+    });
+    fixture.detectChanges();
+    component['saveChanges']();
+    expect(component['error']()).toContain('no time zone');
   });
 });

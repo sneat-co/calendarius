@@ -3,10 +3,11 @@ import { ErrorLogger, ISpaceRef } from '@sneat/core';
 import { ISlotUIEvent } from '@sneat/extension-calendarius-contract';
 import { IHappeningContext } from '@sneat/extension-calendarius-contract';
 import { SpaceNavService } from '@sneat/space-services';
+import { CalendarDaySlot } from './calendar-types';
 
 // The Firestore Timing record uses durationInMinutes. A UI form's
 // durationMinutes is not evidence that the server normalized a move.
-interface StoredTiming {
+export interface StoredTiming {
   readonly timeZone?: string;
   readonly utcOffset?: string;
   readonly endUTCOffset?: string;
@@ -15,7 +16,7 @@ interface StoredTiming {
 
 // Compare the endpoint in the actual event zone. The original slot may
 // start in a fold (choose the earlier instant) or end in either hour.
-function matchesEndpoint(
+export function matchesEndpoint(
   { timeZone, durationInMinutes, utcOffset, endUTCOffset }: StoredTiming,
   start: string,
   end: string,
@@ -82,6 +83,10 @@ function matchesEndpoint(
 // Only display an override date when the server stored a move. Older
 // editors copied the weekly start and "Last on" into ordinary edits.
 function occurrenceDate({ slot }: ISlotUIEvent, original: string): string {
+  const { movedHere } = slot as CalendarDaySlot;
+  if (movedHere) {
+    return movedHere.start.date;
+  }
   const adjustment = slot.adjustment?.adjustment;
   const change: (NonNullable<typeof adjustment> & StoredTiming) | undefined =
     adjustment;

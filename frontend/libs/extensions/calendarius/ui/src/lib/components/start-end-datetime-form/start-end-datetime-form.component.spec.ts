@@ -404,6 +404,7 @@ describe('StartEndDatetimeFormComponent', () => {
     const shown = TestBed.createComponent(StartEndDatetimeFormComponent);
     shown.componentRef.setInput('mode', 'single');
     shown.componentRef.setInput('date', '2027-07-04');
+    shown.componentRef.setInput('occurrence', true);
     shown.componentRef.setInput('timing', {
       start: { date: '2027-07-04', time: '23:00' }, end: { time: '01:00' },
     });
@@ -429,6 +430,7 @@ describe('StartEndDatetimeFormComponent', () => {
     const shown = TestBed.createComponent(StartEndDatetimeFormComponent);
     shown.componentRef.setInput('mode', 'single');
     shown.componentRef.setInput('date', '2027-01-03');
+    shown.componentRef.setInput('occurrence', true);
     shown.componentRef.setInput('editableStartDate', true);
     shown.componentRef.setInput('timing', {
       start: { date: '2027-01-03', time: startTime }, end: { time: endTime },

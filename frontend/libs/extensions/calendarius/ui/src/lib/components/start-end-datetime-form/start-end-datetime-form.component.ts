@@ -105,6 +105,8 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   readonly saving = input(false);
   readonly mode = input.required<HappeningType | undefined>();
   readonly date = input.required<string | undefined>();
+  /** Editing one occurrence. Otherwise `date` is only the suggested start. */
+  readonly occurrence = input(false);
 
   // TODO: Skipped for migration because:
   //  Your application code writes to the input. This prevents migration.
@@ -250,7 +252,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   protected readonly civilDate = civilDate;
 
   protected showsDurationOptions(): boolean {
-    if (this.mode() !== 'single' || this.date()) {
+    if (this.mode() !== 'single' || this.occurrence()) {
       return true;
     }
     const start = this.timing().start;
@@ -263,7 +265,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
   }
 
   protected displayEndDate(): string | undefined {
-    return (!this.date() && this.timing().end?.date) || this.inferredEndDate();
+    return (!this.occurrence() && this.timing().end?.date) || this.inferredEndDate();
   }
 
   private inferredEndDate(): string | undefined {
@@ -295,7 +297,7 @@ export class StartEndDatetimeFormComponent implements OnChanges {
     // 	this.setRepeatsBasedOnHappeningType();
     // }
     if (!this.startDate.dirty) {
-      const startDate = this.timing().start?.date || this.date();
+      const startDate = this.timing().start?.date || (this.mode() === 'single' ? this.date() : undefined);
       if (startDate) {
         this.startDate.setValue(startDate);
       }

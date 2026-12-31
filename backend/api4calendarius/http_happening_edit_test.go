@@ -54,6 +54,7 @@ func TestReturnHappeningEditStatus(t *testing.T) {
 	}{
 		{facade4calendarius.ErrHappeningEditStale, http.StatusConflict},
 		{facade4calendarius.ErrHappeningEditUnavailable, http.StatusUnprocessableEntity},
+		{facade4calendarius.ErrSlotMoveTimeZoneRequired, http.StatusPreconditionFailed},
 		{record.ErrRecordNotFound, http.StatusNotFound},
 		{nil, http.StatusOK},
 	} {

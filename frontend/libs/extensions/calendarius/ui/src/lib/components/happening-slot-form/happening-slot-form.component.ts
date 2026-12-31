@@ -128,6 +128,9 @@ export class HappeningSlotFormComponent
   //  is not migrated.
   readonly isToDo = input(false);
   readonly revision = input('');
+
+  // A new slot can also have a date: the calendar day it is added from.
+  protected readonly isOccurrence = computed(() => !!this.date() && !!this.slot()?.id);
   @Output() readonly reloadRequested = new EventEmitter<void>();
   protected readonly stale = signal(false);
 
@@ -205,7 +208,7 @@ export class HappeningSlotFormComponent
     const monthlyDate = this.monthlyDate();
     const hasWeekdaySelected = this.hasWeekdaySelected();
     return (
-      !!this.date() ||
+      this.isOccurrence() ||
       this.$happeningType() === 'single' ||
       // happens === 'daily' ||
       (happens === 'weekly' && hasWeekdaySelected) ||
@@ -486,19 +489,19 @@ export class HappeningSlotFormComponent
       return;
     }
     const original = this.slot();
-    const slot = this.date() && original?.id
+    const slot = original?.id && this.isOccurrence()
       ? this.startEndDatetimeForm?.isValid ? { ...original, ...this.timing } : undefined
       : this.getSlot();
     const happening = this.$happening();
     const spaceID = happening.space?.id;
     const happeningID = happening.id;
-    if (!spaceID || !happeningID || !slot || (this.date() && !original?.id)) {
+    if (!spaceID || !happeningID || !slot) {
       return;
     }
     if (original?.id && (!this.revision() || this.stale())) {
       return;
     }
-    const date = this.date();
+    const date = this.isOccurrence() ? this.date() : undefined;
     const startDate = slot.start?.date || '';
     const startTime = slot.start?.time || '';
     const endTime = slot.end?.time || '';
@@ -519,7 +522,7 @@ export class HappeningSlotFormComponent
       ? this.happeningService.saveSlotTiming({
         spaceID, happeningID, slotID: original.id, revision: this.revision(),
         schedule: { startDate, startTime, endDate, endTime },
-        ...(date ? { date } : slot.repeats === 'weekly' ? { weekdays: slot.weekdays } : {}),
+        ...(date ? { date, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } : slot.repeats === 'weekly' ? { weekdays: slot.weekdays } : {}),
       })
       : this.happeningService.addSlot(spaceID, happeningID, { ...slot, id: this.generateSlotID() });
     this.error.set('');
@@ -536,6 +539,8 @@ export class HappeningSlotFormComponent
         if (err instanceof HttpErrorResponse && err.status === 409) {
           this.stale.set(true);
           this.error.set('This schedule changed while you were editing. Reload the latest schedule.');
+        } else if (err instanceof HttpErrorResponse && err.status === 412) {
+          this.error.set('This Space has no time zone yet, so this event cannot move to another day. You can still change its time.');
         } else {
           this.error.set('Could not save this schedule. Check the times or reload the latest schedule.');
           this.errorLogger.logError(err, 'failed to update happening slot');

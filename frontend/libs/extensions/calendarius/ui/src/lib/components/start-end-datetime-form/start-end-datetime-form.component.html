@@ -114,7 +114,7 @@
     <div class="range">
       <div class="range-row">
         <span>From</span>
-        @if (date() && !editableStartDate()) {
+        @if (occurrence() && !editableStartDate()) {
           <span>{{ civilDate(startDate.value || undefined) | date: "EEE, d MMM" : "UTC" }}</span>
         } @else {
           <ion-input
@@ -161,7 +161,7 @@
     </div>
     @if (showsDurationOptions()) {
     <details class="timing-options">
-      <summary>{{ date() ? "Duration" : "Duration and shortcuts" }}</summary>
+      <summary>{{ occurrence() ? "Duration" : "Duration and shortcuts" }}</summary>
       <ion-item lines="none">
         <ion-input
           #durationInput
@@ -182,7 +182,7 @@
           <ion-select-option value="hours">hours</ion-select-option>
         </ion-select>
       </ion-item>
-      @if (!date()) {
+      @if (!occurrence()) {
         <ion-button
           fill="clear"
           color="medium"

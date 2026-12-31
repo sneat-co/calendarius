@@ -51,6 +51,9 @@ type SlotTimingChange struct {
 	Schedule *HappeningEditSchedule        `json:"schedule,omitempty"`
 	Weekdays []dbo4calendarius.WeekdayCode `json:"weekdays,omitempty"`
 	Restore  bool                          `json:"restore,omitempty"`
+	// TimeZone is the caller's IANA zone. It is used only to move an
+	// occurrence to another date in a Space without its own time zone.
+	TimeZone string `json:"timeZone,omitempty"`
 }
 
 func (r SlotTimingTarget) Validate() error {
@@ -108,7 +111,10 @@ func SaveSlotTiming(ctx context.Context, userID string, change SlotTimingChange)
 			}
 			base := params.Happening.Data.Slots[target.SlotID]
 			if target.Date != "" {
-				zone, _ := calendariusmodels.LoadRecurringTimeZone(spaceZone)
+				zone := moveFallback(spaceZone)
+				if zone == nil && change.Schedule != nil && change.Schedule.StartDate != target.Date {
+					zone = moveFallback(change.TimeZone)
+				}
 				return saveOccurrenceTiming(ctx, tx, day, change, base, zone)
 			}
 			slot, err := patchBaseSlotTiming(*base, change)

@@ -146,4 +146,26 @@ describe('ActivityItemComponent', () => {
       expect.anything(),
     );
   });
+
+  it('opens a moved occurrence by its original date', async () => {
+    fixture.componentRef.setInput('$space', { id: 'test-space', type: 'family' });
+    fixture.componentRef.setInput('dateID', '2027-01-07');
+    fixture.componentRef.setInput('$slotContext', {
+      slot: { id: 'slot1' }, timing: { start: { time: '12:00' } },
+      happening: { id: 'h1', space: { id: 'test-space', type: 'family' } },
+      movedHere: {
+        happeningID: 'h1', slotID: 'slot1', originalDate: '2027-01-05', timeZone: 'Europe/Dublin',
+        start: { date: '2027-01-07', time: '12:00' }, end: { date: '2027-01-07', time: '13:00' },
+      },
+    });
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('ion-item').click();
+    await fixture.whenStable();
+    expect(navigateForwardToSpacePage).toHaveBeenCalledWith(
+      expect.anything(), 'happening/h1',
+      { state: expect.objectContaining({
+        calendarOccurrence: expect.objectContaining({ originalDate: '2027-01-05', currentDate: '2027-01-07' }),
+      }) },
+    );
+  });
 });
