@@ -1,6 +1,8 @@
 package dto4calendarius
 
 import (
+	"unicode/utf8"
+
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/strongo/validation"
 )
@@ -76,14 +78,14 @@ func (v UpdateHappeningRequest) Validate() error {
 		if *v.Title == "" {
 			return validation.NewErrBadRequestFieldValue("title", "must not be empty")
 		}
-		if len(*v.Title) > 100 {
+		if utf8.RuneCountInString(*v.Title) > 100 {
 			return validation.NewErrBadRequestFieldValue("title", "too long")
 		}
 	}
-	if v.Summary != nil && len(*v.Summary) > 200 {
+	if v.Summary != nil && utf8.RuneCountInString(*v.Summary) > 200 {
 		return validation.NewErrBadRequestFieldValue("summary", "too long")
 	}
-	if v.Description != nil && len(*v.Description) > 5000 {
+	if v.Description != nil && utf8.RuneCountInString(*v.Description) > 5000 {
 		return validation.NewErrBadRequestFieldValue("description", "too long")
 	}
 	// Validate the NORMALIZED form, which is what will be stored: a caller

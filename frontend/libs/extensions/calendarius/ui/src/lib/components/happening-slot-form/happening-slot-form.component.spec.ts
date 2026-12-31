@@ -192,18 +192,69 @@ describe('HappeningSlotFormComponent', () => {
     expect(child.nativeElement.querySelector('ion-input[aria-label="Start date"]')).not.toBeNull();
   });
 
-  it('explains why an occurrence cannot move in a Space without a time zone', () => {
-    Object.assign(fixture.debugElement.injector.get(HappeningService), {
-      saveSlotTiming: () => throwError(() => new HttpErrorResponse({ status: 412 })),
-    });
-    fixture.componentRef.setInput('$happening', { id: 'h1', space: { id: 'space1' }, brief: { type: 'recurring' } });
-    fixture.componentRef.setInput('date', '2027-01-03');
-    fixture.componentRef.setInput('revision', 'reviewed');
-    fixture.componentRef.setInput('slot', {
+  describe('in a Space without a time zone', () => {
+    const slot = {
       id: 's1', repeats: 'weekly', start: { date: '2027-02-03', time: '12:00' }, end: { date: '2027-02-03', time: '13:00' },
+    };
+    const schedule = { startDate: '2027-02-03', startTime: '12:00', endDate: '2027-02-03', endTime: '13:00' };
+    const service = { saveSlotTiming: vi.fn(), setSpaceTimezone: vi.fn(), getSlotTiming: vi.fn() };
+    const dismiss = vi.fn().mockResolvedValue(true);
+    const button = () => [...fixture.nativeElement.querySelectorAll('ion-button')]
+      .find((b: HTMLElement) => b.textContent?.includes('and move')) as HTMLElement | undefined;
+
+    beforeEach(() => {
+      vi.resetAllMocks();
+      dismiss.mockResolvedValue(true);
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+        .mockReturnValue({ timeZone: 'Europe/Dublin' } as Intl.ResolvedDateTimeFormatOptions);
+      fixture = TestBed.createComponent(HappeningSlotFormComponent);
+      component = fixture.componentInstance;
+      Object.assign(fixture.debugElement.injector.get(HappeningService), service);
+      Object.assign(TestBed.inject(ModalController), { dismiss });
+      service.saveSlotTiming.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+      fixture.componentRef.setInput('$happening', { id: 'h1', space: { id: 'space1' }, brief: { type: 'recurring' } });
+      fixture.componentRef.setInput('date', '2027-01-03');
+      fixture.componentRef.setInput('revision', 'loaded');
+      fixture.componentRef.setInput('slot', slot);
+      fixture.detectChanges();
+      component['timing'] = { ...slot, start: { date: '2027-03-03', time: '12:00' }, end: { date: '2027-03-03', time: '13:00' } };
+      component['saveChanges']();
+      fixture.detectChanges();
     });
-    fixture.detectChanges();
-    component['saveChanges']();
-    expect(component['error']()).toContain('no time zone');
+    afterEach(() => vi.restoreAllMocks());
+
+    it('asks first, then sets the device time zone and moves the event', () => {
+      expect(component['error']()).toContain('needs a time zone');
+      expect(service.setSpaceTimezone).not.toHaveBeenCalled();
+      service.setSpaceTimezone.mockReturnValue(of(undefined));
+      service.getSlotTiming.mockReturnValue(of({ revision: 'zoned', schedule }));
+      service.saveSlotTiming.mockReturnValue(of(undefined));
+      button()?.click();
+      expect(service.setSpaceTimezone).toHaveBeenCalledExactlyOnceWith('space1', 'Europe/Dublin');
+      expect(service.saveSlotTiming).toHaveBeenLastCalledWith(expect.objectContaining({
+        revision: 'zoned', date: '2027-01-03',
+        schedule: expect.objectContaining({ startDate: '2027-03-03' }),
+      }));
+      expect(dismiss).toHaveBeenCalledWith(undefined, 'occurrence-moved');
+    });
+
+    it('does not move an event that somebody changed meanwhile', () => {
+      service.setSpaceTimezone.mockReturnValue(of(undefined));
+      service.getSlotTiming.mockReturnValue(of({ revision: 'zoned', schedule: { ...schedule, startTime: '11:00' } }));
+      button()?.click();
+      fixture.detectChanges();
+      expect(service.saveSlotTiming).toHaveBeenCalledTimes(1);
+      expect(component['error']()).toContain('changed while you were editing');
+      expect(button()).toBeUndefined();
+    });
+
+    it('can be tried again when the time zone was not saved', () => {
+      service.setSpaceTimezone.mockReturnValue(throwError(() => new Error('offline')));
+      button()?.click();
+      fixture.detectChanges();
+      expect(service.saveSlotTiming).toHaveBeenCalledTimes(1);
+      expect(component['error']()).toContain('Could not set the time zone');
+      expect(button()).toBeDefined();
+    });
   });
 });

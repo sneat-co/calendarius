@@ -39,6 +39,7 @@ import { ClassName, ISelectItem, SelectFromListComponent } from '@sneat/ui';
 import { emptyTiming, IHappeningSlot, ITiming, MonthlyMode, SlotLocation, WeekdayCode2, IHappeningContext, Month, RepeatPeriod, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
 import { newRandomId } from '@sneat/random';
 import { HttpErrorResponse } from '@angular/common/http';
+import { switchMap } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { civilDate, nextCivilDay } from '../calendar-core';
 import { StartEndDatetimeFormComponent } from '../start-end-datetime-form/start-end-datetime-form.component';
@@ -58,6 +59,12 @@ export interface IHappeningSlotFormComponentInputs {
   wd?: WeekdayCode2;
   date?: string;
   isToDo?: boolean;
+}
+
+function deviceTimeZone(): string {
+  const name = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // The server accepts region names and UTC.
+  return name === 'UTC' || name?.includes('/') && !name.startsWith('Etc/') ? name : '';
 }
 
 @Component({
@@ -133,6 +140,12 @@ export class HappeningSlotFormComponent
   protected readonly isOccurrence = computed(() => !!this.date() && !!this.slot()?.id);
   @Output() readonly reloadRequested = new EventEmitter<void>();
   protected readonly stale = signal(false);
+
+  /** The server cannot move an event in a Space without a time zone. */
+  protected readonly needsTimeZone = signal(false);
+  protected readonly deviceTimeZone = deviceTimeZone();
+  /** Replaces the loaded revision, which includes the time zone of the Space. */
+  private readonly newRevision = signal('');
 
   @Output() readonly slotAdded = new EventEmitter<IHappeningSlot>();
   @Output() readonly happeningChange = new EventEmitter<IHappeningContext>();
@@ -498,7 +511,8 @@ export class HappeningSlotFormComponent
     if (!spaceID || !happeningID || !slot) {
       return;
     }
-    if (original?.id && (!this.revision() || this.stale())) {
+    const revision = this.newRevision() || this.revision();
+    if (original?.id && (!revision || this.stale())) {
       return;
     }
     const date = this.isOccurrence() ? this.date() : undefined;
@@ -520,12 +534,13 @@ export class HappeningSlotFormComponent
     }
     const save = original?.id
       ? this.happeningService.saveSlotTiming({
-        spaceID, happeningID, slotID: original.id, revision: this.revision(),
+        spaceID, happeningID, slotID: original.id, revision,
         schedule: { startDate, startTime, endDate, endTime },
         ...(date ? { date } : slot.repeats === 'weekly' ? { weekdays: slot.weekdays } : {}),
       })
       : this.happeningService.addSlot(spaceID, happeningID, { ...slot, id: this.generateSlotID() });
     this.error.set('');
+    this.needsTimeZone.set(false);
     this.isUpdating.set(true);
     save.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
@@ -540,11 +555,48 @@ export class HappeningSlotFormComponent
           this.stale.set(true);
           this.error.set('This schedule changed while you were editing. Reload the latest schedule.');
         } else if (err instanceof HttpErrorResponse && err.status === 412) {
-          this.error.set('This Space has no time zone yet, so this event cannot move to another day. You can still change its time.');
+          this.needsTimeZone.set(true);
+          this.error.set(this.deviceTimeZone
+            ? `To move an event to another day, this Space needs a time zone. Everyone in the Space will use it. To choose one other than ${this.deviceTimeZone}, open Space settings.`
+            : 'To move an event to another day, first set the time zone in Space settings.');
         } else {
           this.error.set('Could not save this schedule. Check the times or reload the latest schedule.');
           this.errorLogger.logError(err, 'failed to update happening slot');
         }
+      },
+    });
+  }
+
+  protected setTimeZoneAndSave(): void {
+    const spaceID = this.$happening().space?.id;
+    const happeningID = this.$happening().id;
+    const slot = this.slot();
+    const date = this.date();
+    if (!spaceID || !happeningID || !slot?.id || !date || !this.deviceTimeZone || this.isUpdating()) {
+      return;
+    }
+    const target = { spaceID, happeningID, slotID: slot.id, date };
+    this.isUpdating.set(true);
+    this.happeningService.setSpaceTimezone(spaceID, this.deviceTimeZone).pipe(
+      switchMap(() => this.happeningService.getSlotTiming(target)),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: ({ revision, reason, schedule }) => {
+        this.isUpdating.set(false);
+        if (reason || schedule.startDate !== slot.start?.date || schedule.startTime !== slot.start?.time ||
+          schedule.endDate !== slot.end?.date || schedule.endTime !== slot.end?.time) {
+          this.needsTimeZone.set(false);
+          this.stale.set(true);
+          this.error.set('This schedule changed while you were editing. Reload the latest schedule.');
+          return;
+        }
+        this.newRevision.set(revision);
+        this.saveChanges();
+      },
+      error: (err: unknown) => {
+        this.isUpdating.set(false);
+        this.error.set('Could not set the time zone of this Space. Please try again.');
+        this.errorLogger.logError(err, 'failed to set the time zone of a Space');
       },
     });
   }
