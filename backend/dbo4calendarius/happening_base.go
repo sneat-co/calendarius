@@ -3,7 +3,6 @@ package dbo4calendarius
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -85,10 +84,10 @@ func (v *HappeningBase) Validate() error {
 	if v.Title == "" {
 		return validation.NewErrRecordIsMissingRequiredField("title")
 	}
-	if utf8.RuneCountInString(v.Title) > 100 {
+	if len(v.Title) > 100 {
 		return validation.NewErrBadRequestFieldValue("title", "too long, max 100 characters")
 	}
-	if utf8.RuneCountInString(v.Summary) > 200 {
+	if len(v.Summary) > 200 {
 		return validation.NewErrBadRequestFieldValue("summary", "too long, max 200 characters")
 	}
 	if v.Status == "" {

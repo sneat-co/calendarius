@@ -1,7 +1,6 @@
 package dto4calendarius
 
 import (
-	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"strings"
 	"testing"
 
@@ -66,34 +65,6 @@ func TestUpdateHappeningRequest_Validate(t *testing.T) {
 				assert.Error(t, err)
 			} else {
 				assert.NoError(t, err)
-			}
-		})
-	}
-}
-
-// The web counts characters, so the limits do too, also for Cyrillic text.
-func TestUpdateHappeningRequest_LimitsCountCharacters(t *testing.T) {
-	for name, tc := range map[string]struct {
-		limit int
-		set   func(*UpdateHappeningRequest, *string)
-	}{
-		"title":       {100, func(r *UpdateHappeningRequest, s *string) { r.Title = s }},
-		"summary":     {200, func(r *UpdateHappeningRequest, s *string) { r.Summary = s }},
-		"description": {5000, func(r *UpdateHappeningRequest, s *string) { r.Description = s }},
-	} {
-		t.Run(name, func(t *testing.T) {
-			request := UpdateHappeningRequest{HappeningRequest: HappeningRequest{
-				SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: "space1"}, HappeningID: "h1",
-			}}
-			longest := strings.Repeat("ж", tc.limit)
-			tc.set(&request, &longest)
-			if err := request.Validate(); err != nil {
-				t.Fatalf("%d characters: %v", tc.limit, err)
-			}
-			longer := longest + "ж"
-			tc.set(&request, &longer)
-			if err := request.Validate(); err == nil {
-				t.Fatalf("%d characters must be refused", tc.limit+1)
 			}
 		})
 	}

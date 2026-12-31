@@ -39,7 +39,7 @@ import { ClassName, ISelectItem, SelectFromListComponent } from '@sneat/ui';
 import { emptyTiming, IHappeningSlot, ITiming, MonthlyMode, SlotLocation, WeekdayCode2, IHappeningContext, Month, RepeatPeriod, IHappeningSlotWithID } from '@sneat/extension-calendarius-contract';
 import { newRandomId } from '@sneat/random';
 import { HttpErrorResponse } from '@angular/common/http';
-import { switchMap } from 'rxjs';
+import { Observable, switchMap } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { civilDate, nextCivilDay } from '../calendar-core';
 import { StartEndDatetimeFormComponent } from '../start-end-datetime-form/start-end-datetime-form.component';
@@ -497,9 +497,10 @@ export class HappeningSlotFormComponent
     return undefined;
   }
 
-  protected saveChanges(): void {
+  /** Undefined, with the reason shown, if it is not valid. */
+  private prepareChange(): { readonly save: () => Observable<void>; readonly role: string } | undefined {
     if (this.unsupportedSlotEdit() || this.isUpdating()) {
-      return;
+      return undefined;
     }
     const original = this.slot();
     const slot = original?.id && this.isOccurrence()
@@ -509,11 +510,11 @@ export class HappeningSlotFormComponent
     const spaceID = happening.space?.id;
     const happeningID = happening.id;
     if (!spaceID || !happeningID || !slot) {
-      return;
+      return undefined;
     }
     const revision = this.newRevision() || this.revision();
     if (original?.id && (!revision || this.stale())) {
-      return;
+      return undefined;
     }
     const date = this.isOccurrence() ? this.date() : undefined;
     const startDate = slot.start?.date || '';
@@ -526,25 +527,35 @@ export class HappeningSlotFormComponent
       (!civilDate(startDate) || !civilDate(endDate) ||
         `${endDate}T${endTime}` <= `${startDate}T${startTime}`)) {
       this.error.set('Enter a complete date and time range with the end after the start.');
-      return;
+      return undefined;
     }
     if (original?.id && slot.repeats === 'once' && endDate > (nextCivilDay(startDate) || '')) {
       this.error.set('This editor supports a single day or two consecutive dates.');
-      return;
+      return undefined;
     }
-    const save = original?.id
+    const originalID = original?.id;
+    const save = () => originalID
       ? this.happeningService.saveSlotTiming({
-        spaceID, happeningID, slotID: original.id, revision,
+        spaceID, happeningID, slotID: originalID, revision,
         schedule: { startDate, startTime, endDate, endTime },
         ...(date ? { date } : slot.repeats === 'weekly' ? { weekdays: slot.weekdays } : {}),
       })
       : this.happeningService.addSlot(spaceID, happeningID, { ...slot, id: this.generateSlotID() });
+    const role = date && startDate !== original?.start?.date ? 'occurrence-moved' : 'schedule-saved';
+    return { save, role };
+  }
+
+  protected saveChanges(): void {
+    const change = this.prepareChange();
+    if (!change) {
+      return;
+    }
+    const { save, role } = change;
     this.error.set('');
     this.needsTimeZone.set(false);
     this.isUpdating.set(true);
-    save.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    save().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
-        const role = date && startDate !== original?.start?.date ? 'occurrence-moved' : 'schedule-saved';
         this.modalCtrl
           .dismiss(undefined, role)
           .catch(this.errorLogger.logErrorHandler('failed to dismiss modal'));
@@ -575,10 +586,17 @@ export class HappeningSlotFormComponent
     if (!spaceID || !happeningID || !slot?.id || !date || !this.deviceTimeZone || this.isUpdating()) {
       return;
     }
+    if (!this.prepareChange()) {
+      return; // Nothing may change in the Space for a move that cannot be saved.
+    }
     const target = { spaceID, happeningID, slotID: slot.id, date };
+    let isZoneSet = false;
     this.isUpdating.set(true);
     this.happeningService.setSpaceTimezone(spaceID, this.deviceTimeZone).pipe(
-      switchMap(() => this.happeningService.getSlotTiming(target)),
+      switchMap(() => {
+        isZoneSet = true;
+        return this.happeningService.getSlotTiming(target);
+      }),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: ({ revision, reason, schedule }) => {
@@ -595,6 +613,19 @@ export class HappeningSlotFormComponent
       },
       error: (err: unknown) => {
         this.isUpdating.set(false);
+        if (isZoneSet || (err instanceof HttpErrorResponse && err.status === 409)) {
+          this.needsTimeZone.set(false);
+          this.stale.set(true);
+          this.error.set(isZoneSet
+            ? 'The time zone is set, but the event has not moved. Reload the latest schedule and try again.'
+            : 'Somebody has just set another time zone for this Space. Reload the latest schedule and try again.');
+          return;
+        }
+        if (err instanceof HttpErrorResponse && err.status === 400) {
+          this.needsTimeZone.set(false);
+          this.error.set(`${this.deviceTimeZone} cannot be used here. Choose a time zone in Space settings.`);
+          return;
+        }
         this.error.set('Could not set the time zone of this Space. Please try again.');
         this.errorLogger.logError(err, 'failed to set the time zone of a Space');
       },

@@ -248,6 +248,36 @@ describe('HappeningSlotFormComponent', () => {
       expect(button()).toBeUndefined();
     });
 
+    it.each([
+      ['somebody has set another zone', true, 'Somebody has just set another time zone'],
+      ['the schedule cannot be reloaded', false, 'the event has not moved'],
+    ])('asks to reload when %s', (_, isConflict, message) => {
+      service.setSpaceTimezone.mockReturnValue(isConflict
+        ? throwError(() => new HttpErrorResponse({ status: 409 })) : of(undefined));
+      service.getSlotTiming.mockReturnValue(throwError(() => new Error('offline')));
+      button()?.click();
+      fixture.detectChanges();
+      expect(service.saveSlotTiming).toHaveBeenCalledTimes(1);
+      expect(component['error']()).toContain(message);
+      expect(button()).toBeUndefined();
+      expect(fixture.nativeElement.textContent).toContain('Reload latest');
+    });
+
+    it('changes nothing in the Space when the move is not valid', () => {
+      component['timing'] = { ...slot, start: { date: '2027-03-03', time: '14:00' }, end: { date: '2027-03-03', time: '13:00' } };
+      button()?.click();
+      expect(service.setSpaceTimezone).not.toHaveBeenCalled();
+      expect(component['error']()).toContain('end after the start');
+    });
+
+    it('sends the person to Space settings when the server refuses the device zone', () => {
+      service.setSpaceTimezone.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400 })));
+      button()?.click();
+      fixture.detectChanges();
+      expect(component['error']()).toContain('Space settings');
+      expect(button()).toBeUndefined();
+    });
+
     it('can be tried again when the time zone was not saved', () => {
       service.setSpaceTimezone.mockReturnValue(throwError(() => new Error('offline')));
       button()?.click();
