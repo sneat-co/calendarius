@@ -11,6 +11,12 @@ import { IDateChanged } from './calendar/calendar-state.service';
 import { Week } from './week';
 import { createWeekday } from './weekday-functions';
 
+/** Sunday of the week that starts on Monday. */
+function getWeekEndDate(date: Date): Date {
+  const monday = getWeekStartDate(date, 0);
+  return new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+}
+
 export type Parity = 'odd' | 'even'; // TODO: change to 'current' | 'next' | 'prev';
 
 export interface Swipeable {
@@ -151,7 +157,7 @@ export function swipeableWeek(
   let result: SwipeableWeek = {
     animationState,
     startDate: getWeekStartDate(date, 0),
-    endDate: getWeekStartDate(date, 6),
+    endDate: getWeekEndDate(date),
     parity,
     activeDateID,
     destroyed,
@@ -167,7 +173,7 @@ export function swipeableWeek(
       animationState,
       activeDateID: dateToIso(date),
       startDate: getWeekStartDate(date, 0),
-      endDate: getWeekStartDate(date, 6),
+      endDate: getWeekEndDate(date),
     };
     return v;
   };
